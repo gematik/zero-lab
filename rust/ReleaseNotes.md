@@ -13,26 +13,6 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   directory and nothing is written to disk; OCSP goes only to the responders of a chain that
   has verified. The production build holds no TEST-ONLY anchors.
 
-### ti-cli
-
-#### added
-- `connector unblock pin CARD [PIN] [--new-pin]`: the PUK of a blocked PIN at the card
-  terminal, which resets its retry counter, and with `--new-pin` a new PIN (CardService
-  `UnblockPin`). Exit 0 only when the Konnektor answers OK; a rejected PUK shows the tries
-  left. Every attempt uses up one of the PUK's limited uses, so check with `describe card`
-  first (TASK-453).
-
-#### changed
-- `pki verify`: a nonQES certificate's OCSP response counts for an hour after its
-  `producedAt` and up to five minutes before it (A_23225), and thisUpdate and nextUpdate
-  are not read for it; a QES certificate's keeps GS-A_5215's 37.5 s. `--ocsp-max-age` sets
-  that hour, D (TASK-448).
-
-#### fixed
-- `pki verify --connect` takes a TLS 1.2 server that signs with a P-384 key and SHA-256,
-  or a P-256 key and SHA-384, such as idp-ref.app.ti-dienste.de; it was refused with
-  `UnsupportedSignatureAlgorithmForPublicKeyContext` (TASK-449).
-
 ### ti-hsm-proxy
 
 #### added
@@ -935,6 +915,36 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   on wasm32-unknown-unknown, where std has no clock and every call would panic). Time
   enters the TI crates as a function `impl Fn() -> Timestamp`, so hosts pass
   `Timestamp::now` and tests a closure (decision-15).
+
+## Release ti-cli 0.6.4, 2026-11-29
+
+### added
+- `connector unblock pin CARD [PIN] [--new-pin]`: the PUK of a blocked PIN at the card
+  terminal, which resets its retry counter, and with `--new-pin` a new PIN (CardService
+  `UnblockPin`). Exit 0 only when the Konnektor answers OK; a rejected PUK shows the tries
+  left. Every attempt uses up one of the PUK's limited uses, so check with `describe card`
+  first (TASK-453).
+
+### changed
+- `pki verify`: a nonQES certificate's OCSP response counts for an hour after its
+  `producedAt` and up to five minutes before it (A_23225), and thisUpdate and nextUpdate
+  are not read for it; a QES certificate's keeps GS-A_5215's 37.5 s. `--ocsp-max-age` sets
+  that hour, D (TASK-448).
+
+### fixed
+- `pki verify --connect` takes a TLS 1.2 server that signs with a P-384 key and SHA-256,
+  or a P-256 key and SHA-384, such as idp-ref.app.ti-dienste.de; it was refused with
+  `UnsupportedSignatureAlgorithmForPublicKeyContext` (TASK-449).
+
+### verified
+- `just check-full`, the mutation gate, advisories, vet, MSRV and semver passed in the release
+  run on a7d0671a.
+- `ti-pki` real world (`just real-world`) passed on a7d0671a.
+- Konnektor end to end (`just konnektor-e2e`) passed on a7d0671a against an EHEXP Konnektor
+  6.0.2 (FW 2.0.1) with an SMC-B, an HBA, an eGK and an SMC-KT (infinity-ru.kon).
+  `connector unblock pin` is tested against the mock Konnektor only: a real run uses up one
+  of a PUK's tries.
+
 
 ## Release ti-cli 0.6.3, 2026-11-23
 
