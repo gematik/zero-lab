@@ -4,7 +4,7 @@
     { "module": "gematik.conn.eventservice72", "service": "EventService", "version": "7.2",
       "operations": { "GetCards": "short", "GetResourceInformation": "short" } },
     { "module": "gematik.conn.cardservice812", "service": "CardService", "version": "8.1",
-      "operations": { "VerifyPin": "long", "ChangePin": "long", "GetPinStatus": "short" } },
+      "operations": { "VerifyPin": "long", "ChangePin": "long", "UnblockPin": "long", "GetPinStatus": "short" } },
     { "module": "gematik.conn.cardservice821", "service": "CardService", "version": "8.2",
       "operations": { "StartCardSession": "short", "StopCardSession": "short", "SecureSendAPDU": "long" } },
     { "module": "gematik.conn.certificateservice602", "service": "CertificateService", "version": "6.0",

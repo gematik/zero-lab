@@ -31,7 +31,7 @@ use crate::error::{CliError, Exit};
 use crate::output::{Output, SCHEMA};
 
 /// Every command with JSON output, and the error document.
-pub const SCHEMAS: [(&str, &str); 52] = [
+pub const SCHEMAS: [(&str, &str); 53] = [
     (
         "directory login",
         include_str!("../../schemas/directory-login.json"),
@@ -187,6 +187,10 @@ pub const SCHEMAS: [(&str, &str); 52] = [
     ),
     (
         "connector change pin",
+        include_str!("../../schemas/connector-pin.json"),
+    ),
+    (
+        "connector unblock pin",
         include_str!("../../schemas/connector-pin.json"),
     ),
     (

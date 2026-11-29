@@ -143,6 +143,9 @@ fn answer(path: &str, action: &str, body: &str, behavior: &Behavior) -> (u16, St
     if let Some(answer) = document_answer(operation, body) {
         return answer;
     }
+    if let Some(answer) = unblock_answer(operation, body) {
+        return answer;
+    }
     let response = match operation {
         "GetCards" => format!(
             "<E:GetCardsResponse xmlns:E=\"e\">{OK}<Cards>{cards}</Cards></E:GetCardsResponse>"
@@ -224,6 +227,27 @@ fn answer(path: &str, action: &str, body: &str, behavior: &Behavior) -> (u16, St
         other => return (500, fault(4000, &format!("unexpected {other}"))),
     };
     (200, envelope(&response))
+}
+
+/// The answer to `UnblockPin`. A new PIN or the HBA's PIN.QES: unblocked. The SMC-B: the
+/// PUK is rejected. The HBA's PIN.CH: the PUK's last try is gone.
+fn unblock_answer(operation: &str, body: &str) -> Option<(u16, String)> {
+    if operation != "UnblockPin" {
+        return None;
+    }
+    let (result, tries) = if body.contains("SetNewPin>true<") || body.contains("PIN.QES") {
+        ("OK", "")
+    } else if body.contains("card-smcb") {
+        ("REJECTED", "<LeftTries>4</LeftTries>")
+    } else {
+        ("NOWBLOCKED", "<LeftTries>0</LeftTries>")
+    };
+    Some((
+        200,
+        envelope(&format!(
+            "<C:UnblockPinResponse xmlns:C=\"c\">{OK}<PinResult>{result}</PinResult>{tries}</C:UnblockPinResponse>"
+        )),
+    ))
 }
 
 /// The answers to the signature, encryption and comfort signature operations.
@@ -2398,5 +2422,30 @@ fn an_unreachable_konnektor_is_named_by_its_configuration() {
     assert!(
         !stderr.contains(&closed.to_string()),
         "the address is -v's: {stderr}"
+    );
+}
+
+#[test]
+fn unblock_pin_enters_the_puk_and_reports_the_konnektors_result() {
+    let fake = Fake::start("unblock");
+    let (pin, code) = fake.json("connector pin", &["unblock", "pin", "card-hba", "PIN.QES"]);
+    assert_eq!(
+        (pin["pin"].as_str(), pin["result"].as_str(), code),
+        (Some("PIN.QES"), Some("OK"), Some(0))
+    );
+    let (pin, code) = fake.json(
+        "connector pin",
+        &["unblock", "pin", "card-hba", "PIN.CH", "--new-pin"],
+    );
+    assert_eq!((pin["result"].as_str(), code), (Some("OK"), Some(0)));
+    let (pin, code) = fake.json("connector pin", &["unblock", "pin", "card-smcb"]);
+    assert_eq!(
+        (pin["result"].as_str(), pin["left_tries"].as_u64(), code),
+        (Some("REJECTED"), Some(4), Some(1))
+    );
+    let (pin, code) = fake.json("connector pin", &["unblock", "pin", "card-hba", "PIN.CH"]);
+    assert_eq!(
+        (pin["result"].as_str(), pin["left_tries"].as_u64(), code),
+        (Some("NOWBLOCKED"), Some(0), Some(1))
     );
 }

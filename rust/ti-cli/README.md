@@ -44,6 +44,7 @@ ti connector get cards
 ti connector get certificates 80276883110000163974   # ICCSN, Telematik-ID or handle
 ti connector describe certificate 1-SMC-B-Testkarte-883110000129072 C.AUT
 ti connector verify pin 80276883110000163974         # at the card terminal; exit 0/1
+ti connector unblock pin 80276883110000163974 --new-pin   # PUK, then a new PIN; exit 0/1
 ti connector sign letter.txt --card 80276883110000163974  # CAdES → letter.txt.p7s
 ti connector sign report.pdf --card 80276883110000163974  # PDF/A → report.signed.pdf (PAdES)
 ti connector verify signature letter.txt --signature letter.txt.p7s

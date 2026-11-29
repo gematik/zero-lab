@@ -84,6 +84,7 @@ Examples:
   {bin} connector -c praxis get cards
   {bin} connector get certificates 80276883110000163974   # ICCSN, Telematik-ID or handle
   {bin} connector verify pin 1-SMC-B-Testkarte-883110000129072
+  {bin} connector unblock pin 80276883110000163974 --new-pin   # PUK at the terminal
   {bin} probe ref                               # which TI services of ref answer
   {bin} schema pki verify                       # the JSON contract of one command
   {bin} agent                                   # usage guide for scripts and agents
@@ -1132,6 +1133,9 @@ pub enum ConnectorCommand {
     /// Change a PIN at the card terminal
     #[command(subcommand)]
     Change(ConnectorChange),
+    /// Unblock a blocked PIN with its PUK at the card terminal
+    #[command(subcommand)]
+    Unblock(ConnectorUnblock),
     /// Sign a file with a card: CAdES (detached, FILE.p7s) or, for a PDF/A, PAdES
     /// (FILE.signed.pdf)
     Sign(SignArgs),
@@ -1590,6 +1594,25 @@ pub enum ConnectorVerify {
 pub enum ConnectorChange {
     /// Change a PIN at the card terminal (exit 0 changed, 1 not)
     Pin(PinArgs),
+}
+
+/// `ti connector unblock …`.
+#[derive(Debug, Subcommand)]
+pub enum ConnectorUnblock {
+    /// Enter the PUK of a blocked PIN at the card terminal, which resets its retry
+    /// counter (exit 0 unblocked, 1 not). Each attempt uses up one of the PUK's limited
+    /// uses: check with `describe card` that the PIN is BLOCKED first
+    Pin(UnblockPinArgs),
+}
+
+/// A blocked PIN of a card, and whether to set a new one.
+#[derive(Debug, Args)]
+pub struct UnblockPinArgs {
+    #[command(flatten)]
+    pub pin: PinArgs,
+    /// Enter a new PIN at the card terminal after the PUK; without it the PIN stays
+    #[arg(long)]
+    pub new_pin: bool,
 }
 
 #[cfg(test)]
