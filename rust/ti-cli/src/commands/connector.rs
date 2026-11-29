@@ -28,6 +28,7 @@ use std::cell::Cell;
 use std::path::Path;
 
 use serde::Serialize;
+use ti_client::connector::cards::PinAction;
 use ti_client::connector::store;
 use ti_client::connector::{Prompt, Wait, cards as engine};
 use ti_connector_client::model::{
@@ -40,7 +41,7 @@ use ti_pki::{Certificate, Timestamp};
 use super::inspect;
 use crate::cli::{
     ConnectorArgs, ConnectorChange, ConnectorCli, ConnectorCommand, ConnectorConfig,
-    ConnectorDescribe, ConnectorGet, ConnectorVerify, GlobalArgs, PinArgs,
+    ConnectorDescribe, ConnectorGet, ConnectorUnblock, ConnectorVerify, GlobalArgs, PinArgs,
 };
 use crate::connector::{self, Session};
 use crate::error::{CliError, Exit};
@@ -116,10 +117,16 @@ fn command(
             inspect::show(what, vec![certificate], global, out)
         }
         ConnectorCommand::Verify(ConnectorVerify::Pin(args)) => {
-            pin(&open()?, &cli.args, args, false, out)
+            pin(&open()?, &cli.args, args, PinAction::Verify, out)
         }
         ConnectorCommand::Change(ConnectorChange::Pin(args)) => {
-            pin(&open()?, &cli.args, args, true, out)
+            pin(&open()?, &cli.args, args, PinAction::Change, out)
+        }
+        ConnectorCommand::Unblock(ConnectorUnblock::Pin(args)) => {
+            let action = PinAction::Unblock {
+                new_pin: args.new_pin,
+            };
+            pin(&open()?, &cli.args, &args.pin, action, out)
         }
         ConnectorCommand::Sign(args) => super::documents::sign(&open()?, &cli.args, args, out),
         ConnectorCommand::Encrypt(args) => super::documents::encrypt(&open()?, args, out),
@@ -202,6 +209,15 @@ pub(super) fn waiting(args: &ConnectorArgs) -> impl FnOnce(&Wait<'_>) -> Waiting
         let message = match wait.prompt {
             Prompt::EnterPin(pin) => format!("Enter {pin} at the card terminal"),
             Prompt::ChangePin(pin) => format!("Change {pin} at the card terminal"),
+            Prompt::UnblockPin {
+                pin,
+                new_pin: false,
+            } => {
+                format!("Enter the PUK of {pin} at the card terminal")
+            }
+            Prompt::UnblockPin { pin, new_pin: true } => {
+                format!("Enter the PUK of {pin}, then a new {pin}, at the card terminal")
+            }
             Prompt::SignWithPin => "Enter PIN.QES at the card terminal".to_owned(),
             Prompt::Sign => "Signing with the card".to_owned(),
             Prompt::Decrypt => "Decrypting with the card".to_owned(),
@@ -608,16 +624,16 @@ fn describe_card(session: &Session, card: &str, out: &Output) -> Result<Exit, Cl
     })
 }
 
-// ---- verify and change ---------------------------------------------------------------
+// ---- verify, change and unblock -------------------------------------------------------
 
 fn pin(
     session: &Session,
     args: &ConnectorArgs,
     pin: &PinArgs,
-    change: bool,
+    action: PinAction,
     out: &Output,
 ) -> Result<Exit, CliError> {
-    let report: PinOutcome = engine::pin(session, &pin.card, pin.pin, change, waiting(args))?;
+    let report: PinOutcome = engine::pin(session, &pin.card, pin.pin, action, waiting(args))?;
     let accepted = report.accepted();
     let exit = if accepted { Exit::Ok } else { Exit::Invalid };
     emit(out, exit, &report, |doc| {
@@ -626,14 +642,12 @@ fn pin(
         if let Some(tries) = report.left_tries {
             result = result.and_dim(format!(" · {tries} tries left"));
         }
-        doc.field(
-            if change {
-                "PIN change"
-            } else {
-                "PIN verification"
-            },
-            result,
-        );
+        let what = match action {
+            PinAction::Verify => "PIN verification",
+            PinAction::Change => "PIN change",
+            PinAction::Unblock { .. } => "PIN unblock",
+        };
+        doc.field(what, result);
         doc.field("PIN", report.pin);
         doc.field("card", report.card.label());
     })

@@ -96,6 +96,13 @@ pub enum Prompt {
     EnterPin(PinType),
     /// The user changes the PIN.
     ChangePin(PinType),
+    /// The user enters the PIN's PUK, and with `new_pin` a new PIN.
+    UnblockPin {
+        /// The blocked PIN.
+        pin: PinType,
+        /// Whether a new PIN follows the PUK.
+        new_pin: bool,
+    },
     /// A qualified signature: the user enters PIN.QES.
     SignWithPin,
     /// The card signs; no PIN entry is expected.

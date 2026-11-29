@@ -44,6 +44,24 @@ pub struct GetPinStatusResponse {
     pub left_tries: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize)]
+pub struct UnblockPin {
+    #[serde(rename = "connectorcontext20:Context")]
+    pub context: crate::api::gematik::conn::connectorcontext20::Context,
+    #[serde(rename = "connectorcommon50:CardHandle")]
+    pub card_handle: String,
+    #[serde(rename = "cardservicecommon20:PinTyp")]
+    pub pin_typ: String,
+    #[serde(
+        rename = "cardservice81:SetNewPin",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub set_new_pin: Option<bool>,
+}
+
+pub type UnblockPinResponse = crate::api::gematik::conn::cardservicecommon20::PinResponseType;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PinStatusEnum {
     Verified,
@@ -279,6 +297,97 @@ pub struct ChangePinFaultDetail {
 pub type ChangePinEnvelope = crate::api::soap::Envelope<ChangePinInput>;
 
 pub type ChangePinResponseEnvelope = crate::api::soap::Envelope<ChangePinOutput>;
+
+/// `SOAP-ENV:Body` content of a `UnblockPin` request.
+#[derive(Debug, Clone, PartialEq, ::serde::Serialize)]
+pub enum UnblockPinInput {
+    #[serde(rename = "cardservice81:UnblockPin")]
+    UnblockPin(UnblockPin),
+}
+
+impl crate::api::soap::BodyContent for UnblockPinInput {
+    const NAMESPACES: &'static [(&'static str, &'static str)] = &[
+        (
+            "@xmlns:cardservice81",
+            "http://ws.gematik.de/conn/CardService/v8.1",
+        ),
+        (
+            "@xmlns:cardservicecommon20",
+            "http://ws.gematik.de/conn/CardServiceCommon/v2.0",
+        ),
+        (
+            "@xmlns:connectorcommon50",
+            "http://ws.gematik.de/conn/ConnectorCommon/v5.0",
+        ),
+        (
+            "@xmlns:connectorcontext20",
+            "http://ws.gematik.de/conn/ConnectorContext/v2.0",
+        ),
+        ("@xmlns:error20", "http://ws.gematik.de/tel/error/v2.0"),
+    ];
+}
+
+impl crate::api::soap::SoapRequest for UnblockPinInput {
+    const OPERATION: crate::api::soap::SoapOperation = crate::api::soap::SoapOperation {
+        name: "UnblockPin",
+        soap_action: "http://ws.gematik.de/conn/CardService/v8.1#UnblockPin",
+        binding_type: "soap11",
+        service: "CardService",
+        version: "8.1",
+        timeout: crate::api::soap::Timeout::Long,
+    };
+    type Response = UnblockPinOutput;
+}
+
+impl From<UnblockPin> for UnblockPinInput {
+    fn from(request: UnblockPin) -> Self {
+        Self::UnblockPin(request)
+    }
+}
+
+impl From<UnblockPin> for crate::api::soap::Envelope<UnblockPinInput> {
+    fn from(request: UnblockPin) -> Self {
+        Self::new(request.into())
+    }
+}
+
+/// `SOAP-ENV:Body` content of a `UnblockPin` response: the result or a SOAP fault.
+#[derive(Debug, Clone, PartialEq, ::serde::Deserialize)]
+#[allow(clippy::large_enum_variant)]
+pub enum UnblockPinOutput {
+    #[serde(rename = "UnblockPinResponse")]
+    UnblockPinResponse(UnblockPinResponse),
+    #[serde(rename = "Fault")]
+    Fault(crate::api::soap::Fault<UnblockPinFaultDetail>),
+}
+
+impl crate::api::soap::SoapResponse for UnblockPinOutput {
+    type Success = UnblockPinResponse;
+    type Detail = UnblockPinFaultDetail;
+    fn is_fault(&self) -> bool {
+        matches!(self, Self::Fault(_))
+    }
+    #[allow(clippy::result_large_err)]
+    fn into_result(
+        self,
+    ) -> Result<UnblockPinResponse, crate::api::soap::Fault<UnblockPinFaultDetail>> {
+        match self {
+            Self::UnblockPinResponse(response) => Ok(response),
+            Self::Fault(fault) => Err(fault),
+        }
+    }
+}
+
+/// Typed `detail` content of a `UnblockPin` fault.
+#[derive(Debug, Clone, PartialEq, ::serde::Deserialize)]
+pub struct UnblockPinFaultDetail {
+    #[serde(rename = "Error", default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<crate::api::gematik::tel::error20::Error>,
+}
+
+pub type UnblockPinEnvelope = crate::api::soap::Envelope<UnblockPinInput>;
+
+pub type UnblockPinResponseEnvelope = crate::api::soap::Envelope<UnblockPinOutput>;
 
 /// `SOAP-ENV:Body` content of a `GetPinStatus` request.
 #[derive(Debug, Clone, PartialEq, ::serde::Serialize)]

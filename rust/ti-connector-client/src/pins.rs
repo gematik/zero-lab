@@ -21,13 +21,14 @@
  * find details in the "Readme" file.
  */
 
-//! CardService: PIN status, verification and change. Verification and change wait for
+//! CardService: PIN status, verification, change and unblocking. All but the status wait for
 //! the user at the card terminal, so they use the long timeout.
 
 use core::fmt;
 
 use crate::api::gematik::conn::cardservice812::{
-    ChangePin, ChangePinInput, GetPinStatus, GetPinStatusInput, VerifyPin, VerifyPinInput,
+    ChangePin, ChangePinInput, GetPinStatus, GetPinStatusInput, UnblockPin, UnblockPinInput,
+    VerifyPin, VerifyPinInput,
 };
 use crate::connector::Connector;
 use crate::error::Error;
@@ -141,7 +142,7 @@ pub struct Pins<'a, T> {
 }
 
 impl<T: Transport> Connector<T> {
-    /// PIN status, verification and change (CardService).
+    /// PIN status, verification, change and unblocking (CardService).
     pub fn pins(&self) -> Pins<'_, T> {
         Pins {
             connector: self,
@@ -200,6 +201,31 @@ impl<'a, T: Transport> Pins<'a, T> {
                 context: self.connector.context_as(self.user),
                 card_handle: handle.to_owned(),
                 pin_typ: pin.as_str().to_owned(),
+            })
+            .await
+    }
+
+    /// Asks the user to enter the PUK of `pin` at the card terminal, which resets the
+    /// PIN's retry counter, and with `new_pin` a new PIN as well.
+    ///
+    /// Each attempt uses up one of the PUK's limited uses, so a caller never retries on
+    /// its own.
+    ///
+    /// # Errors
+    ///
+    /// As [`Error`]. A rejected PUK is not an error: see the response's `pin_result`.
+    pub async fn unblock(
+        &self,
+        handle: &str,
+        pin: PinType,
+        new_pin: bool,
+    ) -> Result<PinResponse, Error> {
+        self.connector
+            .call::<UnblockPinInput>(UnblockPin {
+                context: self.connector.context_as(self.user),
+                card_handle: handle.to_owned(),
+                pin_typ: pin.as_str().to_owned(),
+                set_new_pin: new_pin.then_some(true),
             })
             .await
     }

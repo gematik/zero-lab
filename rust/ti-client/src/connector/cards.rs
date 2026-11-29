@@ -21,7 +21,7 @@
  * find details in the "Readme" file.
  */
 
-//! The `connector get|describe|verify|change` operations: the Konnektor's cards, their
+//! The `connector get|describe|verify|change|unblock` operations: the Konnektor's cards, their
 //! certificates and PINs, its state and services, and its verdict on a certificate.
 
 use ti_connector_client::model::{
@@ -205,9 +205,24 @@ pub fn card_certificate<T: Transport>(
     }
 }
 
-/// Verifies `pin` (or changes it, if `change`) on the card `card` names, at the card
-/// terminal: `wait` is told before the call blocks, and what it returns is dropped when
-/// the call returns. No PIN passes through here; the user enters it at the terminal.
+/// What [`pin`] does with a PIN at the card terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinAction {
+    /// The user enters the PIN.
+    Verify,
+    /// The user enters the PIN and a new one.
+    Change,
+    /// The user enters the PUK, which resets the retry counter, and with `new_pin` a new
+    /// PIN. Each attempt uses up one of the PUK's limited uses.
+    Unblock {
+        /// Whether the user sets a new PIN after the PUK.
+        new_pin: bool,
+    },
+}
+
+/// Does `action` with `pin` on the card `card` names, at the card terminal: `wait` is
+/// told before the call blocks, and what it returns is dropped when the call returns. No
+/// PIN or PUK passes through here; the user enters it at the terminal.
 ///
 /// # Errors
 ///
@@ -217,17 +232,20 @@ pub fn pin<T: Transport, G>(
     session: &Session<T>,
     card: &str,
     pin: Option<PinType>,
-    change: bool,
+    action: PinAction,
     wait: impl FnOnce(&Wait<'_>) -> G,
 ) -> Result<PinOutcome, Error> {
     let card = find(session, card)?;
     let pin_type = PinType::choose(card.card_type, pin).map_err(Error::PinType)?;
     let shown = model::Card::from(&card);
     let waiting = wait(&Wait {
-        prompt: if change {
-            Prompt::ChangePin(pin_type)
-        } else {
-            Prompt::EnterPin(pin_type)
+        prompt: match action {
+            PinAction::Verify => Prompt::EnterPin(pin_type),
+            PinAction::Change => Prompt::ChangePin(pin_type),
+            PinAction::Unblock { new_pin } => Prompt::UnblockPin {
+                pin: pin_type,
+                new_pin,
+            },
         },
         card: &shown,
         job_number: None,
@@ -235,10 +253,12 @@ pub fn pin<T: Transport, G>(
     let user = card_user(session, &card);
     let response = user.and_then(|user| {
         let pins = session.connector.pins().as_user(user.as_ref());
-        if change {
-            card_call(&card, pins.change(&card.card_handle, pin_type))
-        } else {
-            card_call(&card, pins.verify(&card.card_handle, pin_type))
+        match action {
+            PinAction::Verify => card_call(&card, pins.verify(&card.card_handle, pin_type)),
+            PinAction::Change => card_call(&card, pins.change(&card.card_handle, pin_type)),
+            PinAction::Unblock { new_pin } => {
+                card_call(&card, pins.unblock(&card.card_handle, pin_type, new_pin))
+            }
         }
     });
     drop(waiting);

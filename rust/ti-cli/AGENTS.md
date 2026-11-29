@@ -18,8 +18,10 @@ or stdin.
 - Secrets in output stay out of the conversation and logs: `access_token` and the
   output of `--token`, comfort user IDs. Summarise instead.
 - Commands that use a card's PIN or wait for the user at the card terminal
-  (`connector verify pin`, `change pin`, `comfort activate`, `sign` and `decrypt`) run
-  only when the user asks for that step; say before what the user will be asked for.
+  (`connector verify pin`, `change pin`, `unblock pin`, `comfort activate`, `sign` and
+  `decrypt`) run only when the user asks for that step; say before what the user will be
+  asked for. `unblock pin` uses up one of the PUK's limited uses on every attempt: never
+  repeat it on your own.
   `connector describe card` reads the PINs' status without asking for one: use it first.
 - Commands that delete what cannot be fetched again (`profile delete`) and `--force`
   run only when the user asks for them.
@@ -475,6 +477,7 @@ SM-B (SMC-B, HSM-B) `C.HCI.*`.
 {bin} --format json connector verify certificate CARD C.AUT     # or --file; exit 0/1
 {bin} --format json connector verify pin CARD [PIN]             # exit 0/1
 {bin} --format json connector change pin CARD [PIN]
+{bin} --format json connector unblock pin CARD [PIN] [--new-pin]   # PUK at the terminal; exit 0/1
 {bin} --format json connector sign FILE --card CARD            # CAdES → FILE.p7s; a PDF/A → NAME.signed.pdf (PAdES)
 {bin} --format json connector verify signature FILE --signature FILE.p7s   # PAdES: the PDF alone; exit 0/1
 {bin} --format json connector encrypt FILE --to CERT [--to-card CARD …]  # CMS → FILE.p7m
