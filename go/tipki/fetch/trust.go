@@ -73,6 +73,7 @@ type Trust struct {
 
 	mu        sync.RWMutex
 	store     *tipki.TrustStore
+	bundle    *tipki.Bundle
 	state     *tipki.TSLState
 	fetchedAt time.Time
 	listHash  string
@@ -111,6 +112,37 @@ func WithLogger(logger *slog.Logger) Option {
 // New fetches once, so a host without a route to the material does not start, and keeps refreshing until
 // [Trust.Close]. client carries the downloads and the TSL signer's OCSP; redirects are not followed.
 func New(env Environment, client *http.Client, opts ...Option) (*Trust, error) {
+	trust, err := prepare(env, client, opts)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+	defer cancel()
+	if err := trust.refresh(ctx); err != nil {
+		return nil, fmt.Errorf("fetching trust material: %w", err)
+	}
+	trust.start()
+	return trust, nil
+}
+
+// Fetch downloads an environment's material once, verifies it as [New] does, and returns it as a bundle, for a
+// producer that writes the bundle consumers mount (with [tipki.Bundle.Encode], read by tipki/bundlefile) rather
+// than serves from it. Nothing runs in the background. The label names the environment and the fetch time, as
+// ti pki trust export's does, and the fetch time is in whole seconds, as the bundle keeps it.
+func Fetch(ctx context.Context, env Environment, client *http.Client, opts ...Option) (*tipki.Bundle, error) {
+	trust, err := prepare(env, client, opts)
+	if err != nil {
+		return nil, err
+	}
+	bundle, err := trust.fetchOnce(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bundle.Label = fmt.Sprintf("%s %s", env, bundle.FetchedAt.Format(time.RFC3339))
+	return bundle, nil
+}
+
+func prepare(env Environment, client *http.Client, opts []Option) (*Trust, error) {
 	if client == nil {
 		return nil, errors.New("no HTTP client for the trust material")
 	}
@@ -127,13 +159,21 @@ func New(env Environment, client *http.Client, opts ...Option) (*Trust, error) {
 		opt(trust)
 	}
 	trust.checker = tipki.NewOCSPChecker(titls.OCSPTransport(&titls.HTTPFetcher{Client: client, Mark: trust.mark}))
-	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
+	return trust, nil
+}
+
+// fetchOnce is one fetch and the bundle it verified, its fetch time in whole seconds.
+func (t *Trust) fetchOnce(ctx context.Context) (*tipki.Bundle, error) {
+	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	if err := trust.refresh(ctx); err != nil {
+	if err := t.fetch(ctx); err != nil {
 		return nil, fmt.Errorf("fetching trust material: %w", err)
 	}
-	trust.start()
-	return trust, nil
+	t.mu.RLock()
+	bundle := *t.bundle
+	t.mu.RUnlock()
+	bundle.FetchedAt = bundle.FetchedAt.Truncate(time.Second).UTC()
+	return &bundle, nil
 }
 
 func newTrust(urls urls, anchor []byte, signerAnchors [][]byte, checker tipki.RevocationChecker, client *http.Client,
@@ -315,7 +355,7 @@ func (t *Trust) fetch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	store, err := t.load(ctx, &tipki.Bundle{
+	bundle := &tipki.Bundle{
 		Label:           "fetched",
 		AnchorSHA256:    sha256.Sum256(t.anchor),
 		Roots:           roots,
@@ -323,7 +363,8 @@ func (t *Trust) fetch(ctx context.Context) error {
 		TSLSignature:    signature,
 		TSLSignerStatus: signerStatus,
 		FetchedAt:       now,
-	}, now, state)
+	}
+	store, err := t.load(ctx, bundle, now, state)
 	if err != nil {
 		return err
 	}
@@ -333,7 +374,7 @@ func (t *Trust) fetch(ctx context.Context) error {
 	if t.store != nil && bytes.Equal(list, t.list) && bytes.Equal(roots, t.roots) && sameTrust(store, t.store) {
 		store = t.store
 	}
-	t.store, t.state, t.fetchedAt, t.list, t.roots, t.listHash, t.lastError = store, &verified, now, list, roots, hash, nil
+	t.store, t.bundle, t.state, t.fetchedAt, t.list, t.roots, t.listHash, t.lastError = store, bundle, &verified, now, list, roots, hash, nil
 	return nil
 }
 

@@ -1,0 +1,35 @@
+[
+ {
+  "name": "a label with quotes and umlauts",
+  "json": "{\n  \"format_version\": 2,\n  \"label\": \"\\\"Prüfung\\\" <ref>\",\n  \"anchor_sha256\": \"b54e5269140756b2ac15378cf700fabbbda822f8a4fbfc7d6f4bda9be7ca2835\",\n  \"roots\": \"cg==\",\n  \"tsl\": \"dA==\",\n  \"roots_meta\": {\n    \"fetched_at\": 1796040000,\n    \"source\": \"http\"\n  },\n  \"tsl_meta\": {\n    \"fetched_at\": 1796040000,\n    \"source\": \"http\"\n  },\n  \"tsl_sig\": \"cw==\",\n  \"tsl_sig_meta\": {\n    \"fetched_at\": 1796040000,\n    \"source\": \"http\"\n  }\n}\n",
+  "accept": true,
+  "roots": "cg==",
+  "tsl": "dA==",
+  "signature": "cw==",
+  "status": null,
+  "fetched_at": 1796040000,
+  "anchor": "b54e5269140756b2ac15378cf700fabbbda822f8a4fbfc7d6f4bda9be7ca2835"
+ },
+ {
+  "name": "with the signer's status",
+  "json": "{\n  \"format_version\": 2,\n  \"label\": \"ref 2026-11-30T12:00:00Z\",\n  \"anchor_sha256\": \"b54e5269140756b2ac15378cf700fabbbda822f8a4fbfc7d6f4bda9be7ca2835\",\n  \"roots\": \"eyJyb290cyI6W119\",\n  \"tsl\": \"PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48VHJ1c3RTZXJ2aWNlU3RhdHVzTGlzdC8+\",\n  \"roots_meta\": {\n    \"fetched_at\": 1796040000,\n    \"source\": \"http\"\n  },\n  \"tsl_meta\": {\n    \"fetched_at\": 1796040000,\n    \"source\": \"http\"\n  },\n  \"tsl_sig\": \"MIIBAA==\",\n  \"tsl_sig_meta\": {\n    \"fetched_at\": 1796040000,\n    \"source\": \"http\"\n  },\n  \"tsl_ocsp\": \"MAMKAQA=\",\n  \"tsl_ocsp_meta\": {\n    \"fetched_at\": 1796040000,\n    \"source\": \"http\"\n  }\n}\n",
+  "accept": true,
+  "roots": "eyJyb290cyI6W119",
+  "tsl": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48VHJ1c3RTZXJ2aWNlU3RhdHVzTGlzdC8+",
+  "signature": "MIIBAA==",
+  "status": "MAMKAQA=",
+  "fetched_at": 1796040000,
+  "anchor": "b54e5269140756b2ac15378cf700fabbbda822f8a4fbfc7d6f4bda9be7ca2835"
+ },
+ {
+  "name": "without the signer's status",
+  "json": "{\n  \"format_version\": 2,\n  \"label\": \"prod\",\n  \"anchor_sha256\": \"304f0d8971535a8113de675c9c4e05382a5bc67e5d4cb832a94ba98fd9a36551\",\n  \"roots\": \"cg==\",\n  \"tsl\": \"dA==\",\n  \"roots_meta\": {\n    \"fetched_at\": 1796043600,\n    \"source\": \"http\"\n  },\n  \"tsl_meta\": {\n    \"fetched_at\": 1796043600,\n    \"source\": \"http\"\n  },\n  \"tsl_sig\": \"cw==\",\n  \"tsl_sig_meta\": {\n    \"fetched_at\": 1796043600,\n    \"source\": \"http\"\n  }\n}\n",
+  "accept": true,
+  "roots": "cg==",
+  "tsl": "dA==",
+  "signature": "cw==",
+  "status": null,
+  "fetched_at": 1796043600,
+  "anchor": "304f0d8971535a8113de675c9c4e05382a5bc67e5d4cb832a94ba98fd9a36551"
+ }
+]

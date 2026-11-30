@@ -176,15 +176,26 @@ fn path_001_the_corpus_is_what_ti_pki_says() {
     );
 }
 
-/// BUNDLE-001: what ti-pki reads or refuses, on which `go/tipki` must agree. The bundle is the
-/// loading layer's, so this needs `load` where the chains above do not; `just test` runs it.
+/// BUNDLE-001: what ti-pki reads or refuses, on which `go/tipki` must agree, and the bundles
+/// `go/tipki` writes (`bundle-go.json`), which ti-pki must read to the same values. The bundle
+/// is the loading layer's, so this needs `load` where the chains above do not; `just test`
+/// runs it.
 #[cfg(feature = "load")]
 #[test]
 fn bundle_001_values_are_read_or_refused_as_stated() {
+    for file in ["bundle.json", "bundle-go.json"] {
+        bundle_vectors(file);
+    }
+}
+
+#[cfg(feature = "load")]
+fn bundle_vectors(file: &str) {
     use base64ct::{Base64, Encoding};
+    use std::fmt::Write as _;
     use ti_pki::load::Bundle;
     let vectors: Value =
-        serde_json::from_slice(&std::fs::read(testdata().join("bundle.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(testdata().join(file)).unwrap()).unwrap();
+    assert!(!vectors.as_array().unwrap().is_empty(), "{file}");
     for vector in vectors.as_array().unwrap() {
         let name = vector["name"].as_str().unwrap();
         let parsed = Bundle::from_slice(vector["json"].as_str().unwrap().as_bytes());
@@ -202,5 +213,14 @@ fn bundle_001_values_are_read_or_refused_as_stated() {
         assert_eq!(vector["signature"], b64(&detached.signature), "{name}");
         let status = detached.signer_status.map(|(body, _)| b64(&body));
         assert_eq!(vector["status"], json!(status), "{name}");
+        let anchor = bundle
+            .anchor_sha256
+            .iter()
+            .fold(String::new(), |mut hex, b| {
+                let _ = write!(hex, "{b:02x}");
+                hex
+            });
+        let want = vector["anchor"].as_str().unwrap().to_ascii_lowercase();
+        assert_eq!(want, anchor, "{name}");
     }
 }
