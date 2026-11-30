@@ -1,9 +1,10 @@
 ---
 id: TASK-457
 title: 'Rust: curve25519-dalek 5.1.0 for RUSTSEC-2026-0620, with the unsafe review'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-30T21:01:00Z'
+updated_date: '2026-11-30T21:01:00Z'
 labels:
   - rust
   - security
