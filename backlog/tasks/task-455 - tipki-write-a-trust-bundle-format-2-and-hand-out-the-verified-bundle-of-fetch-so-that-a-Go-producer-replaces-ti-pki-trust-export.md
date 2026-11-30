@@ -3,10 +3,10 @@ id: TASK-455
 title: >-
   tipki: write a trust bundle (format 2) and hand out the verified bundle of
   fetch, so that a Go producer replaces ti pki trust export
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-30T20:14:00Z'
-updated_date: '2026-11-30T20:41:00Z'
+updated_date: '2026-11-30T21:01:00Z'
 labels:
   - tipki
 dependencies: []
@@ -40,3 +40,9 @@ Asked by zeta-authserver-go (task of zeta-admin-tools: trust ti without the ti b
 <!-- SECTION:NOTES:BEGIN -->
 Built on feat/tipki-bundle-writer: tipki.Bundle.Encode writes format 2 in ti-pki's field order, one fetch time (whole seconds, source http) for every part; refuses what ParseBundle would refuse (no roots, list, signature or time). spec/pki-path/testdata/bundle-go.json (TIPKI_BLESS=1) holds three bundles tipki writes; ti-pki's bundle_001 reads it beside bundle.json, anchor now checked too. fetch.Fetch(ctx, env, client, opts...) shares prepare and fetch with New (same hash, list, signature, .ocsp, roots, LoadTrustStore, online signer status), returns the verified bundle labelled '<env> <RFC 3339>' as ti pki trust export does; nothing runs after it. Test: a fetched bundle written by Encode loads in bundlefile to the same store as the same material in ti's shape. go check-changed, lint golangci modernize, rust check-changed green.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+go/tipki v0.35.0: Bundle.Encode writes a trust bundle in format 2 as ti pki trust export does (ParseBundle, bundlefile and ti-pki read it back; bundle-go.json in spec/pki-path, read by ti-pki's bundle_001), and fetch.Fetch downloads and verifies once with the checks of fetch.New over the host's client and returns the verified Bundle labelled '<env> <RFC 3339>'. A fetched bundle written by Encode loads in bundlefile to the same store as ti's. Hosts pinned to v0.35.0. zeta-authserver-go told.
+<!-- SECTION:FINAL_SUMMARY:END -->
