@@ -3,9 +3,10 @@ id: TASK-455
 title: >-
   tipki: write a trust bundle (format 2) and hand out the verified bundle of
   fetch, so that a Go producer replaces ti pki trust export
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-30T20:14:00Z'
+updated_date: '2026-11-30T20:34:00Z'
 labels:
   - tipki
 dependencies: []
@@ -24,3 +25,12 @@ Asked by zeta-authserver-go (task of zeta-admin-tools: trust ti without the ti b
 - [ ] #2 tipki/fetch has a function that fetches once over the host's client and returns the verified tipki.Bundle, with the same checks as Trust and no I/O of its own beyond that client
 - [ ] #3 A bundle written from it loads in tipki/bundlefile exactly as one of ti pki trust export does
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. tipki: Bundle.Encode, format 2 as ti-pki writes it (field order, *_meta with fetched_at and source http; FetchedAt in whole seconds, a bundle without TSLSignature refused). ParseBundle(Encode(b)) == b.
+2. Interop: Go writes spec/pki-path/testdata/bundle-go.json (TIPKI_BLESS=1), a Go test holds Encode to it, ti-pki's path_corpus reads it with Bundle::from_slice and checks its fields.
+3. fetch: Fetch(ctx, env, client, opts...) (*tipki.Bundle, error): one download and verification through the same code as Trust (hash over https, list/sig/ocsp marked self-verifying, roots, LoadTrustStore, signer status online if no .ocsp), no background refresh. Label '<env> <fetched_at>' as ti pki trust export.
+4. Test: Fetch against the fake hosts, Encode, bundlefile loads it as it loads ti-pki's bundle; README, release notes, go/tipki minor.
+<!-- SECTION:PLAN:END -->
