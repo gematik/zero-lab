@@ -3,10 +3,10 @@ github.com/gematik/zero-lab/go/brainpool v1.4.1 h1:JICIWCZhxO+S/1LS0CyFUPZjQj0dj
 github.com/gematik/zero-lab/go/brainpool v1.4.1/go.mod h1:Xnlw3vNWuuX7zZEGAYS9JOAuQPd/iNz0QVl8y/91Q7g=
 github.com/gematik/zero-lab/go/dpop v1.0.0-beta.4 h1:DIeFOsFt57e/q5S8GycgYxJLV5XnCm74pd0pff1vx9o=
 github.com/gematik/zero-lab/go/dpop v1.0.0-beta.4/go.mod h1:r7onca0S7sWaAYsvGdwNQDkR6AUrZYhMzuhueQrQa9o=
-github.com/gematik/zero-lab/go/egress v0.0.0-20261130204433-522dd11258fc h1:vRxGZnfTve+EXDdjGafdzhi3PTtOsfrVnrDcqxHTkHM=
-github.com/gematik/zero-lab/go/egress v0.0.0-20261130204433-522dd11258fc/go.mod h1:vN3SZsf9yAGPEsy9ugsdQTjUts2KAPLlL3G0DIzAu9o=
-github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261130204433-522dd11258fc h1:XyHE7O4YhCVni+Iv75A5R51gaJh2yEmOrlk4rBrElIs=
-github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261130204433-522dd11258fc/go.mod h1:/WtrfnYf20jFcvM+V7FfpCiFUee5aqEh4z/QmlvsCWU=
+github.com/gematik/zero-lab/go/egress v0.0.0-20261130205322-dc245a1ec105 h1:B30UlF0ZVzQNAbheBhv9I/ZHQyz0fzdjPh/m6yP4nUc=
+github.com/gematik/zero-lab/go/egress v0.0.0-20261130205322-dc245a1ec105/go.mod h1:vN3SZsf9yAGPEsy9ugsdQTjUts2KAPLlL3G0DIzAu9o=
+github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261130205322-dc245a1ec105 h1:O8k3M6lKHNSNOsTtTy3L4L9WA0jVwAR3/R1NF2JQrmc=
+github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261130205322-dc245a1ec105/go.mod h1:UAmitEwMvqF45OP7Dq9sFn1odJT6xYW55Yu9Oya3fwM=
 github.com/gematik/zero-lab/go/kv v0.13.0 h1:TM629vDlfV8Y2sLoZNlD7aeubEMd1GR9heLbI7bgogM=
 github.com/gematik/zero-lab/go/kv v0.13.0/go.mod h1:dLrz3xHV4IM+mRmYvup8s6XnhR1iDC31yAFuQTQMljY=
 github.com/gematik/zero-lab/go/kv/postgres v0.14.0 h1:osmAKs3nbE3g06t9LtmR2d9Cx9N1EMoEwzWtLV0+YFA=
@@ -21,8 +21,8 @@ github.com/gematik/zero-lab/go/openid v0.55.1 h1:4p8m19UtfVuT11ZjXsrZQA4fQttuZ+P
 github.com/gematik/zero-lab/go/openid v0.55.1/go.mod h1:/sIAqTwaunEa8iOxyOSYXFU5Vrcp+gE3sg0pqrfrM5c=
 github.com/gematik/zero-lab/go/pkcs12 v1.0.0-rc.5 h1:nc3lZaCdmOU/dd/Ngep7+Hg65r+Vhi+YNJ5ay4aEJGo=
 github.com/gematik/zero-lab/go/pkcs12 v1.0.0-rc.5/go.mod h1:G4ibZRZKWGE3pw/i+g+t5VC2Zywje36UewXmzwPYGk4=
-github.com/gematik/zero-lab/go/tipki v0.34.1-0.20261130204433-522dd11258fc h1:0vGVLp0KFDOj/lnZ1vVlAL4LizEEbSLwg8v/EagjM0Q=
-github.com/gematik/zero-lab/go/tipki v0.34.1-0.20261130204433-522dd11258fc/go.mod h1:xlscOJXIvSBxQE65ByJeM5KUNdFarJboBnOVUY0oM0E=
+github.com/gematik/zero-lab/go/tipki v0.35.0 h1:7QyR/BNu8O/agHUnL1kPEViW5OlxSURWbaBM+UNsKbw=
+github.com/gematik/zero-lab/go/tipki v0.35.0/go.mod h1:xlscOJXIvSBxQE65ByJeM5KUNdFarJboBnOVUY0oM0E=
 github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=
 github.com/go-jose/go-jose/v4 v4.1.9/go.mod h1:x4oUasVrzR7071A4TnHLGSPpNOm2a21K9Kf04k1rs08=
 github.com/jackc/pgpassfile v1.0.0 h1:/6Hmqy13Ss2zCq62VdNG8tM1wchn8zjSGOBJ6icpsIM=
