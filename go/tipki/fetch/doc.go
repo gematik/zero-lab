@@ -30,6 +30,9 @@
 // detached signature under the environment's anchors, and the list's SHA-256 named by the HTTPS host
 // (A_30044), since a signature alone cannot say a list is the newest.
 //
+// [Fetch] fetches once and returns the verified material as a [tipki.Bundle], for a producer that writes the
+// bundle consumers mount, in place of ti pki trust export.
+//
 // A [Trust] fetches once at the start, which must succeed, and then in the background. Readers never fetch:
 // [Trust.Current] and [Trust.Source] hand out the copy in memory, which stands for [tipki.MaxBundleAge] from
 // its last good refresh and never past the list's NextUpdate, and after that fails closed.

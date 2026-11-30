@@ -163,7 +163,8 @@ the caller's transport. Without a route to the responder there is no verificatio
 others and the roots `rca1`, `rca7` and `rca-rsa`, at three times under both models, and once
 with its signature tampered. ti-pki writes it (`TI_PKI_BLESS=1`) and checks it, and `go/tipki` must judge the
 same. [`testdata/bundle.json`](testdata/bundle.json) holds values, most of them malformed, on which both must
-agree.
+agree. [`testdata/bundle-go.json`](testdata/bundle-go.json), in the same shape, holds bundles `go/tipki` writes
+(`TIPKI_BLESS=1`), and ti-pki must read each to the same values.
 
 [`testdata/tsl.json`](testdata/tsl.json) holds what ti-pki reads from the three published lists at their capture
 time, as hashes of its services and CAs, and which CAs it keeps, and `go/tipki` must keep the same.

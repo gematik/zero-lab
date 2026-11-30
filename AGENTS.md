@@ -80,7 +80,7 @@ file its row names.
 |---|---|---|---|---|
 | [`go/brainpool`](go/brainpool) | library | Brainpool curves (RFC 5639), their X.509 certificates and keys, and `josebp`, JOSE on them | | [README](go/brainpool/README.md) |
 | [`go/pkcs12`](go/pkcs12) | library | PKCS#12 encoding and decoding; `legacy` reads BER and the old encryption schemes | | [README](go/pkcs12/README.md) |
-| [`go/tipki`](go/tipki) | library | The TI's PKI in Go: certificate types and profiles, trust bundles (`bundlefile`, `fetch`), OIDs (`oid`), TLS verification under the `ti` profile (`titls`) | brainpool | [README](go/tipki/README.md) |
+| [`go/tipki`](go/tipki) | library | The TI's PKI in Go: certificate types and profiles, trust bundles read and written (`bundlefile`, `fetch`), OIDs (`oid`), TLS verification under the `ti` profile (`titls`) | brainpool | [README](go/tipki/README.md) |
 | [`go/egress`](go/egress) | library | A server's connections to the internet: the `web` TLS profile and the egress client (https only) | | `doc.go` |
 | [`go/httpguard`](go/httpguard) | library | The request checks every server runs first: path, single parameters, Host; standard library only | | `path.go` |
 | [`go/kv`](go/kv) | library | Key/value store with TTLs behind one interface, in memory; transactions (`Transactor`) and an ordered feed of events per topic (`Feed`); two classes of records, durable and ephemeral (`Durability`); sealed records and events; `revoked` sets; `schema` (numbered schema steps, the version check) and `kvtest` (the contract tests of a backend); no requirement outside the standard library | | [guide for hosts](go/kv/docs/hosts.md), `kv.go` |

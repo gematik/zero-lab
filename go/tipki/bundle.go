@@ -142,6 +142,65 @@ func decodeBundle(fields map[string]jsontext.Value) (*Bundle, error) {
 	return bundle, nil
 }
 
+// bundleWire is format 2 in ti-pki's field order. Each part's meta carries the bundle's one fetch time, so the
+// age read back is the one written.
+type bundleWire struct {
+	FormatVersion uint32      `json:"format_version"`
+	Label         string      `json:"label"`
+	AnchorSHA256  string      `json:"anchor_sha256"`
+	Roots         string      `json:"roots"`
+	TSL           string      `json:"tsl"`
+	RootsMeta     bundleMeta  `json:"roots_meta"`
+	TSLMeta       bundleMeta  `json:"tsl_meta"`
+	TSLSig        string      `json:"tsl_sig"`
+	TSLSigMeta    bundleMeta  `json:"tsl_sig_meta"`
+	TSLOCSP       *string     `json:"tsl_ocsp,omitempty"`
+	TSLOCSPMeta   *bundleMeta `json:"tsl_ocsp_meta,omitempty"`
+}
+
+type bundleMeta struct {
+	FetchedAt uint64 `json:"fetched_at"`
+	Source    string `json:"source"`
+}
+
+// Encode writes the bundle as ti pki trust export does, in format 2, so that [ParseBundle] and ti-pki read it
+// back (BUNDLE-001). FetchedAt is written in whole seconds and stands for every part. A bundle without roots, a
+// list, its detached signature or a fetch time is refused, as reading it would be.
+func (b *Bundle) Encode() ([]byte, error) {
+	switch {
+	case len(b.Roots) == 0:
+		return nil, errors.New("tipki: bundle: no roots")
+	case len(b.TSL) == 0:
+		return nil, errors.New("tipki: bundle: no list")
+	case len(b.TSLSignature) == 0:
+		return nil, errors.New("tipki: bundle: no detached signature: a bundle without one cannot verify")
+	case b.FetchedAt.Unix() <= 0:
+		return nil, errors.New("tipki: bundle: no fetch time")
+	}
+	b64 := base64.StdEncoding.EncodeToString
+	meta := bundleMeta{FetchedAt: uint64(b.FetchedAt.Unix()), Source: "http"}
+	wire := bundleWire{
+		FormatVersion: bundleFormatVersion,
+		Label:         b.Label,
+		AnchorSHA256:  hex.EncodeToString(b.AnchorSHA256[:]),
+		Roots:         b64(b.Roots),
+		TSL:           b64(b.TSL),
+		RootsMeta:     meta,
+		TSLMeta:       meta,
+		TSLSig:        b64(b.TSLSignature),
+		TSLSigMeta:    meta,
+	}
+	if b.TSLSignerStatus != nil {
+		status := b64(b.TSLSignerStatus)
+		wire.TSLOCSP, wire.TSLOCSPMeta = &status, &meta
+	}
+	encoded, err := json.Marshal(wire, jsontext.WithIndent("  "))
+	if err != nil {
+		return nil, fmt.Errorf("tipki: bundle: %w", err)
+	}
+	return append(encoded, '\n'), nil
+}
+
 // CheckAnchor says whether the bundle was exported for this DER trust anchor. Checking first gives a
 // bundle of another environment a clear refusal, ahead of a signature that does not verify.
 func (b *Bundle) CheckAnchor(anchorDER []byte) error {

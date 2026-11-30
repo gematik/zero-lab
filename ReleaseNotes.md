@@ -1,5 +1,20 @@
 # Release Notes
 
+# Release go/tipki v0.35.0
+
+A Go producer writes the TI trust bundle itself, in place of the `ti` binary's `ti pki trust export` (TASK-455,
+asked by zeta-authserver-go for zeta-admin-tools). Verified: `just check` across all Go modules and Rust, and
+ti-pki reading every bundle tipki writes (`spec/pki-path/testdata/bundle-go.json`); tipki has no gated suite
+of its own.
+
+### added
+- `Bundle.Encode` writes a bundle in format 2 as ti pki trust export does, which `ParseBundle`, `bundlefile`
+  and ti-pki read back; `FetchedAt` is written in whole seconds and stands for every part. A bundle without
+  roots, a list, its detached signature or a fetch time is not written.
+- `fetch.Fetch` downloads and verifies an environment's material once, with the checks of `fetch.New` and
+  over the host's `*http.Client` (`WithSelfVerifying` for an egress client), and returns the verified
+  `Bundle`, labelled with the environment and the fetch time. Nothing keeps running after it.
+
 # Release go/tipki v0.34.0
 
 A fetched OCSP response about a nonQES certificate is judged by gemSpec_PKI A_23225, not GS-A_5215 (TASK-448,

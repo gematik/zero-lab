@@ -168,6 +168,9 @@ under the SHA-256 the HTTPS host names (`WithSelfVerifying` marks the plain-http
 egress client), verifies everything as a bundle, refreshes hourly in the background
 and fails closed once the copy is 24 hours past its last good refresh or the list's `NextUpdate` has passed.
 Its `Source` is the `titls.TrustSource` it swaps on each change, and withdraws at that moment.
+`fetch.Fetch` downloads and verifies once, with nothing left running, and returns the verified `Bundle`; a
+producer writes it with `Bundle.Encode`, in the format ti pki trust export writes and ti-pki and `bundlefile`
+read, so a Go image needs no `ti` binary to produce the bundle.
 
 Package `bundlefile` is the host-side piece for a workload that mounts the bundle a producer writes (a
 ConfigMap or Secret): it loads the file at the start, which must succeed, and reads it again on demand or on
@@ -221,7 +224,8 @@ tipki/      Certificates, profiles, TSL, chains, OCSP, Validator, ServerCheck
 ## Development
 
 The [repository's rules](../../docs/README.md) apply, and versions are this module's own tags,
-`go/tipki/vX.Y.Z`. The corpora are written by `ti-pki`, with `TI_PKI_BLESS=1`.
+`go/tipki/vX.Y.Z`. The corpora are written by `ti-pki`, with `TI_PKI_BLESS=1`, except `bundle-go.json`,
+the bundles `tipki` writes for ti-pki to read, with `TIPKI_BLESS=1`.
 
 ```bash
 go test ./...
