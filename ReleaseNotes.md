@@ -1,5 +1,24 @@
 # Release Notes
 
+# Release go/tipki v0.36.0
+
+Every fetched OCSP response is judged by GS-A_5215 again, as before v0.34.0, until gematik's PKI team says whether
+A_23225's window applies to fresh responses or only to cached ones (TASK-461, TASK-462). Soft-fail is
+TOLERATE_OCSP_FAILURE of TUC_PKI_018: it tolerates only a check that could not be carried out. Verified: `just
+check` across all Go modules and the corpora of `spec/pki-path` that ti-pki writes; tipki has no gated suite of
+its own.
+
+### changed
+- `producedAt`, `thisUpdate` and `nextUpdate` are judged within GS-A_5215's 37.5 s for every certificate;
+  `DefaultMaxResponseAge` is `DefaultClockTolerance` again. A result is reused at most until the response's
+  `nextUpdate`, as before v0.34.0.
+- Under soft-fail an answer of `unknown` is an error, not a warning: TUC_PKI_018 step 7 refuses it whatever the
+  parameter (VALID-009 of `spec/pki-path`). An unreachable responder stays a warning.
+
+### removed
+- `TimeRule`, `RuleByCertificate`, `RuleGSA5215` and `ResponseCheck.Rule`, `ResponseFutureTolerance` and
+  `OCSPCacheSweep`, the A_23225 rule of v0.34.0. TASK-460 brings it back per profile once TASK-461 is answered.
+
 # Release go/tipki v0.35.0
 
 A Go producer writes the TI trust bundle itself, in place of the `ti` binary's `ti pki trust export` (TASK-455,
