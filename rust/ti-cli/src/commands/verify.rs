@@ -52,6 +52,9 @@ struct Report {
     /// The chain as a tree, with each certificate's verdict.
     #[serde(skip)]
     tree: Vec<TreeRow>,
+    /// `--offline`, which leaves revocation unchecked as `--ocsp off` does.
+    #[serde(skip)]
+    offline: bool,
 }
 
 impl core::ops::Deref for Report {
@@ -143,6 +146,7 @@ pub fn run(args: &VerifyArgs, global: &GlobalArgs, out: &Output) -> Result<Exit,
         schema: SCHEMA,
         verification,
         tree,
+        offline: args.offline,
     };
     if out.is_json() {
         out.json(&report)?;
@@ -417,7 +421,12 @@ fn revocation_line(report: &Report) -> Line {
         return Line::dim("not checked (no TI environment)");
     }
     if !report.revocation_checked {
-        return Line::status(Tone::Warn, "not checked").and_dim(" (offline)");
+        let why = if report.offline {
+            " (offline)"
+        } else {
+            " (OCSP off)"
+        };
+        return Line::status(Tone::Warn, "not checked").and_dim(why);
     }
     let answers: Vec<&RevocationEntry> = report
         .chain
@@ -426,12 +435,15 @@ fn revocation_line(report: &Report) -> Line {
         .collect();
     let has = |status: RevocationStatus| answers.iter().any(|r| r.status == status.as_str());
     // Under hard-fail a failed query leaves no answer, only an error.
-    let failed = report
-        .errors
-        .iter()
-        .any(|e| e.code == ErrorCode::OcspUnavailable.as_str());
-    let line = if answers.is_empty() && failed {
+    let unavailable = |findings: &[Finding]| {
+        findings
+            .iter()
+            .any(|f| f.code == ErrorCode::OcspUnavailable.as_str())
+    };
+    let line = if answers.is_empty() && unavailable(&report.errors) {
         Line::status(Tone::Bad, "failed").and_dim(" (no OCSP answer, see findings)")
+    } else if answers.is_empty() && unavailable(&report.warnings) {
+        Line::status(Tone::Warn, "no OCSP answer").and_dim(" (tolerated, see findings)")
     } else if answers.is_empty() {
         Line::status(Tone::Warn, "not checked").and_dim(" (no chain to check)")
     } else if has(RevocationStatus::Revoked)

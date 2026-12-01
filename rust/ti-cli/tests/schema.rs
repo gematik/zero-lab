@@ -1044,7 +1044,10 @@ fn verify_codes_are_ti_pkis() {
     let codes: Vec<&str> = ti_pki::ErrorCode::ALL
         .iter()
         .map(|c| c.as_str())
-        .chain([ti_client::pki::verify::OUTSIDE_TI])
+        .chain([
+            ti_client::pki::verify::OUTSIDE_TI,
+            ti_client::pki::verify::REVOCATION_NOT_CHECKED,
+        ])
         .collect();
     assert_eq!(listed, codes);
 }
