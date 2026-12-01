@@ -37,6 +37,16 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 - Built with `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0620, the AVX-512 IFMA backend returning
   invalid points; ti never enables that backend, so 0.6.4 is not affected (TASK-457).
 
+#### verified
+- `just check-full`, the mutation gate, advisories, vet, MSRV and semver passed in the release
+  run on 80b53ae2.
+- `ti-pki` real world (`just real-world`) passed on 80b53ae2.
+- Konnektor end to end (`just konnektor-e2e`) passed on 80b53ae2 against an EHEXP Konnektor
+  6.0.2 (FW 2.0.1) with an SMC-B and an SMC-KT (infinity-ru.kon).
+- `pki verify --ocsp` against an unreachable responder, by hand on 80b53ae2's code: `check`
+  refuses, `tolerate-failure` accepts with `ocsp_unavailable`, `off` with
+  `revocation_not_checked` (TASK-462).
+
 ### ti-hsm-proxy
 
 #### added
