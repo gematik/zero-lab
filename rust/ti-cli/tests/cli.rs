@@ -584,6 +584,20 @@ fn verify_with_the_issuer_is_valid_but_says_revocation_was_not_checked() {
     assert_eq!(json["schema"], 1);
     assert_eq!(json["valid"], true);
     assert_eq!(json["revocation_checked"], false);
+    let unchecked: Vec<_> = json["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|w| w["code"] == "revocation_not_checked")
+        .collect();
+    assert_eq!(unchecked.len(), 1, "TUC_PKI_018 6a is a warning: {json}");
+    assert!(
+        unchecked[0]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("offline:"),
+        "{json}"
+    );
     assert_eq!(json["at"], "2026-06-01T00:00:00Z");
     assert_eq!(json["environment"]["name"], "ref");
     assert_eq!(json["environment"]["detection"]["method"], "chain");
@@ -606,7 +620,10 @@ fn verify_with_the_issuer_is_valid_but_says_revocation_was_not_checked() {
         "--at",
         "2026-06-01T00:00:00Z",
     ]));
-    assert!(text.starts_with("**VALID** · **Arztpraxis"), "{text}");
+    assert!(
+        text.starts_with("**VALID**, 1 warning · **Arztpraxis"),
+        "{text}"
+    );
     assert!(
         text.contains("revocation **not checked** (offline)"),
         "{text}"

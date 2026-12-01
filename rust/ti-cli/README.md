@@ -165,11 +165,12 @@ carried out (no responder reached, a timeout, an answer other than successful) t
 certificate is accepted with the warning `ocsp_unavailable`, and `revocation_mode` says
 `soft-fail`; revoked, unknown and a missing or wrong certHash still refuse. `off` is the
 offline mode: the TSL and roots are fetched, no OCSP query is made, and the report says
-`"revocation_checked": false`.
+`"revocation_checked": false` with the warning `revocation_not_checked`.
 
 `--offline` makes no request: it uses the cached material, or the embedded roots
 without a TSL when nothing usable is cached (then pass the issuing CA with `--issuer`),
-and does not check revocation. The report says so (`"revocation_checked": false`).
+and does not check revocation. The report says so (`"revocation_checked": false` and the
+warning `revocation_not_checked`).
 
 `--nist-only` (also on `pki roots list`, `pki roots bundle` and `pki tsl bundle`) is for
 a client without brainpool, such as a browser, Go's crypto/x509 or rustls with ring. The

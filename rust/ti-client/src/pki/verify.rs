@@ -237,6 +237,10 @@ pub struct RevocationEntry {
     pub cached: bool,
 }
 
+/// The warning code of a verdict reached without asking for the revocation status:
+/// offline or with [`OcspCheck::Skip`].
+pub const REVOCATION_NOT_CHECKED: &str = "revocation_not_checked";
+
 /// An error or warning of the validation.
 #[derive(Serialize)]
 pub struct Finding {
@@ -246,6 +250,23 @@ pub struct Finding {
     pub subject: String,
     /// What it means, for humans.
     pub message: String,
+}
+
+/// TUC_PKI_018 6a: a verdict without a status query is valid only as far as the caller
+/// accepts not knowing about revocation, so it says so as a finding.
+fn revocation_not_checked(request: &Request, ee: &Certificate) -> Option<Finding> {
+    let message = if request.offline {
+        "offline: no OCSP query was made, the revocation status is unknown"
+    } else if request.ocsp_check == OcspCheck::Skip {
+        "OCSP skipped at request: no query was made, the revocation status is unknown"
+    } else {
+        return None;
+    };
+    Some(Finding {
+        code: REVOCATION_NOT_CHECKED.into(),
+        subject: ee.subject_cn().to_owned(),
+        message: message.into(),
+    })
 }
 
 /// Validates `request.certificates` in `request.env` (or the one they show) against
@@ -330,6 +351,7 @@ pub fn verify(
         subject: w.subject.clone(),
         message: w.message.clone(),
     }));
+    warnings.extend(revocation_not_checked(request, &certs[0]));
     Ok(Verification {
         source: request.source.clone(),
         valid: result.valid,

@@ -22,6 +22,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   unknown and certHash errors still refuse; `off` is the offline mode, no OCSP query while the
   TSL and roots are still fetched, and the report says `"revocation_checked": false`;
   `check`, the default, is the profile's hard-fail.
+- `pki verify`: a verdict without an OCSP query, with `--offline` or `--ocsp off`, carries
+  the warning `revocation_not_checked` (TUC_PKI_018 6a), so `VALID` comes with a warning
+  and the findings say why revocation is unknown.
 
 #### changed
 - `connector`: `${NAME}` in a `.kon` file is expanded in any position, e.g. in `url` and

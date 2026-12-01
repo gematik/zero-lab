@@ -234,8 +234,9 @@ SM-B (SMC-B, HSM-B) `C.HCI.*`.
   - `valid` is the verdict. `errors` says why it is false.
   - `warnings` never change the verdict but deserve a look, e.g.
     `ocsp_responder_not_rfc6960`.
-  - `revocation_checked: false` means revocation was not checked (`--offline`). A
-    valid result then says nothing about revocation.
+  - `revocation_checked: false` means revocation was not checked (`--offline` or
+    `--ocsp off`), and the warning `revocation_not_checked` says which. A valid result
+    then says nothing about revocation.
   - `chain[].revocation` holds the OCSP answer for the end entity. Only its responder
     is asked: a CA's standing is its status in the verified TSL, so CAs have none.
     `cached: true` when it came from the cache of an earlier run (`produced_at` says
