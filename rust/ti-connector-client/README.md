@@ -38,10 +38,10 @@ for card in connector.cards().list(&[]).await? {
 - **The binding picks the version.** Each service minor version has its own XML
   namespace. A call goes to the newest version the Konnektor advertises among those the
   crate has bindings for.
-- **`${NAME}` in `.kon` files is safe.** Expanded only in `credentials.username`,
-  `credentials.password` and `credentials.data`; anywhere else it is an error, so a
-  `.kon` file from someone else cannot send environment variables to a foreign host.
-  This deviates from the Go client, which expands everywhere.
+- **`${NAME}` in `.kon` files as the format says** (v1.1.0 §4, like the Go client): in
+  the raw text, in any position. Stricter than §4: an unset variable is an error, not
+  empty, and so is a value that would change the JSON's structure. A `.kon` file is
+  trusted like a script, since it can send environment variables to its host.
 - **Faults keep the gematik error trace**, read leniently: Konnektors differ in which
   trace fields they fill in.
 - **Caching:** the service directory can be loaded through a `ti_cache::Cache`
