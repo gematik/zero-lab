@@ -26,6 +26,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -34,10 +35,10 @@ import (
 // many people, or reloaded, still causes one probe of an environment per minute.
 const proberResultLifetime = time.Minute
 
-// ProbeReport is what `ti probe` found out about an environment. It says whether the
-// services answer and nothing about whether they can be trusted: the tool does not verify
-// TLS for this question. Fields of the tool's report that the portal does not show, such
-// as the URLs, stay out of it.
+// ProbeReport is what `ti probe` found out about an environment, narrowed to the services
+// an ePA client needs ([ProbeReport.focus]). It says whether the services answer and nothing
+// about whether they can be trusted: the tool does not verify TLS for this question. Fields
+// of the tool's report that the portal does not show, such as the URLs, stay out of it.
 type ProbeReport struct {
 	Environment string         `json:"environment"`
 	DurationMS  int64          `json:"duration_ms"`
@@ -88,7 +89,65 @@ func Probe(ctx context.Context, runner Runner, env string) (*ProbeReport, error)
 	if err := json.Unmarshal(out, &report); err != nil {
 		return nil, fmt.Errorf("reading ti probe's report: %w", err)
 	}
+	report.focus()
 	return &report, nil
+}
+
+// AccessTIVPN is the access path of the TI 1.0 services. Without it no Aktensystem is
+// reached, so a VPN that does not answer is the gravest finding of a probe.
+const AccessTIVPN = "ti-vpn"
+
+// neededOnTheInternet are the services an ePA client uses outside the VPN: the IDP-Dienst
+// and PoPP. TI 2.0's services (FHIR-Directory, service discovery, VSDM) are not.
+var neededOnTheInternet = []string{"idpd-internet", "popp"}
+
+// needed says whether an ePA client depends on the probed service: everything over the
+// TI VPN, on the internet only the IDP-Dienst and PoPP, also as the catalog names its
+// instances (popp-1, …).
+func needed(p ProbedTarget) bool {
+	if p.Access == AccessTIVPN {
+		return true
+	}
+	for _, name := range neededOnTheInternet {
+		if p.Name == name || strings.HasPrefix(p.Name, name+"-") {
+			return true
+		}
+	}
+	return false
+}
+
+// focus keeps the probes an ePA client needs and counts them again; an access path
+// keeps the tool's verdict on whether it is available, the TI VPN is never dropped.
+func (r *ProbeReport) focus() {
+	kept := r.Probes[:0]
+	perAccess := make(map[string]int)
+	r.Counts = ProbeCounts{}
+	for _, p := range r.Probes {
+		if !needed(p) {
+			continue
+		}
+		kept = append(kept, p)
+		perAccess[p.Access]++
+		switch p.Status {
+		case "ok":
+			r.Counts.OK++
+		case "warn":
+			r.Counts.Warn++
+		case "fail":
+			r.Counts.Fail++
+		}
+	}
+	r.Probes = kept
+	paths := r.AccessPaths[:0]
+	for _, path := range r.AccessPaths {
+		n := perAccess[path.Access]
+		if n == 0 && path.Access != AccessTIVPN {
+			continue
+		}
+		path.Probes = n
+		paths = append(paths, path)
+	}
+	r.AccessPaths = paths
 }
 
 // Prober shares probe runs between callers: one run per environment at a time, and its

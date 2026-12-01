@@ -49,8 +49,8 @@ func (probeRunner) Run(_ context.Context, _ []byte, args ...string) ([]byte, err
 	}
 	return nil, &ti.Error{ExitCode: 1, Stdout: []byte(`{"schema":1,"environment":"` + env + `","duration_ms":5,
 		"counts":{"ok":0,"warn":0,"fail":1},
-		"access_paths":[{"access":"internet","available":false,"probes":1}],
-		"probes":[{"name":"catalog","access":"internet","status":"fail","detail":"timeout","duration_ms":3}]}`)}
+		"access_paths":[{"access":"ti-vpn","available":false,"probes":1}],
+		"probes":[{"name":"idpd-ti","access":"ti-vpn","status":"fail","detail":"timeout","duration_ms":3}]}`)}
 }
 
 func TestProbeAnswersPerEnvironmentOfTheProxies(t *testing.T) {

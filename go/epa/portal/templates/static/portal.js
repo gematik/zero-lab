@@ -647,13 +647,18 @@
         + esc(entry.error) + '">Prüfung fehlgeschlagen</span></div>';
     }
     const counts = entry.counts || {};
-    let html = '<div class="status-env">' + name + ' <span class="status-muted fw-normal">'
+    // Without the TI VPN no Aktensystem is reached: the gravest finding, said first.
+    const vpnDown = (entry.access_paths || []).some((p) => p.access === 'ti-vpn' && !p.available);
+    let html = '<div class="status-env">' + name + ' '
+      + (vpnDown ? '<span class="status-fail">TI-VPN nicht erreichbar</span> ' : '')
+      + '<span class="status-muted fw-normal">'
       + esc(counts.ok) + ' ok · ' + esc(counts.warn) + ' warn · ' + esc(counts.fail) + ' fail</span></div>';
     for (const path of entry.access_paths || []) {
       html += '<div class="status-path"><span class="status-muted">' + esc(path.access) + '</span>'
         + '<span class="status-items">';
       if (!path.available) {
-        html += '<span class="status-muted">nicht erreichbar</span>';
+        html += '<span class="' + (path.access === 'ti-vpn' ? 'status-fail' : 'status-muted')
+          + '">nicht erreichbar</span>';
       } else {
         for (const probe of entry.probes || []) {
           if (probe.access !== path.access) continue;

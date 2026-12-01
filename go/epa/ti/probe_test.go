@@ -24,6 +24,7 @@ package ti
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -32,11 +33,15 @@ import (
 )
 
 const probeReportJSON = `{"schema":1,"environment":"dev","duration_ms":3083,
-	"counts":{"ok":1,"warn":0,"fail":1},
-	"access_paths":[{"access":"ti-vpn","available":false,"probes":1},{"access":"internet","available":true,"probes":1}],
+	"counts":{"ok":4,"warn":1,"fail":1},
+	"access_paths":[{"access":"ti-vpn","available":false,"probes":1},{"access":"internet","available":true,"probes":5}],
 	"probes":[
 		{"name":"idpd-ti","access":"ti-vpn","kind":"oidc","url":"https://idp.example/","host":"idp.example","source":"builtin","status":"fail","answered":false,"detail":"timeout","http_status":null,"duration_ms":3000},
-		{"name":"catalog","access":"internet","kind":"catalog","url":"https://cat.example/","host":"cat.example","source":"builtin","status":"ok","answered":true,"detail":"200","http_status":200,"duration_ms":40}
+		{"name":"fhir-directory","access":"internet","kind":"directory","url":"https://vzd.example/","host":"vzd.example","source":"builtin","status":"ok","answered":true,"detail":"200","http_status":200,"duration_ms":30},
+		{"name":"idpd-internet","access":"internet","kind":"oidc","url":"https://idp-i.example/","host":"idp-i.example","source":"builtin","status":"ok","answered":true,"detail":"200","http_status":200,"duration_ms":35},
+		{"name":"popp","access":"internet","kind":"zeta","url":"https://popp.example/","host":"popp.example","source":"builtin","status":"ok","answered":true,"detail":"200","http_status":200,"duration_ms":38},
+		{"name":"catalog","access":"internet","kind":"catalog","url":"https://cat.example/","host":"cat.example","source":"builtin","status":"warn","answered":true,"detail":"200","http_status":200,"duration_ms":40},
+		{"name":"vsdm-1","access":"internet","kind":"zeta","url":"https://vsdm.example/","host":"vsdm.example","source":"catalog","status":"ok","answered":true,"detail":"200","http_status":200,"duration_ms":41}
 	]}`
 
 // runnerFunc lets a test decide what each run answers.
@@ -60,18 +65,57 @@ func TestProbeWithFailingServicesStillReturnsItsReport(t *testing.T) {
 	if len(asked) != 2 || asked[0] != "probe" || asked[1] != "dev" {
 		t.Errorf("ran %v, want probe dev", asked)
 	}
-	if report.Environment != "dev" || report.Counts.OK != 1 || report.Counts.Fail != 1 {
+	if report.Environment != "dev" || report.Counts != (ProbeCounts{OK: 2, Fail: 1}) {
 		t.Errorf("report %+v", report)
 	}
-	if len(report.AccessPaths) != 2 || report.AccessPaths[0].Access != "ti-vpn" || report.AccessPaths[0].Available {
-		t.Errorf("access paths %+v", report.AccessPaths)
+	want := []ProbeAccess{{Access: "ti-vpn", Available: false, Probes: 1}, {Access: "internet", Available: true, Probes: 2}}
+	if !slices.Equal(report.AccessPaths, want) {
+		t.Errorf("access paths %+v, want %+v", report.AccessPaths, want)
 	}
-	if len(report.Probes) != 2 {
-		t.Fatalf("probes %+v", report.Probes)
+	var names []string
+	for _, p := range report.Probes {
+		names = append(names, p.Name)
+	}
+	if !slices.Equal(names, []string{"idpd-ti", "idpd-internet", "popp"}) {
+		t.Fatalf("probes %v", names)
 	}
 	got := report.Probes[0]
 	if got.Name != "idpd-ti" || got.Access != "ti-vpn" || got.Status != "fail" || got.Detail != "timeout" {
 		t.Errorf("probe %+v", got)
+	}
+}
+
+// An ePA client needs every TI 1.0 service over the VPN, and on the internet only the
+// IDP-Dienst and PoPP; TI 2.0's services are not shown, and a VPN path stays even when the
+// tool listed nothing else.
+func TestProbeShowsWhatAnEPAClientNeeds(t *testing.T) {
+	for _, tc := range []struct {
+		probe ProbedTarget
+		want  bool
+	}{
+		{ProbedTarget{Name: "epa-1", Access: "ti-vpn"}, true},
+		{ProbedTarget{Name: "erx", Access: "ti-vpn"}, true},
+		{ProbedTarget{Name: "idpd-ti", Access: "ti-vpn"}, true},
+		{ProbedTarget{Name: "idpd-internet", Access: "internet"}, true},
+		{ProbedTarget{Name: "popp", Access: "internet"}, true},
+		{ProbedTarget{Name: "popp-1", Access: "internet"}, true},
+		{ProbedTarget{Name: "poppy", Access: "internet"}, false},
+		{ProbedTarget{Name: "fhir-directory", Access: "internet"}, false},
+		{ProbedTarget{Name: "catalog", Access: "internet"}, false},
+		{ProbedTarget{Name: "vsdm-4", Access: "internet"}, false},
+	} {
+		if got := needed(tc.probe); got != tc.want {
+			t.Errorf("%s over %s: needed %v, want %v", tc.probe.Name, tc.probe.Access, got, tc.want)
+		}
+	}
+
+	report := ProbeReport{
+		AccessPaths: []ProbeAccess{{Access: "ti-vpn"}, {Access: "internet", Available: true, Probes: 1}},
+		Probes:      []ProbedTarget{{Name: "catalog", Access: "internet", Status: "ok"}},
+	}
+	report.focus()
+	if want := []ProbeAccess{{Access: "ti-vpn"}}; !slices.Equal(report.AccessPaths, want) {
+		t.Errorf("access paths %+v, want %+v", report.AccessPaths, want)
 	}
 }
 
