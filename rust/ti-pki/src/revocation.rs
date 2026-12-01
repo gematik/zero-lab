@@ -29,9 +29,14 @@
 //! Good                             —         —
 //! Revoked at or before `at`        error     error
 //! Revoked after `at`               warning   warning
-//! Unknown / responder unavailable  error     warning
+//! Unknown                          error     error
+//! responder unavailable            error     warning
 //! responder untrusted / invalid    error     error
 //! ```
+//!
+//! SoftFail is TOLERATE_OCSP_FAILURE of TUC_PKI_018 (VALID-009 of spec/pki-path): only a check that could not be
+//! carried out is tolerated. An answer of `unknown` is one, and step 7 refuses it
+//! whatever the parameter.
 //!
 //! `at` is the reference time the chain is validated for. A responder answers for
 //! the time it is asked, so a certificate revoked after `at` was valid at `at`
@@ -58,8 +63,9 @@ pub enum RevocationMode {
     /// forgets to configure revocation fails closed rather than open.
     #[default]
     HardFail,
-    /// Record Unknown and transient failures as warnings and accept the
-    /// certificate.
+    /// TOLERATE_OCSP_FAILURE of TUC_PKI_018: a check that could not be carried out,
+    /// such as an unreachable responder, is a warning and the certificate is accepted.
+    /// Unknown still rejects.
     SoftFail,
     /// Skip revocation checking entirely.
     Disabled,
@@ -286,20 +292,13 @@ pub fn apply_revocation(
                 )
                 .with_subject(subject),
             )),
-            RevocationStatus::Unknown => {
-                let message = format!("revocation status unknown: {}", result.reason);
-                Some(if soft {
-                    RevocationFinding::Warning(
-                        ValidationWarning::new(ErrorCode::OcspUnavailable, message)
-                            .with_subject(subject),
-                    )
-                } else {
-                    RevocationFinding::Error(
-                        ValidationError::new(ErrorCode::OcspUnavailable, message)
-                            .with_subject(subject),
-                    )
-                })
-            }
+            RevocationStatus::Unknown => Some(RevocationFinding::Error(
+                ValidationError::new(
+                    ErrorCode::OcspUnavailable,
+                    format!("revocation status unknown: {}", result.reason),
+                )
+                .with_subject(subject),
+            )),
         },
     }
 }
@@ -328,8 +327,10 @@ mod tests {
         }
     }
 
+    /// VALID-009, TUC_PKI_018: TOLERATE_OCSP_FAILURE (SoftFail) tolerates a check that
+    /// could not be carried out, never an answer of unknown (step 7).
     #[test]
-    fn the_revocation_table() {
+    fn valid_009_tolerate_ocsp_failure_tolerates_no_answer_never_unknown() {
         let unavailable = ValidationError::new(ErrorCode::OcspUnavailable, "down");
         let untrusted = ValidationError::new(ErrorCode::OcspResponderUntrusted, "rogue");
         let invalid = ValidationError::new(ErrorCode::OcspResponseInvalid, "bad signature");
@@ -350,7 +351,7 @@ mod tests {
             (
                 Ok(result(RevocationStatus::Unknown)),
                 format!("error ti-pki[ocsp_unavailable]: {unknown}"),
-                format!("warning ti-pki[ocsp_unavailable] warning: {unknown}"),
+                format!("error ti-pki[ocsp_unavailable]: {unknown}"),
             ),
             (
                 Err(unavailable),

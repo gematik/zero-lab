@@ -568,10 +568,28 @@ pub struct VerifyArgs {
     /// own, e.g. a relay where the TI responders are not reachable directly
     #[arg(long, value_name = "URL", value_parser = http_url, conflicts_with = "offline")]
     pub ocsp_responder: Option<String>,
-    /// Accept and reuse a nonQES certificate's OCSP responses up to this old (ms, s, m or
-    /// h, e.g. 2h; D of A_23225); default 1h
+    /// Accept OCSP responses up to this old (ms, s, m or h, e.g. 5m), for responders
+    /// that answer from a cache; default 37.5s
     #[arg(long, value_name = "DURATION", value_parser = duration, conflicts_with = "offline")]
     pub ocsp_max_age: Option<Duration>,
+    /// The OCSP check, TUC_PKI_018's parameters; set here, it holds over the profile and
+    /// in production too
+    #[arg(long, value_enum, value_name = "MODE", default_value_t = OcspMode::Check, conflicts_with = "offline")]
+    pub ocsp: OcspMode,
+}
+
+/// `ti pki verify --ocsp`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum OcspMode {
+    /// The profile's mode: anything but good refuses
+    Check,
+    /// TOLERATE_OCSP_FAILURE: a check that could not be carried out (responder
+    /// unreachable, timeout, an answer other than successful) is a warning; revoked,
+    /// unknown and a failed certHash still refuse
+    TolerateFailure,
+    /// Offline mode: no OCSP query, while the TSL and roots are still fetched; the
+    /// verdict then says nothing about revocation
+    Off,
 }
 
 /// `ti pki inspect`.
