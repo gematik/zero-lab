@@ -119,7 +119,7 @@ pub fn normalize_address(input: &str) -> Result<String, AddressError> {
 ///
 /// [`DotkonError`] for a file that is not a valid configuration.
 pub fn validate(json: &[u8]) -> Result<Dotkon, DotkonError> {
-    Dotkon::parse_with(json, |_| Some("MA==".to_owned()))
+    Dotkon::parse_template(json)
 }
 
 /// The server certificates pinned in `dotkon`'s trust store: its entries other than CA

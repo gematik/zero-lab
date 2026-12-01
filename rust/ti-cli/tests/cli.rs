@@ -694,7 +694,11 @@ fn verify_usage_errors() {
     }
     for mode in ["tolerate-failure", "off"] {
         let offline = ti(&["pki", "verify", "--offline", &ee, "--ocsp", mode]);
-        assert_eq!(offline.status.code(), Some(2), "--ocsp {mode} needs the network");
+        assert_eq!(
+            offline.status.code(),
+            Some(2),
+            "--ocsp {mode} needs the network"
+        );
     }
     let bad_mode = ti(&["pki", "verify", &ee, "--ocsp", "soft"]);
     assert_eq!(bad_mode.status.code(), Some(2));

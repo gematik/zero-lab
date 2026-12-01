@@ -236,8 +236,10 @@ its IDP, or the flow stops before the card signs.
 `ti connector` talks to a Konnektor configured by a `.kon` file (the format the former Go
 `ti` introduced): `-c NAME|PATH` or `TI_CONNECTOR_CONFIG`, else the one `connector use` selected,
 else `default`; names are looked up here and in `~/.config/telematik/connectors/`.
-`${NAME}` in a `.kon` file is expanded only in the credentials, so a file from someone
-else cannot send environment variables to a foreign host. Calls time out after
+`${NAME}` in a `.kon` file is expanded from the environment in any position, as the format
+(v1.1.0 §4) says; an unset variable, or a value with `"`, `\` or a line break inside a
+string, is an error. A `.kon` file can send environment variables to its host: use only
+your own. Calls time out after
 `--connector-timeout` (10 s), calls that wait for the card terminal after
 `--card-timeout` (300 s); `-v` prints one line per call, `-vv` the SOAP bodies. SMC-KT,
 KVK and eGK are restricted on the Konnektor's SOAP API; calls about them fail with an

@@ -544,9 +544,11 @@ SM-B (SMC-B, HSM-B) `C.HCI.*`.
   An `http` address is refused everywhere; with `env pu`, `new`, `set` and `edit` refuse
   `insecureSkipVerify` and credentials `none` (exit 2). A changed server certificate makes `config test` fail
   with `action: "renew_pin"`; `config pin NAME` renews it.
-- `${NAME}` is expanded only in `credentials.username`, `.password` and `.data`, from
-  the environment; anywhere else it is an error, and so is an unset variable, so a
-  `.kon` file from someone else cannot send environment variables to its host. `-v`
+- `${NAME}` is expanded from the environment in any position (`.kon` format v1.1.0 §4);
+  an unset variable is an error, and so is a value that would change the JSON (`"`, `\`
+  or a control character inside a string; outside one anything but `true`, `false`,
+  `null` or a number). A `.kon` file can send environment variables to its host: never
+  run one from someone else. `-v`
   names the variables, never their values. Write credentials as `${…}` and tell the
   user which variables to set; never write real ones into a file.
 - CARD is an ICCSN, a Telematik-ID (as in the card's C.AUT) or a card handle. Handles

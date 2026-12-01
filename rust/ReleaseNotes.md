@@ -24,6 +24,8 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   `check`, the default, is the profile's hard-fail.
 
 #### changed
+- `connector`: `${NAME}` in a `.kon` file is expanded in any position, e.g. in `url` and
+  `env` (TASK-463); before, 0.6.4 refused it outside the credentials.
 - `pki verify` judges every OCSP response by GS-A_5215's 37.5 s again, as before 0.6.4;
   `--ocsp-max-age` raises the maximum age for responders that answer from a cache
   (TASK-462).
@@ -375,6 +377,11 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   `UserId` element masked (TASK-250).
 
 #### changed
+- `.kon` files expand `${NAME}` in the raw text, in any position, as the format v1.1.0 §4
+  and the Go client do, no longer only in the credentials (TASK-463): `"url":
+  "https://${KONNEKTOR_HOST}:${KONNEKTOR_PORT}"` works. An unset variable stays an error,
+  and so is a value that would change the JSON's structure. A `.kon` file can now send
+  environment variables to its host; use only your own.
 - Base64 through `base64ct` in constant time, in the generated bindings (wsdl2openapi
   ddb0a65) and the hand-written code alike; `base64` leaves the crate. Whitespace stays
   ignored, and an encoding with non-zero padding bits is refused.
