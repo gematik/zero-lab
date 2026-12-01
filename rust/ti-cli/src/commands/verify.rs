@@ -36,7 +36,7 @@ use ti_pki::profile;
 use ti_pki::revocation::{RevocationMode, RevocationStatus};
 use ti_pki::{Certificate, ErrorCode, ValidationResult};
 
-use crate::cli::{GlobalArgs, VerifyArgs};
+use crate::cli::{GlobalArgs, OcspMode, VerifyArgs};
 use crate::error::{CliError, Exit};
 use crate::input;
 use crate::output::document::{TreeRow, when};
@@ -121,6 +121,11 @@ pub fn run(args: &VerifyArgs, global: &GlobalArgs, out: &Output) -> Result<Exit,
         }),
         ocsp_responder: args.ocsp_responder.clone(),
         ocsp_max_age: args.ocsp_max_age,
+        ocsp_check: match args.ocsp {
+            OcspMode::Check => engine::OcspCheck::AsProfile,
+            OcspMode::TolerateFailure => engine::OcspCheck::TolerateFailure,
+            OcspMode::Off => engine::OcspCheck::Skip,
+        },
     };
     let client = crate::http::client(&global.net, out.verbosity());
     let dirs = Profile::resolve(global)?.dirs();
@@ -453,7 +458,7 @@ fn revocation_line(report: &Report) -> Line {
         line
     };
     if report.revocation_mode == mode_name(RevocationMode::SoftFail) {
-        line.and_dim(" · soft-fail: a missing answer does not invalidate")
+        line.and_dim(" · TOLERATE_OCSP_FAILURE: a missing answer does not invalidate")
     } else {
         line
     }

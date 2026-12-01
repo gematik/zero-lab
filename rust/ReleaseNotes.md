@@ -15,6 +15,19 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 
 ### ti-cli
 
+#### added
+- `pki verify --ocsp MODE`, TUC_PKI_018's revocation parameters, over the profile and in
+  production too (TASK-462): `tolerate-failure` is TOLERATE_OCSP_FAILURE, an OCSP check that
+  could not be carried out is a warning and the certificate is accepted, while revoked,
+  unknown and certHash errors still refuse; `off` is the offline mode, no OCSP query while the
+  TSL and roots are still fetched, and the report says `"revocation_checked": false`;
+  `check`, the default, is the profile's hard-fail.
+
+#### changed
+- `pki verify` judges every OCSP response by GS-A_5215's 37.5 s again, as before 0.6.4;
+  `--ocsp-max-age` raises the maximum age for responders that answer from a cache
+  (TASK-462).
+
 #### security
 - Built with `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0620, the AVX-512 IFMA backend returning
   invalid points; ti never enables that backend, so 0.6.4 is not affected (TASK-457).
@@ -457,19 +470,14 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   certificate and its corpus entries only.
 
 #### changed
-- A fetched OCSP response about a nonQES certificate is judged by A_23225, not GS-A_5215
-  (TASK-448, OCSP-006 of spec/pki-path): it counts while its `producedAt` lies at most an hour
-  in the past (`DEFAULT_MAX_RESPONSE_AGE`, was 37.5 s) and at most five minutes in the future
-  (`RESPONSE_FUTURE_TOLERANCE`); `thisUpdate` and `nextUpdate` are not looked at. A QES
-  certificate's (`C.CH.QES`, `C.HP.QES`) keeps GS-A_5215. A reference responder whose clock lags
-  50 s no longer makes every SMC-B unknown. `ResponseCheck::rule` (`TimeRule`, breaking for
-  struct literals) names GS-A_5215 where a specification keeps it: TUC_PKI_018's stapled
-  answers in `tls` and the supplied TSL signer status (TSLDET-020) do. A refusal names the rule.
-- `OcspChecker` reuses a nonQES certificate's `good` and `revoked` results until `producedAt`
-  plus the maximum response age, past `nextUpdate`, and asks no responder meanwhile (A_23225);
-  `with_max_response_age` sets that `D`, and `ti pki verify --ocsp-max-age` with it. Unknown
-  results stay uncached, a documented departure. Results that ended are dropped at most
-  `OCSP_CACHE_SWEEP` (an hour) after, while the checker is asked.
+- Every fetched OCSP response is judged by GS-A_5215 again, 37.5 s on every side, as before
+  TASK-448, until gematik's PKI team says whether A_23225's hour also covers a freshly fetched
+  response (TASK-461, TASK-462). `DEFAULT_MAX_RESPONSE_AGE` is 37.5 s, `TimeRule` and
+  `RESPONSE_FUTURE_TOLERANCE` are gone, and `OcspChecker` caches as before (an hour at most,
+  to `nextUpdate` at most).
+- `RevocationMode::SoftFail` is TUC_PKI_018's TOLERATE_OCSP_FAILURE: only a check that could
+  not be carried out (`ocsp_unavailable`) becomes a warning; an answer of `unknown` now refuses
+  in every mode (TUC_PKI_018 step 7) (TASK-462).
 
 #### security
 - `rsa` 0.10.0, the release, instead of the release candidate 0.10.0-rc.19, with `pkcs1` 0.8.0

@@ -32,7 +32,7 @@ use ti_client::peer::{StatusSource, TlsServerVerdict};
 use ti_client::pki::inspect::{CertificateInfo, KeyRule, describe_under};
 use ti_pki::{Certificate, Timestamp};
 
-use crate::cli::{GlobalArgs, VerifyArgs};
+use crate::cli::{GlobalArgs, OcspMode, VerifyArgs};
 use crate::error::{CliError, Exit};
 use crate::output::document::{TreeRow, when};
 use crate::output::{Document, Line, Output, SCHEMA, Tone};
@@ -111,6 +111,7 @@ fn ti_only(args: &VerifyArgs) -> Option<&'static str> {
         (args.nist_only, "--nist-only"),
         (args.ocsp_responder.is_some(), "--ocsp-responder"),
         (args.ocsp_max_age.is_some(), "--ocsp-max-age"),
+        (args.ocsp != OcspMode::Check, "--ocsp"),
     ]
     .into_iter()
     .find_map(|(given, name)| given.then_some(name))

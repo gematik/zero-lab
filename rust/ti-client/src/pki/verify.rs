@@ -82,6 +82,21 @@ pub struct Request {
     pub ocsp_responder: Option<String>,
     /// How old an OCSP response may be; ti-pki's default when `None`.
     pub ocsp_max_age: Option<Duration>,
+    /// TUC_PKI_018's revocation parameters as the caller sets them.
+    pub ocsp_check: OcspCheck,
+}
+
+/// TUC_PKI_018's revocation parameters for one check. They are the caller's: they hold
+/// over the profile's mode and in production too, and the result names the mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OcspCheck {
+    /// The profile's mode.
+    #[default]
+    AsProfile,
+    /// TOLERATE_OCSP_FAILURE: a check that could not be carried out is a warning.
+    TolerateFailure,
+    /// The offline mode (6a): no status is asked, while trust material is still fetched.
+    Skip,
 }
 
 /// Whether the reference time is now or given: OCSP still answers for the time of the
@@ -281,6 +296,19 @@ pub fn verify(
             }
             if let Some(age) = request.ocsp_max_age {
                 checker = checker.with_max_response_age(age);
+            }
+            // TUC_PKI_018's parameters are the caller's, set after the profile: a
+            // profile only tightens the configured mode, the call may loosen it, and the
+            // result states the mode it ran under.
+            match request.ocsp_check {
+                OcspCheck::Skip => {
+                    validator.revocation = RevocationMode::Disabled;
+                    return validator.validate(certs, at, &Unchecked).await;
+                }
+                OcspCheck::TolerateFailure if validator.revocation == RevocationMode::HardFail => {
+                    validator.revocation = RevocationMode::SoftFail;
+                }
+                OcspCheck::TolerateFailure | OcspCheck::AsProfile => {}
             }
             validator.validate(certs, at, &checker).await
         } else {

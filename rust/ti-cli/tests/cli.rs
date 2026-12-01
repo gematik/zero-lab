@@ -692,6 +692,13 @@ fn verify_usage_errors() {
         let offline = ti(&["pki", "verify", "--offline", &ee, ocsp[0], ocsp[1]]);
         assert_eq!(offline.status.code(), Some(2), "{ocsp:?} needs the network");
     }
+    for mode in ["tolerate-failure", "off"] {
+        let offline = ti(&["pki", "verify", "--offline", &ee, "--ocsp", mode]);
+        assert_eq!(offline.status.code(), Some(2), "--ocsp {mode} needs the network");
+    }
+    let bad_mode = ti(&["pki", "verify", &ee, "--ocsp", "soft"]);
+    assert_eq!(bad_mode.status.code(), Some(2));
+    assert!(stderr(&bad_mode).contains("tolerate-failure"));
     let bad_age = ti(&["pki", "verify", &ee, "--ocsp-max-age", "5"]);
     assert_eq!(bad_age.status.code(), Some(2));
     assert!(stderr(&bad_age).contains("500ms, 30s, 5m or 1h"));
