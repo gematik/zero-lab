@@ -18,8 +18,8 @@ COPY --from=build /etc/ssl /etc/ssl
 COPY --from=build /etc/passwd.epa /etc/passwd
 COPY --from=build /src/zero-epa /app/zero-epa
 # A static build, pinned by the hash in the release's SHA256SUMS.
-ADD --checksum=sha256:4b67f09f9ddecabddaa423ae2136bb67e5810bcde5239cc5ea2e5ae578cfc8be --chmod=755 \
-	https://github.com/gematik/zero-lab/releases/download/rust%2Fti-cli%2Fv0.5.0/ti-0.5.0-x86_64-unknown-linux-musl /app/ti
+ADD --checksum=sha256:3baf10ad20f61f61b2c21ea09b904e305840e2688c3c72204f9a4531937b44ec --chmod=755 \
+	https://github.com/gematik/zero-lab/releases/download/rust%2Fti-cli%2Fv0.6.5/ti-0.6.5-x86_64-unknown-linux-musl /app/ti
 # ti needs a cache for the trust material, a home for its state and a temporary directory for
 # the VAU checks, all writable by the user below. A volume mounted over the cache must be too:
 # in Kubernetes, fsGroup 65532.
