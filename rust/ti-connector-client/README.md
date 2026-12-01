@@ -85,7 +85,10 @@ regenerates the OpenSSL certificates of the TLS tests.
 
 ## Adding an operation
 
-1. Add it with its timeout class to `api.select.json` and run `just generate-connector`.
+1. Add it with its timeout class to `api.select.json` and run `just generate-connector`
+   (Docker). The generator is wsdl2openapi at the tag and commit `generate/Dockerfile`
+   pins; a newer one is a change of those two lines and a review of the regenerated
+   bindings.
 2. Write the facade method: build the request, `self.connector.call::<OpInput>(…)`,
    return the response or a light post-processing of it.
 3. Add a fixture test with a captured response.

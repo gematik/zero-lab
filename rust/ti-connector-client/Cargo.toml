@@ -10,8 +10,8 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 publish.workspace = true
-# Captured Konnektor responses are test data only.
-exclude = ["tests/"]
+# Captured Konnektor responses are test data only, the generator's image a tool.
+exclude = ["tests/", "generate/"]
 
 [features]
 # `Serialize` for the types of `model`, the JSON the front ends publish.
