@@ -49,7 +49,7 @@ task.
 | const-oid | 0.10.2 | cast of `[u8]` to its `repr(transparent)` OID reference | 2026-10-29 |
 | cpufeatures | 0.3.1 | CPU feature detection for the intrinsics above (cpuid, sysctl, getauxval) | 2026-10-29 |
 | crypto-bigint | 0.7.11 | casts between `repr(transparent)` limb and word types (ECDSA, RSA arithmetic) | 2026-10-29 |
-| curve25519-dalek | 5.0.0 | SIMD backends of Ed25519 (jwz EdDSA) | 2026-10-29 |
+| curve25519-dalek | 5.1.0 | SIMD backends of Ed25519 (jwz EdDSA) | 2026-10-29 |
 | der | 0.8.2 | casts of `str`/`[u8]` to their `repr(transparent)` ASN.1 string types | 2026-10-29 |
 | elliptic-curve | 0.14.1 | casts of `repr(transparent)` non-zero scalars and non-identity points | 2026-10-29 |
 | flagset | 0.4.7 | construction of flag sets from declared bits (der's bit strings) | 2026-10-29 |
