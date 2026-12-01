@@ -13,40 +13,6 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   directory and nothing is written to disk; OCSP goes only to the responders of a chain that
   has verified. The production build holds no TEST-ONLY anchors.
 
-### ti-cli
-
-#### added
-- `pki verify --ocsp MODE`, TUC_PKI_018's revocation parameters, over the profile and in
-  production too (TASK-462): `tolerate-failure` is TOLERATE_OCSP_FAILURE, an OCSP check that
-  could not be carried out is a warning and the certificate is accepted, while revoked,
-  unknown and certHash errors still refuse; `off` is the offline mode, no OCSP query while the
-  TSL and roots are still fetched, and the report says `"revocation_checked": false`;
-  `check`, the default, is the profile's hard-fail.
-- `pki verify`: a verdict without an OCSP query, with `--offline` or `--ocsp off`, carries
-  the warning `revocation_not_checked` (TUC_PKI_018 6a), so `VALID` comes with a warning
-  and the findings say why revocation is unknown.
-
-#### changed
-- `connector`: `${NAME}` in a `.kon` file is expanded in any position, e.g. in `url` and
-  `env` (TASK-463); before, 0.6.4 refused it outside the credentials.
-- `pki verify` judges every OCSP response by GS-A_5215's 37.5 s again, as before 0.6.4;
-  `--ocsp-max-age` raises the maximum age for responders that answer from a cache
-  (TASK-462).
-
-#### security
-- Built with `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0620, the AVX-512 IFMA backend returning
-  invalid points; ti never enables that backend, so 0.6.4 is not affected (TASK-457).
-
-#### verified
-- `just check-full`, the mutation gate, advisories, vet, MSRV and semver passed in the release
-  run on 80b53ae2.
-- `ti-pki` real world (`just real-world`) passed on 80b53ae2.
-- Konnektor end to end (`just konnektor-e2e`) passed on 80b53ae2 against an EHEXP Konnektor
-  6.0.2 (FW 2.0.1) with an SMC-B and an SMC-KT (infinity-ru.kon).
-- `pki verify --ocsp` against an unreachable responder, by hand on 80b53ae2's code: `check`
-  refuses, `tolerate-failure` accepts with `ocsp_unavailable`, `off` with
-  `revocation_not_checked` (TASK-462).
-
 ### ti-hsm-proxy
 
 #### added
@@ -949,6 +915,40 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   on wasm32-unknown-unknown, where std has no clock and every call would panic). Time
   enters the TI crates as a function `impl Fn() -> Timestamp`, so hosts pass
   `Timestamp::now` and tests a closure (decision-15).
+
+## Release ti-cli 0.6.5, 2026-12-01
+
+### added
+- `pki verify --ocsp MODE`, TUC_PKI_018's revocation parameters, over the profile and in
+  production too (TASK-462): `tolerate-failure` is TOLERATE_OCSP_FAILURE, an OCSP check that
+  could not be carried out is a warning and the certificate is accepted, while revoked,
+  unknown and certHash errors still refuse; `off` is the offline mode, no OCSP query while the
+  TSL and roots are still fetched, and the report says `"revocation_checked": false`;
+  `check`, the default, is the profile's hard-fail.
+- `pki verify`: a verdict without an OCSP query, with `--offline` or `--ocsp off`, carries
+  the warning `revocation_not_checked` (TUC_PKI_018 6a), so `VALID` comes with a warning
+  and the findings say why revocation is unknown.
+
+### changed
+- `connector`: `${NAME}` in a `.kon` file is expanded in any position, e.g. in `url` and
+  `env` (TASK-463); before, 0.6.4 refused it outside the credentials.
+- `pki verify` judges every OCSP response by GS-A_5215's 37.5 s again, as before 0.6.4;
+  `--ocsp-max-age` raises the maximum age for responders that answer from a cache
+  (TASK-462).
+
+### security
+- Built with `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0620, the AVX-512 IFMA backend returning
+  invalid points; ti never enables that backend, so 0.6.4 is not affected (TASK-457).
+
+### verified
+- `just check-full`, the mutation gate, advisories, vet, MSRV and semver passed in the release
+  run on 80b53ae2.
+- `ti-pki` real world (`just real-world`) passed on 80b53ae2.
+- Konnektor end to end (`just konnektor-e2e`) passed on 80b53ae2 against an EHEXP Konnektor
+  6.0.2 (FW 2.0.1) with an SMC-B and an SMC-KT (infinity-ru.kon).
+- `pki verify --ocsp` against an unreachable responder, by hand on 80b53ae2's code: `check`
+  refuses, `tolerate-failure` accepts with `ocsp_unavailable`, `off` with
+  `revocation_not_checked` (TASK-462).
 
 ## Release ti-cli 0.6.4, 2026-11-29
 
