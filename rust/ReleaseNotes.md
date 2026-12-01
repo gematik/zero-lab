@@ -13,6 +13,12 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   directory and nothing is written to disk; OCSP goes only to the responders of a chain that
   has verified. The production build holds no TEST-ONLY anchors.
 
+### ti-cli
+
+#### security
+- Built with `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0620, the AVX-512 IFMA backend returning
+  invalid points; ti never enables that backend, so 0.6.4 is not affected (TASK-457).
+
 ### ti-hsm-proxy
 
 #### added
