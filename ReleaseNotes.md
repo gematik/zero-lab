@@ -1,5 +1,34 @@
 # Release Notes
 
+# Release go/epa v0.29.0
+
+zero-epa's check of the TI services shows what an ePA client needs, the TI VPN first (TASK-464); the image carries
+ti 0.6.5. Since v0.28.0 the proxy also frames, bounds and checks what it forwards (servers.md rule 28), reaches the
+internet through go/egress, behind a forward proxy if one is configured, and judges OCSP responses by tipki v0.36.0.
+Verified: `just check` across all Go modules on 822fa47c, `just check-changed` for epa on this change, and
+`TestBinaryVersion` against ti 0.6.5. The gated suites
+`epa-connect-test` and `epa-entitle-test` were waived by the maintainer for this release.
+
+### changed
+- The TI services on the first page and in `GET /api/probe` are the TI 1.0 services over the TI VPN (IDP-Dienst,
+  E-Rezept, both Aktensysteme), and on the internet the IDP-Dienst and PoPP; TI 2.0's FHIR-Directory, service
+  discovery and VSDM are no longer shown, and the counts are those of what is shown. A TI VPN that does not answer
+  is shown in red as "TI-VPN nicht erreichbar" (TASK-464).
+- The image carries ti 0.6.5 (was 0.5.0), pinned by the hash of the release's `SHA256SUMS`. A VAU certificate
+  checked offline now has the warning `revocation_not_checked` in the log; the verdict is unchanged.
+- OCSP responses in ti and tipki are judged by GS-A_5215's 37.5 s again (tipki v0.36.0, TASK-462).
+- Routes take their declared methods only (405 with `Allow`), the path is checked as received and forwarded
+  escaped, the query is parsed strictly and repeated parameters get 400, the insurant's VAU route checks the KVNR,
+  and only an allowlist of response headers is relayed (TASK-356).
+- zero-epa bounds headers, reads, writes and idle connections, checks Host against the configured hosts (default:
+  the loopback names of the listen port) and the path before the router, and bounds forwarded bodies by
+  `max_request_bytes` (default one 25 MiB document as base64 plus 1 MiB) before a session is opened; the
+  Aktensystem client follows no redirects (TASK-357).
+- A forwarded request is framed by its body's length inside the VAU; one without a known length is refused
+  (`vau.ErrRequestFraming`), hop-by-hop headers are dropped (TASK-355).
+- Outbound connections to the internet use go/egress (TASK-408); `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` set a
+  forward proxy, its credentials from the file named by `EPA_EGRESS_PROXY_CREDENTIALS_PATH` (TASK-407).
+
 # Release go/tipki v0.36.0
 
 Every fetched OCSP response is judged by GS-A_5215 again, as before v0.34.0, until gematik's PKI team says whether
