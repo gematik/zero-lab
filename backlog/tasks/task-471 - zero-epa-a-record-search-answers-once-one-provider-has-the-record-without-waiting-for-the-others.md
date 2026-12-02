@@ -3,10 +3,10 @@ id: TASK-471
 title: >-
   zero-epa: a record search answers once one provider has the record, without
   waiting for the others
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-02 09:14'
-updated_date: '2026-12-02 09:16'
+updated_date: '2026-12-02 20:51'
 labels:
   - epa
   - go
@@ -38,3 +38,9 @@ InsurantProviderStatus.Skipped (json skipped) marks a provider not waited for; t
 
 Verified: the three TestTask471 tests; without the early return the two found-cases fail after 2 s; `just check-changed` in go/ green.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged via PR #100 (973d2121) and released in go/epa v0.30.0: a record search answers once one provider has the record; providers not waited for are listed as skipped.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -1,10 +1,10 @@
 ---
 id: TASK-470
 title: 'zero-epa: a connect timeout of its own, shorter than the answer''s'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-02 08:47'
-updated_date: '2026-12-02 08:51'
+updated_date: '2026-12-02 20:51'
 labels:
   - epa
   - go
@@ -48,3 +48,9 @@ The timeout wraps the base transport's DialContext (dialWithin) instead of repla
 
 Verified: TestRule24ConnectTimeoutEndsAConnectionThatIsNotMade fails after 10 s without the change and passes in 50 ms with it; TestRule24ConnectTimeoutLeavesTheAnswerToTimeout; the validation cases; `just check-changed` in go/ green.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged via PR #100 (eab17cf8) and released in go/epa v0.30.0: connect_timeout (default 3 s) bounds the dial to an Aktensystem.
+<!-- SECTION:FINAL_SUMMARY:END -->

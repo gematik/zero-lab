@@ -4,7 +4,7 @@ title: Rate limiter for servers
 status: To Do
 assignee: []
 created_date: '2026-11-12T21:08:00Z'
-updated_date: '2026-11-18T20:24:00Z'
+updated_date: '2026-12-02 20:51'
 labels:
   - go
   - servers
@@ -31,4 +31,6 @@ docs/design/servers.md asks servers for rate limits and no module provides one. 
 2026-11-18: the shared rate limiter goes into go/httpguard, the stdlib-only module TASK-360 creates for the rule 28 request checks (maintainer).
 
 2026-11-18: configuration rule (maintainer): only the host reads env vars or config files; the core library takes everything by value. httpguard has no configuration today beyond the names passed to Host.
+
+2026-12-02: archived in the backlog cleanup; zeta-pdp-go builds its own rate limiter and no zero-lab server needs one now. Reopen when a server does.
 <!-- SECTION:NOTES:END -->

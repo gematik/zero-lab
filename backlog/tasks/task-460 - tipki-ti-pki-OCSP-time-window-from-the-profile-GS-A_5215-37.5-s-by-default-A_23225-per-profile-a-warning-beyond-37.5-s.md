@@ -6,11 +6,12 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-30 07:56'
-updated_date: '2026-11-30 09:27'
+updated_date: '2026-12-02 20:51'
 labels:
   - go
   - ti-pki
   - spec
+  - blocked
 dependencies:
   - TASK-461
 references:
@@ -78,4 +79,6 @@ No commit without the maintainer's go-ahead.
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-30: on hold until TASK-461; the maintainer clarifies with gematik's PKI team whether A_23225 covers fresh responses or only the cache. If only the cache: fresh responses always GS-A_5215, cache hits under the profile's A_23225 up to D, the warning applies to cache hits.
+
+2026-12-02: blocked on the gematik PKI team's answer (TASK-461).
 <!-- SECTION:NOTES:END -->

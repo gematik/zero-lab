@@ -4,9 +4,11 @@ title: 'Go: ZETA/ASL client and server on the standard library'
 status: To Do
 assignee: []
 created_date: '2026-11-30T20:21:00Z'
+updated_date: '2026-12-02 20:51'
 labels:
   - go
   - security
+  - blocked
 dependencies:
   - TASK-347
 documentation:
@@ -42,3 +44,9 @@ decision-18: ZETA/ASL (gemSpec_Krypt chapter 7) is implemented in zero-lab, in t
 - [ ] #10 Own client against a libasl server and a libasl client against own server both pass, offline
 - [ ] #11 ePA VAU is unchanged on the wire: the tests of go/epa pass and a live ePA connect passes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-02: blocked on the package decision of TASK-347 (decision-18: ASL later).
+<!-- SECTION:NOTES:END -->

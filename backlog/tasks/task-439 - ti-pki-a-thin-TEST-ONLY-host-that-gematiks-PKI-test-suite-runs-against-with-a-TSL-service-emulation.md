@@ -6,12 +6,13 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-24 10:31'
-updated_date: '2026-11-26 12:35'
+updated_date: '2026-12-02 20:51'
 labels:
   - ti-pki
   - tests
+  - blocked
 dependencies:
-  - TASK-438
+  - TASK-436
 references:
   - backlog/docs/doc-8
   - docs/design/testing.md
@@ -62,4 +63,6 @@ gemLibPki check (TASK-437 notes): gematik's SUT simulators, the internet variant
 2026-11-26: the maintainer keeps the AIA as the OCSP address source; TASK-437 is archived and no longer blocks this task. The host depends on the suite's certificates carrying an AIA to its responder (TASK-438).
 
 2026-11-26: parked until gematik releases an updated PKI test suite (AIA of the internet certificates pointing at the suite's responder, /ocsp/internet; .sig next to the TSL). Work so far is on branch spike/pkits (doc-8, Dockerfile, compose); the suite changes are prepared in gematik's repository, not merged.
+
+2026-12-02: blocked on the spike TASK-436, which waits for TASK-438.
 <!-- SECTION:NOTES:END -->
