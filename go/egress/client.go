@@ -56,9 +56,13 @@ func SelfVerifying(ctx context.Context) context.Context {
 // under the web profile against the host system's roots, the client a host gives a library for its internet
 // endpoints (TLSV-001). It goes out over https, and over plain http only for a request marked [SelfVerifying],
 // through opts' forward proxy when the host gave one (https by CONNECT only). It fails when the system's
-// roots cannot be read. timeout bounds each request, the handshake and its revocation fetches included, so it
-// should exceed the transport's TLS handshake timeout; opts are the verifier's.
+// roots cannot be read, and for a timeout that does not exceed the revocation fetches' time (OCSPTimeout plus
+// CRLTimeout). timeout bounds each request, the handshake and its revocation fetches included; opts are the
+// verifier's.
 func NewClient(timeout time.Duration, opts Options) (*http.Client, error) {
+	if timeout > 0 && timeout <= opts.revocationBudget() {
+		return nil, fmt.Errorf("egress: a request timeout of %v leaves nothing beyond the revocation fetches' %v", timeout, opts.revocationBudget())
+	}
 	transport, err := NewTransport(opts)
 	if err != nil {
 		return nil, err

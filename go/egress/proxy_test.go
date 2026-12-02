@@ -106,7 +106,7 @@ func proxyURL(t *testing.T, raw string) *url.URL {
 // public server's.
 func clientVia(t *testing.T, proxy *Proxy, target *httptest.Server) *http.Client {
 	t.Helper()
-	client, err := NewClient(5*time.Second, Options{Proxy: proxy})
+	client, err := NewClient(30*time.Second, Options{Proxy: proxy})
 	if err != nil {
 		t.Skipf("no system roots: %v", err)
 	}

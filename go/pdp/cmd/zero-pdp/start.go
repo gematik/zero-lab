@@ -127,8 +127,14 @@ func createPdp(opts *options) (*pdp.PDP, kv.Store, error) {
 	}
 	config.OIDFAPIKey = os.Getenv(oidfDevAPIKeyEnv)
 	config.OIDFKeys = loadOIDFKeys
-	// The OpenID providers, the IDP-Dienst and the federation master are on the internet: the web profile.
-	if config.HTTPClient, err = egress.NewClient(providerHTTPTimeout, egress.Options{}); err != nil {
+	// The OpenID providers, the IDP-Dienst and the federation master are on the internet: the web profile, through
+	// the forward proxy when the operator sets one, with the revocation timeouts and the verdicts' log.
+	egressOptions, err := egress.OptionsFromHost(os.Getenv, os.ReadFile, egress.HostVariables("PDP"), slog.Default())
+	if err != nil {
+		return nil, nil, err
+	}
+	slog.Info("egress", "options", egressOptions)
+	if config.HTTPClient, err = egress.NewClient(providerHTTPTimeout, egressOptions); err != nil {
 		return nil, nil, err
 	}
 	slog.Debug("Loaded config file", "config_file", configFile)
