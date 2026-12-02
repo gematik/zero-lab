@@ -38,12 +38,14 @@ import (
 var kvnrRegexp = regexp.MustCompile(`^[A-Z]\d{9}$`)
 
 // InsurantProviderStatus is what one provider knows about an insurant; a provider that
-// could not be asked fills only Error.
+// could not be asked fills only Error, one that was not waited for only Skipped.
 type InsurantProviderStatus struct {
 	Number           ProviderNumber                 `json:"number"`
 	RecordFound      bool                           `json:"recordFound"`
 	ConsentDecisions []ConsentDecisionsResponseType `json:"consentDecisions,omitempty"`
 	Error            string                         `json:"error,omitempty"`
+	// Skipped marks a provider whose answer was not waited for because another one already had the record.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // InsurantRecordInfo says which provider, if any, holds the insurant's record.
@@ -145,14 +147,24 @@ func (p *Proxy) HandleInsurantInfo(w http.ResponseWriter, r *http.Request) {
 		Providers:  make([]InsurantProviderStatus, 0, len(AllProviders)),
 	}
 	errorCount := 0
+	answered := make(map[ProviderNumber]bool, len(AllProviders))
 	for range AllProviders {
 		r := <-results
+		answered[r.status.Number] = true
 		info.Providers = append(info.Providers, r.status)
 		if r.status.Error != "" && !r.status.RecordFound {
 			errorCount++
 		}
-		if r.status.RecordFound && !info.Record.Found {
+		if r.status.RecordFound {
+			// A record lives at one Aktensystem: the answers still out cannot change the result, and one that
+			// cannot be reached would hold the caller until its timeout.
 			info.Record = InsurantRecordInfo{Found: true, Provider: r.status.Number}
+			break
+		}
+	}
+	for _, provider := range AllProviders {
+		if !answered[provider] {
+			info.Providers = append(info.Providers, InsurantProviderStatus{Number: provider, Skipped: true})
 		}
 	}
 	slices.SortFunc(info.Providers, func(a, b InsurantProviderStatus) int {

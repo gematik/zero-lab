@@ -167,7 +167,9 @@
         .map((c) => '<span class="badge ' + (c.decision === 'permit' ? 'text-bg-success' : 'text-bg-danger')
           + ' me-1 mb-1">' + esc(c.functionId) + ': ' + esc(c.decision) + '</span>')
         .join(' ');
-      const akte = p.error
+      const akte = p.skipped
+        ? '<span class="text-body-secondary" title="Die Akte wurde bereits bei einem anderen Provider gefunden">nicht abgewartet</span>'
+        : p.error
         ? '<span class="text-danger" title="' + esc(p.error) + '">Fehler</span>'
         : (p.recordFound
           ? '<span class="badge text-bg-success">vorhanden</span>'

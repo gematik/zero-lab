@@ -693,7 +693,6 @@ func (p *Proxy) findRecordProvider(insurantID string) (*Session, *MultiProviderE
 		Errors: make([]ProvidersError, 0, len(AllProviders)),
 	}
 
-	var foundSession *Session
 	for range AllProviders {
 		r := <-results
 		if r.err != nil {
@@ -714,16 +713,12 @@ func (p *Proxy) findRecordProvider(insurantID string) (*Session, *MultiProviderE
 			})
 			continue
 		}
+		// A record lives at one Aktensystem, so the providers still out are not waited for; their goroutines
+		// finish into the buffered channel.
 		slog.Info("Record found", "provider", r.provider)
-		if foundSession == nil {
-			foundSession = r.session
-		}
+		return r.session, nil
 	}
-
-	if foundSession == nil {
-		return nil, multiProviderError
-	}
-	return foundSession, nil
+	return nil, multiProviderError
 }
 
 func (p *Proxy) findAndCacheRecord(insurantID string) (*PatientRecordMetadata, error) {
