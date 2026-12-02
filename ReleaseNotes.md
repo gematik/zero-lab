@@ -1,5 +1,53 @@
 # Release Notes
 
+# Release go/epa v0.30.0
+
+zero-epa gives up on an unreachable Aktensystem after its own connect timeout and answers a record search as soon
+as one provider has the record (TASK-470, TASK-471); the TLS of the Aktensysteme and of the internet hosts logs
+its refusals and warnings, and the revocation timeouts of the internet hosts are configurable (TASK-472,
+TASK-473). The image carries ti 0.6.5 as before. Verified: `just check-changed` in go/ on each change, and the
+tests of epa, egress and tipki after the merges on main. The gated suites `epa-connect-test` and
+`epa-entitle-test` were waived by the maintainer for this release.
+
+### added
+- `connect_timeout` (default 3 s, not longer than `timeout`) bounds the TCP connection to an Aktensystem, so one
+  whose packets are dropped is given up long before `timeout`, which still bounds the whole answer (TASK-470).
+- `EPA_EGRESS_OCSP_TIMEOUT` and `EPA_EGRESS_CRL_TIMEOUT` set how long a handshake to an internet host (the TSL's)
+  waits for its OCSP responders and its CRL, each a duration up to `30s` (defaults `3s` and `5s`); the options in
+  effect are logged at start as `egress` (TASK-473).
+
+### changed
+- A record search answers as soon as one provider reports the record; the insurant info lists a provider it did
+  not wait for with `"skipped": true`, which the portal shows as "nicht abgewartet". Without the record the search
+  still waits for every provider (TASK-471).
+- An Aktensystem refused under the ti profile, and one accepted with a warning, are logged at Warn with host and
+  code (`titls: server refused`); likewise an internet host (`egress: server refused`, `egress: server accepted
+  with warnings`, `revocation_unavailable` among them) (TASK-472, TASK-473).
+- The OCSP queries of a handshake to an Aktensystem end after 5 s (tipki v0.37.0), so a silent responder refuses
+  with `ocsp_unavailable` instead of a handshake timeout; OCSP fetches follow no redirect (TASK-472).
+- go/egress v0.2.0 and tipki v0.37.0.
+
+# Release go/egress v0.2.0
+
+What a host needs to configure go/egress and to see its verdicts (TASK-473). Verified: `just check` across all Go
+modules on the change, `just check-changed` after the review fixes.
+
+### added
+- `OptionsFromHost(getenv, readFile, names, logger)` builds a host's options: the forward proxy of
+  `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` with its credentials file, the revocation timeouts, and
+  `LogVerdicts` as `Observe`. `HostVariables("PEP")` names `PEP_EGRESS_PROXY_CREDENTIALS_PATH`,
+  `PEP_EGRESS_OCSP_TIMEOUT` and `PEP_EGRESS_CRL_TIMEOUT`; `HostNames` takes a host's own names.
+- `RevocationTimeoutsFromHost`: Go durations within (0, `MaxRevocationTimeout`], 30 s; another value is refused
+  with the variable's name.
+- `LogVerdicts(logger)`: a refused server and one accepted with warnings at Warn with host, code, warnings and
+  detail, an accepted one at Debug; never certificate contents (servers.md rule 14).
+- `Options` is a `slog.LogValuer`: the proxy without its credentials and the timeouts in effect, for the start
+  report (servers.md rule 7).
+
+### changed
+- `NewClient` refuses a request timeout that does not exceed `OCSPTimeout` plus `CRLTimeout`, which would end
+  every request to a server with a silent responder before the profile's verdict.
+
 # Release go/tipki v0.37.0
 
 Profiles for ZETA's C.FD.SIG signers and the question whether a type admits a role (TASK-476), for the policy
