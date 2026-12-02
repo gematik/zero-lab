@@ -122,11 +122,40 @@ var (
 	}
 )
 
+// The C.FD.SIG signers of ZETA, each told apart by its role, which gemSpec_OID GS-A_4446 admits on C.FD.SIG.
+// A_28832 asks a policy engine to verify a bundle's release and author signatures before taking it in;
+// a certificate of one role does not stand in for the other, so each has a profile of its own and the
+// engine asks for both. A_29739 asks a ZETA Guard to verify the signature of the provisioning image
+// against gematik's signing certificate, which carries oid_zeta-oci.
+var (
+	ProfileZetaPolApprovSig = &Profile{
+		Name:             "zeta-pol-approv-sig",
+		Description:      "ZETA policy bundle release signature (A_28832)",
+		Revocation:       RevocationHardFail,
+		RequiredRoleOIDs: []x509.OID{oid.TechRoleZETAPolApprov},
+		AcceptsTypes:     []CertificateType{CertFdSig},
+	}
+	ProfileZetaPolAuthorSig = &Profile{
+		Name:             "zeta-pol-author-sig",
+		Description:      "ZETA policy bundle author signature (A_28832)",
+		Revocation:       RevocationHardFail,
+		RequiredRoleOIDs: []x509.OID{oid.TechRoleZETAPolAuthor},
+		AcceptsTypes:     []CertificateType{CertFdSig},
+	}
+	ProfileZetaOCISig = &Profile{
+		Name:             "zeta-oci-sig",
+		Description:      "ZETA OCI container image signature (A_29739)",
+		Revocation:       RevocationHardFail,
+		RequiredRoleOIDs: []x509.OID{oid.TechRoleZETAOCI},
+		AcceptsTypes:     []CertificateType{CertFdSig},
+	}
+)
+
 // Profiles returns every profile, sorted by name.
 func Profiles() []*Profile {
 	return []*Profile{
 		ProfileDipagVauAut, ProfileEpaVauAut, ProfileFdTLSS, ProfileHciAut, ProfileIdpdSig, ProfileTslSig,
-		ProfileZetaGuardAut, ProfileZetaGuardTLSC,
+		ProfileZetaGuardAut, ProfileZetaGuardTLSC, ProfileZetaOCISig, ProfileZetaPolApprovSig, ProfileZetaPolAuthorSig,
 	}
 }
 

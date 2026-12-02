@@ -352,6 +352,10 @@ typed role-fd-aut-dipag-vau  $ds "" "$GEM_OR_CP, $ARC.155" $ARC.323
 typed role-fd-sig-idpd       $ds "" "$GEM_OR_CP, $ARC.203" $ARC.260
 # GS-A_4446-21: ZETA Guard's Notification Service on C.FD.TLS-C.
 typed role-fd-tls-c-zeta-guard $ds clientAuth "$GEM_OR_CP, $ARC.168" $ARC.328
+# GS-A_4446: ZETA's C.FD.SIG signers, policy release and author (A_28832) and OCI images (A_29739).
+typed role-fd-sig-zeta-pol-approv $ds "" "$GEM_OR_CP, $ARC.203" $ARC.330
+typed role-fd-sig-zeta-pol-author $ds "" "$GEM_OR_CP, $ARC.203" $ARC.329
+typed role-fd-sig-zeta-oci        $ds "" "$GEM_OR_CP, $ARC.203" $ARC.326
 
 # Admission fallback: no policies, the type follows from role family and key usage.
 typed fallback-hci-aut-krankenhaus  $ds "" "" $ARC.53

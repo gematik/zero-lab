@@ -1,5 +1,28 @@
 # Release Notes
 
+# Release go/tipki v0.37.0
+
+Profiles for ZETA's C.FD.SIG signers and the question whether a type admits a role (TASK-476), for the policy
+engine of zeta-authserver-go and for ehca's creation profiles; titls with the fixes of its review. Verified: `just check-changed` in go/ and rust/,
+and the corpora of `spec/pki-profiles` and `spec/pki-path` that ti-pki writes; tipki has no gated suite of its own.
+
+### added
+- `CertificateType.AdmitsRole`: a baseline role of the type, or a technical role whose gemSpec_OID entry names
+  the type (GS-A_4446, PROF-021). The corpus lists the roles each type admits.
+- `ProfileZetaPolApprovSig` (`zeta-pol-approv-sig`) and `ProfileZetaPolAuthorSig` (`zeta-pol-author-sig`), the
+  release and the author signer of a ZETA policy bundle (gemSpec_ZETA A_28832), and `ProfileZetaOCISig`
+  (`zeta-oci-sig`), gematik's signer of ZETA's OCI images (A_29739): C.FD.SIG with `oid_zeta-pol-approv`,
+  `oid_zeta-pol-author` and `oid_zeta-oci`, revocation hard-fail. `SelectForCert` picks each for a certificate
+  asserting its role; a C.FD.SIG without one of the four roles is still unclaimed.
+- titls: `Options.Observe` hears every verdict of a handshake, and `LogVerdicts` logs them for the host
+  (servers.md rule 14): a refused server and one accepted with warnings at Warn, never certificate contents.
+
+### changed
+- titls: the OCSP queries of a handshake end after `Options.RevocationTimeout`, 5 s by default
+  (`DefaultRevocationTimeout`, gemSpec_Perf A_26536), below net/http's 10 s TLS handshake timeout, so a silent
+  responder refuses with `ocsp_unavailable` rather than a handshake timeout.
+- titls: `HTTPFetcher` follows no redirect (servers.md rules 2 and 30).
+
 # Release go/egress v0.1.0
 
 The first tagged version of go/egress: a server's connections to the internet, under the `web` TLS profile of

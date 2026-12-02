@@ -37,6 +37,10 @@ Each rule has one identifier `PROF-nnn`, and tests cite them. MUST and MUST NOT 
 - **PROF-020** Every requirement of a type is a floor, never an equality: all policies, all key usage bits,
   one extended key usage or anyExtendedKeyUsage, and one role. A profile's own roles replace the type's.
   The findings are `policy_mismatch`, `key_usage_mismatch` and `role_oid_missing`.
+- **PROF-021** A type admits a role in its admission if the role is one of the type's own, or a
+  technical role whose gemSpec_OID entry (GS-A_4446) names the type. A Fachdienst type has no roles of
+  its own, so the gemSpec_OID table alone answers for it. The corpus lists, per type, every identifier
+  of the gemSpec_OID table it admits (`admitted_roles`).
 
 ## Corpus
 
@@ -56,6 +60,7 @@ Each rule has one identifier `PROF-nnn`, and tests cite them. MUST and MUST NOT 
 | Rule | Rust | Go |
 |---|---|---|
 | PROF-001, 002, 003, 020 | `prof_030_the_corpus_is_what_ti_pki_says` | `TestPROF030EveryCertificateReadsAsInTiPki` |
+| PROF-021 | `prof_021_a_type_admits_its_baseline_roles_and_the_roles_gemspec_oid_names_it_for`, `prof_030_the_corpus_is_what_ti_pki_says` | `TestPROF021ATypeAdmitsItsBaselineRolesAndTheRolesGemSpecOIDNamesItFor`, `TestPROF030TheTablesAreThoseOfTiPki` |
 | PROF-010, 011 | `prof_010_admission_values_are_read_or_refused_as_stated` | `TestPROF010AdmissionValuesAreReadOrRefusedAsStated`, `FuzzParseAdmission` |
 | PROF-030 | `prof_030_the_corpus_is_what_ti_pki_says` | `TestPROF030TheTablesAreThoseOfTiPki` |
 | PROF-031 | `prof_030_the_corpus_is_what_ti_pki_says` | `TestPROF031TheIdentifiersAreThoseOfTiPki` |

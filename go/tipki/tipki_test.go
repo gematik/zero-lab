@@ -60,6 +60,8 @@ type corpusFile struct {
 			ExtKeyUsage []string `json:"ext_key_usage"`
 			Policies    []string `json:"policies"`
 			RoleOIDs    []string `json:"role_oids"`
+			// AdmittedRoles are the identifiers of the gemSpec_OID table the type admits (PROF-021).
+			AdmittedRoles []string `json:"admitted_roles"`
 		} `json:"types"`
 		Profiles []struct {
 			Name             string   `json:"name"`
@@ -136,6 +138,15 @@ func TestPROF030TheTablesAreThoseOfTiPki(t *testing.T) {
 			!equalStrings(oidTexts(spec.ExtKeyUsage), want.ExtKeyUsage) || !equalStrings(oidTexts(spec.Policies), want.Policies) ||
 			!equalStrings(oidTexts(spec.RoleOIDs), want.RoleOIDs) {
 			t.Errorf("%s: %+v, ti-pki has %+v", got, spec, want)
+		}
+		var admitted []string
+		for _, info := range oid.All() {
+			if got.AdmitsRole(info.OID) {
+				admitted = append(admitted, info.OID.String())
+			}
+		}
+		if !equalStrings(admitted, want.AdmittedRoles) {
+			t.Errorf("%s admits %v, ti-pki %v", got, admitted, want.AdmittedRoles)
 		}
 	}
 	profiles := Profiles()
@@ -346,5 +357,67 @@ func TestAnEmptyOIDMatchesNothing(t *testing.T) {
 	validator.checkTSLType([]*x509.Certificate{leaf, issuer}, CertificateType("no such type"), &result)
 	if len(result.Errors) != 1 || result.Errors[0].Code != "cert_type_ca_not_authorized" {
 		t.Errorf("an unknown type passed on an empty entry: %+v", result.Errors)
+	}
+}
+
+// PROF-021, GS-A_4446: a card type admits its baseline roles, a Fachdienst type the technical roles gemSpec_OID
+// names it for, and neither admits a role named for another type.
+func TestPROF021ATypeAdmitsItsBaselineRolesAndTheRolesGemSpecOIDNamesItFor(t *testing.T) {
+	for _, c := range []struct {
+		t    CertificateType
+		role x509.OID
+		want bool
+	}{
+		{CertHciAut, oid.InstKrankenhaus, true},
+		{CertHpQes, oid.ProfArzt, true},
+		{CertHciAut, oid.ProfArzt, false},
+		{CertFdSig, oid.TechRoleZETAPolApprov, true},
+		{CertFdSig, oid.TechRoleZETAPolAuthor, true},
+		{CertFdSig, oid.TechRoleZETAOCI, true},
+		{CertFdSig, oid.TechRoleIDPD, true},
+		{CertFdAut, oid.TechRoleZETAGuard, true},
+		{CertFdTLSC, oid.TechRoleZETAGuard, true},
+		{CertFdSig, oid.TechRoleZETAGuard, false},
+		{CertFdAut, oid.TechRoleZETAPolApprov, false},
+		{CertFdSig, oid.MustParse("1.2.3.4"), false},
+		{CertFdSig, x509.OID{}, false},
+	} {
+		if got := c.t.AdmitsRole(c.role); got != c.want {
+			t.Errorf("%s admits %s: %v", c.t, oid.Format(c.role), got)
+		}
+	}
+	for _, p := range Profiles() {
+		for _, role := range p.RequiredRoleOIDs {
+			for _, accepted := range p.AcceptsTypes {
+				if !accepted.AdmitsRole(role) {
+					t.Errorf("%s asks for %s, which %s does not admit", p.Name, oid.Format(role), accepted)
+				}
+			}
+		}
+	}
+}
+
+// A_28832, A_29739, GS-A_4446: gematik's own TEST-ONLY signers under GEM.KOMP-CA61 TEST-ONLY, the policy release
+// signer of the provisioning image and the OCI image signer of gematik/zeta, are selected by their roles and meet
+// their profiles; neither meets the other's, nor the author's.
+func TestGematiksZETASignersMeetTheirProfiles(t *testing.T) {
+	for _, c := range []struct {
+		file    string
+		profile *Profile
+	}{
+		{"zeta-policy-freigeber-komp61-test-only.pem", ProfileZetaPolApprovSig},
+		{"zeta-oci-komp61-test-only.pem", ProfileZetaOCISig},
+	} {
+		cert := certificateAt(t, "../../rust/ti-pki/tests/fixtures/"+c.file)
+		selection := SelectForCert(cert)
+		if selection.CertType != CertFdSig || selection.Profile != c.profile || selection.Reason != SelectByCert {
+			t.Errorf("%s: %+v", c.file, selection)
+		}
+		for _, p := range []*Profile{ProfileZetaPolApprovSig, ProfileZetaPolAuthorSig, ProfileZetaOCISig} {
+			findings := p.Check(cert, CertFdSig)
+			if own := p == c.profile; own != (len(findings) == 0) {
+				t.Errorf("%s under %s: %v", c.file, p.Name, findings)
+			}
+		}
 	}
 }

@@ -344,6 +344,9 @@ fn profiles() {
         "hci-aut",
         "zeta-guard-aut",
         "zeta-guard-tls-c",
+        "zeta-oci-sig",
+        "zeta-pol-approv-sig",
+        "zeta-pol-author-sig",
     ] {
         assert!(list.contains(name), "{list}");
     }

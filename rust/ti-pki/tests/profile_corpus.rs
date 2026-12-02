@@ -65,6 +65,11 @@ fn tables() -> Value {
                 "ext_key_usage": strings(spec.ext_key_usage),
                 "policies": strings(spec.policies),
                 "role_oids": strings(spec.role_oids),
+                "admitted_roles": ti_pki::oid::all()
+                    .iter()
+                    .filter(|info| t.admits_role(&info.oid))
+                    .map(|info| info.oid.to_string())
+                    .collect::<Vec<_>>(),
             })
         })
         .collect();

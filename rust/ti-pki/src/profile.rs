@@ -22,7 +22,8 @@
  */
 
 //! Named validation profiles for the common TI use cases (hci-aut, idpd-sig,
-//! epa-vau-aut, dipag-vau-aut, zeta-guard-aut, zeta-guard-tls-c, tsl-sig) and their selection. A profile states the
+//! epa-vau-aut, dipag-vau-aut, zeta-guard-aut, zeta-guard-tls-c, zeta-pol-approv-sig,
+//! zeta-pol-author-sig, zeta-oci-sig, tsl-sig) and their selection. A profile states the
 //! certificate types it accepts, its revocation strictness and optionally the
 //! admission role that identifies it. Automatic selection prefers a profile
 //! matched on its role over one that merely owns the type, and reports an
@@ -166,6 +167,46 @@ pub static ZETA_GUARD_TLS_C: Profile = Profile {
     default_for: &[],
 };
 
+/// The C.FD.SIG certificate that signs the release of a ZETA policy bundle, identified by
+/// oid_zeta-pol-approv, which gemSpec_OID GS-A_4446 admits on C.FD.SIG. gemSpec_ZETA
+/// A_28832 has the policy engine verify the release and the author signature of a bundle
+/// before taking it in; a certificate of one role does not stand in for the other, so each
+/// has a profile of its own and the engine asks for both.
+pub static ZETA_POL_APPROV_SIG: Profile = Profile {
+    name: "zeta-pol-approv-sig",
+    description: "ZETA policy bundle release signature (A_28832)",
+    revocation: RevocationMode::HardFail,
+    extra_policies: &[],
+    required_role_oids: &[oid::TECH_ROLE_ZETA_POL_APPROV],
+    accepts_types: &[CertificateType::FdSig],
+    default_for: &[],
+};
+
+/// The C.FD.SIG certificate of a ZETA policy bundle's author, identified by
+/// oid_zeta-pol-author (GS-A_4446); the other half of A_28832, see [`ZETA_POL_APPROV_SIG`].
+pub static ZETA_POL_AUTHOR_SIG: Profile = Profile {
+    name: "zeta-pol-author-sig",
+    description: "ZETA policy bundle author signature (A_28832)",
+    revocation: RevocationMode::HardFail,
+    extra_policies: &[],
+    required_role_oids: &[oid::TECH_ROLE_ZETA_POL_AUTHOR],
+    accepts_types: &[CertificateType::FdSig],
+    default_for: &[],
+};
+
+/// The C.FD.SIG certificate gematik signs ZETA's OCI container images with, identified by
+/// oid_zeta-oci (GS-A_4446). gemSpec_ZETA A_29739 has a ZETA Guard verify the signature of
+/// the provisioning image against it before it loads the image's contents.
+pub static ZETA_OCI_SIG: Profile = Profile {
+    name: "zeta-oci-sig",
+    description: "ZETA OCI container image signature (A_29739)",
+    revocation: RevocationMode::HardFail,
+    extra_policies: &[],
+    required_role_oids: &[oid::TECH_ROLE_ZETA_OCI],
+    accepts_types: &[CertificateType::FdSig],
+    default_for: &[],
+};
+
 /// The C.TSL.SIG certificate a TSL is signed with. As a certificate, it chains to a GEM
 /// root like any other; a TSL itself is verified against the configured TSL signer CA
 /// instead ([`crate::tsl_signature`], feature `brainpool`), which also checks the key
@@ -190,6 +231,9 @@ pub static PROFILES: &[&Profile] = &[
     &TSL_SIG,
     &ZETA_GUARD_AUT,
     &ZETA_GUARD_TLS_C,
+    &ZETA_OCI_SIG,
+    &ZETA_POL_APPROV_SIG,
+    &ZETA_POL_AUTHOR_SIG,
 ];
 
 /// Selector value for automatic selection ([`select_for_cert`]).
@@ -535,7 +579,10 @@ mod tests {
                 "idpd-sig",
                 "tsl-sig",
                 "zeta-guard-aut",
-                "zeta-guard-tls-c"
+                "zeta-guard-tls-c",
+                "zeta-oci-sig",
+                "zeta-pol-approv-sig",
+                "zeta-pol-author-sig"
             ]
         );
         assert_eq!(lookup("C.Hci.Aut").map(|p| p.name), Some("hci-aut"));
@@ -575,14 +622,14 @@ mod tests {
         }
     }
 
+    /// PROF-021: no profile asks for a role its types do not admit.
     #[test]
     fn profile_roles_are_allowed_on_their_types() {
         for profile in PROFILES {
             for role in profile.required_role_oids {
-                let allowed = oid::lookup(role).unwrap().certificate_types;
                 for t in profile.accepts_types {
                     assert!(
-                        allowed.contains(&t.as_str()),
+                        t.admits_role(role),
                         "{profile}: {} is not allowed on {t}",
                         oid::format(role)
                     );
@@ -624,6 +671,30 @@ mod tests {
             )
         );
         assert_eq!(select("role-fd-sig-idpd").0, Some("idpd-sig"));
+        for (name, profile) in [
+            ("role-fd-sig-zeta-pol-approv", "zeta-pol-approv-sig"),
+            ("role-fd-sig-zeta-pol-author", "zeta-pol-author-sig"),
+            ("role-fd-sig-zeta-oci", "zeta-oci-sig"),
+        ] {
+            assert_eq!(select(name).0, Some(profile), "{name}");
+            assert_eq!(select(name).1, SelectReason::ByCert, "{name}");
+        }
+        assert_eq!(
+            select("type-fd-sig"),
+            (
+                None,
+                SelectReason::Unclaimed,
+                vec![
+                    "idpd-sig",
+                    "zeta-oci-sig",
+                    "zeta-pol-approv-sig",
+                    "zeta-pol-author-sig"
+                ],
+                "type C.FD.SIG is accepted by idpd-sig, zeta-oci-sig, zeta-pol-approv-sig, \
+                 zeta-pol-author-sig, but the certificate asserts none of their roles"
+                    .into()
+            )
+        );
         assert_eq!(
             select("role-fd-tls-c-zeta-guard"),
             (
@@ -791,6 +862,86 @@ mod tests {
             aut.errors
         );
         assert_eq!(ZETA_GUARD_AUT.accepts_types, [CertificateType::FdAut]);
+    }
+
+    /// A_28832, A_29739: each of ZETA's C.FD.SIG signer profiles takes the certificate of its
+    /// own role only. A release signer's certificate is no author's and neither signs OCI
+    /// images, so a bundle signed twice by one certificate does not pass as signed by both.
+    #[test]
+    fn a_28832_each_zeta_signer_profile_takes_its_own_role_only() {
+        let pki = TestPki::new();
+        let config = TrustConfig {
+            revocation: RevocationMode::Disabled,
+            ..TrustConfig::for_anchor(pki.rca7.der().to_vec())
+        };
+        let store = Arc::new(TrustStore::new([pki.rca7.clone()]));
+        let profiles = [
+            (&ZETA_POL_APPROV_SIG, "role-fd-sig-zeta-pol-approv"),
+            (&ZETA_POL_AUTHOR_SIG, "role-fd-sig-zeta-pol-author"),
+            (&ZETA_OCI_SIG, "role-fd-sig-zeta-oci"),
+        ];
+        for (profile, _) in profiles {
+            for (_, name) in profiles {
+                let v = profile.validator(&config, store.clone(), CertificateType::FdSig);
+                let certs = [typed(name), pki.sub_ca_komp.clone()];
+                let verdict = futures_lite::future::block_on(v.validate(
+                    &certs,
+                    TestPki::NOW,
+                    &crate::revocation::Unchecked,
+                ))
+                .unwrap();
+                let own = profiles
+                    .iter()
+                    .any(|(p, n)| p.name == profile.name && *n == name);
+                assert_eq!(
+                    verdict.valid, own,
+                    "{} on {name}: {:?}",
+                    profile.name, verdict.errors
+                );
+                if !own {
+                    assert!(
+                        verdict.has_error(crate::ErrorCode::RoleOidMissing),
+                        "{}",
+                        profile.name
+                    );
+                }
+            }
+            assert_eq!(profile.accepts_types, [CertificateType::FdSig]);
+        }
+    }
+
+    /// GS-A_4446: gematik's own TEST-ONLY signers under GEM.KOMP-CA61 TEST-ONLY, the policy
+    /// release signer of the provisioning image and the OCI image signer of gematik/zeta,
+    /// are selected by their roles and meet their profiles' requirements. Their profession
+    /// items differ from gemSpec_OID's wording ("ZETA OCI Container Image" for "OCI container
+    /// image für ZETA"); only the identifier counts.
+    #[test]
+    fn gs_a_4446_gematiks_zeta_signers_meet_their_profiles() {
+        for (pem, profile) in [
+            (
+                include_str!("../tests/fixtures/zeta-policy-freigeber-komp61-test-only.pem"),
+                &ZETA_POL_APPROV_SIG,
+            ),
+            (
+                include_str!("../tests/fixtures/zeta-oci-komp61-test-only.pem"),
+                &ZETA_OCI_SIG,
+            ),
+        ] {
+            let cert = crate::parse_pem_certificates(pem.as_bytes())
+                .unwrap()
+                .remove(0);
+            let selection = select_for_cert(&cert);
+            assert_eq!(
+                selection.cert_type,
+                Some(CertificateType::FdSig),
+                "{}",
+                profile.name
+            );
+            assert_eq!(selection.profile.map(|p| p.name), Some(profile.name));
+            assert_eq!(selection.reason, SelectReason::ByCert);
+            crate::checks::role_oid(profile.effective_role_oids(CertificateType::FdSig))(&cert)
+                .unwrap();
+        }
     }
 
     #[test]

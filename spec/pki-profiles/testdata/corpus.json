@@ -78,6 +78,18 @@
         "zeta-guard-tls-c": [
           "policy_mismatch",
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "policy_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "policy_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "policy_mismatch",
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -132,6 +144,21 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "policy_mismatch",
           "key_usage_mismatch",
           "role_oid_missing"
@@ -192,6 +219,21 @@
           "policy_mismatch",
           "key_usage_mismatch",
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -239,6 +281,18 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "policy_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "policy_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "policy_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "policy_mismatch",
           "role_oid_missing"
         ]
@@ -306,6 +360,24 @@
           "key_usage_mismatch",
           "key_usage_mismatch",
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -363,6 +435,21 @@
           "policy_mismatch",
           "key_usage_mismatch",
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "policy_mismatch",
+          "key_usage_mismatch",
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -410,6 +497,18 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "policy_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "policy_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "policy_mismatch",
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "policy_mismatch",
           "role_oid_missing"
         ]
@@ -478,6 +577,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -514,6 +622,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -548,7 +665,16 @@
         ],
         "tsl-sig": [],
         "zeta-guard-aut": [],
-        "zeta-guard-tls-c": []
+        "zeta-guard-tls-c": [],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
+        ]
       },
       "selection": {
         "candidates": [],
@@ -584,11 +710,155 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
         "candidates": [],
         "profile": "idpd-sig",
+        "reason": "cert"
+      },
+      "type": "C.FD.SIG"
+    },
+    {
+      "admission": {
+        "items": [
+          "TEST-ROLE"
+        ],
+        "oids": [
+          "1.2.276.0.76.4.326"
+        ],
+        "registration_number": null
+      },
+      "file": "role-fd-sig-zeta-oci.pem",
+      "findings": {
+        "dipag-vau-aut": [
+          "role_oid_missing"
+        ],
+        "epa-vau-aut": [
+          "role_oid_missing"
+        ],
+        "fd-tls-s": [],
+        "hci-aut": [],
+        "idpd-sig": [
+          "role_oid_missing"
+        ],
+        "tsl-sig": [],
+        "zeta-guard-aut": [
+          "role_oid_missing"
+        ],
+        "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
+        ]
+      },
+      "selection": {
+        "candidates": [],
+        "profile": "zeta-oci-sig",
+        "reason": "cert"
+      },
+      "type": "C.FD.SIG"
+    },
+    {
+      "admission": {
+        "items": [
+          "TEST-ROLE"
+        ],
+        "oids": [
+          "1.2.276.0.76.4.330"
+        ],
+        "registration_number": null
+      },
+      "file": "role-fd-sig-zeta-pol-approv.pem",
+      "findings": {
+        "dipag-vau-aut": [
+          "role_oid_missing"
+        ],
+        "epa-vau-aut": [
+          "role_oid_missing"
+        ],
+        "fd-tls-s": [],
+        "hci-aut": [],
+        "idpd-sig": [
+          "role_oid_missing"
+        ],
+        "tsl-sig": [],
+        "zeta-guard-aut": [
+          "role_oid_missing"
+        ],
+        "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
+        ]
+      },
+      "selection": {
+        "candidates": [],
+        "profile": "zeta-pol-approv-sig",
+        "reason": "cert"
+      },
+      "type": "C.FD.SIG"
+    },
+    {
+      "admission": {
+        "items": [
+          "TEST-ROLE"
+        ],
+        "oids": [
+          "1.2.276.0.76.4.329"
+        ],
+        "registration_number": null
+      },
+      "file": "role-fd-sig-zeta-pol-author.pem",
+      "findings": {
+        "dipag-vau-aut": [
+          "role_oid_missing"
+        ],
+        "epa-vau-aut": [
+          "role_oid_missing"
+        ],
+        "fd-tls-s": [],
+        "hci-aut": [],
+        "idpd-sig": [
+          "role_oid_missing"
+        ],
+        "tsl-sig": [],
+        "zeta-guard-aut": [
+          "role_oid_missing"
+        ],
+        "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": []
+      },
+      "selection": {
+        "candidates": [],
+        "profile": "zeta-pol-author-sig",
         "reason": "cert"
       },
       "type": "C.FD.SIG"
@@ -618,7 +888,16 @@
         ],
         "tsl-sig": [],
         "zeta-guard-aut": [],
-        "zeta-guard-tls-c": []
+        "zeta-guard-tls-c": [],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
+        ]
       },
       "selection": {
         "candidates": [],
@@ -655,6 +934,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -694,6 +982,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -731,6 +1028,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -770,6 +1076,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -807,6 +1122,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -846,6 +1170,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -883,6 +1216,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -922,6 +1264,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -959,6 +1310,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -998,6 +1358,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1027,6 +1396,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -1062,6 +1440,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1091,6 +1478,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -1122,11 +1518,23 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
         "candidates": [
-          "idpd-sig"
+          "idpd-sig",
+          "zeta-oci-sig",
+          "zeta-pol-approv-sig",
+          "zeta-pol-author-sig"
         ],
         "profile": null,
         "reason": "none"
@@ -1153,6 +1561,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -1186,6 +1603,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1215,6 +1641,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -1254,6 +1689,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1291,6 +1735,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -1330,6 +1783,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1367,6 +1829,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -1406,6 +1877,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1443,6 +1923,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -1482,6 +1971,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1520,6 +2018,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1550,6 +2057,15 @@
         ],
         "zeta-guard-tls-c": [
           "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
+          "role_oid_missing"
         ]
       },
       "selection": {
@@ -1579,6 +2095,15 @@
           "role_oid_missing"
         ],
         "zeta-guard-tls-c": [
+          "role_oid_missing"
+        ],
+        "zeta-oci-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-approv-sig": [
+          "role_oid_missing"
+        ],
+        "zeta-pol-author-sig": [
           "role_oid_missing"
         ]
       },
@@ -3433,10 +3958,49 @@
           "1.2.276.0.76.4.328"
         ],
         "revocation": "hard-fail"
+      },
+      {
+        "accepts_types": [
+          "C.FD.SIG"
+        ],
+        "default_for": [],
+        "description": "ZETA OCI container image signature (A_29739)",
+        "name": "zeta-oci-sig",
+        "required_role_oids": [
+          "1.2.276.0.76.4.326"
+        ],
+        "revocation": "hard-fail"
+      },
+      {
+        "accepts_types": [
+          "C.FD.SIG"
+        ],
+        "default_for": [],
+        "description": "ZETA policy bundle release signature (A_28832)",
+        "name": "zeta-pol-approv-sig",
+        "required_role_oids": [
+          "1.2.276.0.76.4.330"
+        ],
+        "revocation": "hard-fail"
+      },
+      {
+        "accepts_types": [
+          "C.FD.SIG"
+        ],
+        "default_for": [],
+        "description": "ZETA policy bundle author signature (A_28832)",
+        "name": "zeta-pol-author-sig",
+        "required_role_oids": [
+          "1.2.276.0.76.4.329"
+        ],
+        "revocation": "hard-fail"
       }
     ],
     "types": [
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.49"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "contentCommitment"
@@ -3452,6 +4016,9 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.49"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "contentCommitment"
@@ -3467,6 +4034,9 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.49"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "keyAgreement"
@@ -3482,6 +4052,9 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.49"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "keyAgreement"
@@ -3497,6 +4070,9 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.49"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "digitalSignature"
@@ -3512,6 +4088,9 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.49"
+        ],
         "ext_key_usage": [
           "1.3.6.1.5.5.7.3.2"
         ],
@@ -3529,6 +4108,50 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.30",
+          "1.2.276.0.76.4.31",
+          "1.2.276.0.76.4.32",
+          "1.2.276.0.76.4.33",
+          "1.2.276.0.76.4.34",
+          "1.2.276.0.76.4.35",
+          "1.2.276.0.76.4.36",
+          "1.2.276.0.76.4.37",
+          "1.2.276.0.76.4.38",
+          "1.2.276.0.76.4.39",
+          "1.2.276.0.76.4.40",
+          "1.2.276.0.76.4.41",
+          "1.2.276.0.76.4.42",
+          "1.2.276.0.76.4.43",
+          "1.2.276.0.76.4.44",
+          "1.2.276.0.76.4.45",
+          "1.2.276.0.76.4.46",
+          "1.2.276.0.76.4.47",
+          "1.2.276.0.76.4.48",
+          "1.2.276.0.76.4.178",
+          "1.2.276.0.76.4.232",
+          "1.2.276.0.76.4.233",
+          "1.2.276.0.76.4.234",
+          "1.2.276.0.76.4.235",
+          "1.2.276.0.76.4.236",
+          "1.2.276.0.76.4.237",
+          "1.2.276.0.76.4.238",
+          "1.2.276.0.76.4.239",
+          "1.2.276.0.76.4.240",
+          "1.2.276.0.76.4.241",
+          "1.2.276.0.76.4.274",
+          "1.2.276.0.76.4.275",
+          "1.2.276.0.76.4.276",
+          "1.2.276.0.76.4.277",
+          "1.2.276.0.76.4.308",
+          "1.2.276.0.76.4.305",
+          "1.2.276.0.76.4.312",
+          "1.2.276.0.76.4.313",
+          "1.2.276.0.76.4.316",
+          "1.2.276.0.76.4.318",
+          "1.2.276.0.76.4.315",
+          "1.2.276.0.76.4.319"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "contentCommitment"
@@ -3585,6 +4208,50 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.30",
+          "1.2.276.0.76.4.31",
+          "1.2.276.0.76.4.32",
+          "1.2.276.0.76.4.33",
+          "1.2.276.0.76.4.34",
+          "1.2.276.0.76.4.35",
+          "1.2.276.0.76.4.36",
+          "1.2.276.0.76.4.37",
+          "1.2.276.0.76.4.38",
+          "1.2.276.0.76.4.39",
+          "1.2.276.0.76.4.40",
+          "1.2.276.0.76.4.41",
+          "1.2.276.0.76.4.42",
+          "1.2.276.0.76.4.43",
+          "1.2.276.0.76.4.44",
+          "1.2.276.0.76.4.45",
+          "1.2.276.0.76.4.46",
+          "1.2.276.0.76.4.47",
+          "1.2.276.0.76.4.48",
+          "1.2.276.0.76.4.178",
+          "1.2.276.0.76.4.232",
+          "1.2.276.0.76.4.233",
+          "1.2.276.0.76.4.234",
+          "1.2.276.0.76.4.235",
+          "1.2.276.0.76.4.236",
+          "1.2.276.0.76.4.237",
+          "1.2.276.0.76.4.238",
+          "1.2.276.0.76.4.239",
+          "1.2.276.0.76.4.240",
+          "1.2.276.0.76.4.241",
+          "1.2.276.0.76.4.274",
+          "1.2.276.0.76.4.275",
+          "1.2.276.0.76.4.276",
+          "1.2.276.0.76.4.277",
+          "1.2.276.0.76.4.308",
+          "1.2.276.0.76.4.305",
+          "1.2.276.0.76.4.312",
+          "1.2.276.0.76.4.313",
+          "1.2.276.0.76.4.316",
+          "1.2.276.0.76.4.318",
+          "1.2.276.0.76.4.315",
+          "1.2.276.0.76.4.319"
+        ],
         "ext_key_usage": [
           "1.3.6.1.5.5.7.3.2",
           "1.3.6.1.5.5.7.3.4"
@@ -3645,6 +4312,50 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.30",
+          "1.2.276.0.76.4.31",
+          "1.2.276.0.76.4.32",
+          "1.2.276.0.76.4.33",
+          "1.2.276.0.76.4.34",
+          "1.2.276.0.76.4.35",
+          "1.2.276.0.76.4.36",
+          "1.2.276.0.76.4.37",
+          "1.2.276.0.76.4.38",
+          "1.2.276.0.76.4.39",
+          "1.2.276.0.76.4.40",
+          "1.2.276.0.76.4.41",
+          "1.2.276.0.76.4.42",
+          "1.2.276.0.76.4.43",
+          "1.2.276.0.76.4.44",
+          "1.2.276.0.76.4.45",
+          "1.2.276.0.76.4.46",
+          "1.2.276.0.76.4.47",
+          "1.2.276.0.76.4.48",
+          "1.2.276.0.76.4.178",
+          "1.2.276.0.76.4.232",
+          "1.2.276.0.76.4.233",
+          "1.2.276.0.76.4.234",
+          "1.2.276.0.76.4.235",
+          "1.2.276.0.76.4.236",
+          "1.2.276.0.76.4.237",
+          "1.2.276.0.76.4.238",
+          "1.2.276.0.76.4.239",
+          "1.2.276.0.76.4.240",
+          "1.2.276.0.76.4.241",
+          "1.2.276.0.76.4.274",
+          "1.2.276.0.76.4.275",
+          "1.2.276.0.76.4.276",
+          "1.2.276.0.76.4.277",
+          "1.2.276.0.76.4.308",
+          "1.2.276.0.76.4.305",
+          "1.2.276.0.76.4.312",
+          "1.2.276.0.76.4.313",
+          "1.2.276.0.76.4.316",
+          "1.2.276.0.76.4.318",
+          "1.2.276.0.76.4.315",
+          "1.2.276.0.76.4.319"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "keyAgreement"
@@ -3701,6 +4412,72 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.50",
+          "1.2.276.0.76.4.51",
+          "1.2.276.0.76.4.52",
+          "1.2.276.0.76.4.53",
+          "1.2.276.0.76.4.54",
+          "1.2.276.0.76.4.55",
+          "1.2.276.0.76.4.56",
+          "1.2.276.0.76.4.57",
+          "1.2.276.0.76.4.58",
+          "1.2.276.0.76.4.59",
+          "1.2.276.0.76.4.187",
+          "1.2.276.0.76.4.190",
+          "1.2.276.0.76.4.210",
+          "1.2.276.0.76.4.223",
+          "1.2.276.0.76.4.226",
+          "1.2.276.0.76.4.227",
+          "1.2.276.0.76.4.228",
+          "1.2.276.0.76.4.224",
+          "1.2.276.0.76.4.225",
+          "1.2.276.0.76.4.229",
+          "1.2.276.0.76.4.230",
+          "1.2.276.0.76.4.231",
+          "1.2.276.0.76.4.242",
+          "1.2.276.0.76.4.243",
+          "1.2.276.0.76.4.244",
+          "1.2.276.0.76.4.245",
+          "1.2.276.0.76.4.246",
+          "1.2.276.0.76.4.247",
+          "1.2.276.0.76.4.248",
+          "1.2.276.0.76.4.249",
+          "1.2.276.0.76.4.250",
+          "1.2.276.0.76.4.251",
+          "1.2.276.0.76.4.252",
+          "1.2.276.0.76.4.253",
+          "1.2.276.0.76.4.254",
+          "1.2.276.0.76.4.255",
+          "1.2.276.0.76.4.256",
+          "1.2.276.0.76.4.257",
+          "1.2.276.0.76.4.262",
+          "1.2.276.0.76.4.263",
+          "1.2.276.0.76.4.264",
+          "1.2.276.0.76.4.265",
+          "1.2.276.0.76.4.266",
+          "1.2.276.0.76.4.267",
+          "1.2.276.0.76.4.268",
+          "1.2.276.0.76.4.269",
+          "1.2.276.0.76.4.270",
+          "1.2.276.0.76.4.271",
+          "1.2.276.0.76.4.278",
+          "1.2.276.0.76.4.279",
+          "1.2.276.0.76.4.280",
+          "1.2.276.0.76.4.281",
+          "1.2.276.0.76.4.284",
+          "1.2.276.0.76.4.285",
+          "1.2.276.0.76.4.286",
+          "1.2.276.0.76.4.282",
+          "1.2.276.0.76.4.295",
+          "1.2.276.0.76.4.292",
+          "1.2.276.0.76.4.303",
+          "1.2.276.0.76.4.304",
+          "1.2.276.0.76.4.306",
+          "1.2.276.0.76.4.311",
+          "1.2.276.0.76.4.314",
+          "1.2.276.0.76.4.317"
+        ],
         "ext_key_usage": [
           "1.3.6.1.5.5.7.3.2"
         ],
@@ -3781,6 +4558,72 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.50",
+          "1.2.276.0.76.4.51",
+          "1.2.276.0.76.4.52",
+          "1.2.276.0.76.4.53",
+          "1.2.276.0.76.4.54",
+          "1.2.276.0.76.4.55",
+          "1.2.276.0.76.4.56",
+          "1.2.276.0.76.4.57",
+          "1.2.276.0.76.4.58",
+          "1.2.276.0.76.4.59",
+          "1.2.276.0.76.4.187",
+          "1.2.276.0.76.4.190",
+          "1.2.276.0.76.4.210",
+          "1.2.276.0.76.4.223",
+          "1.2.276.0.76.4.226",
+          "1.2.276.0.76.4.227",
+          "1.2.276.0.76.4.228",
+          "1.2.276.0.76.4.224",
+          "1.2.276.0.76.4.225",
+          "1.2.276.0.76.4.229",
+          "1.2.276.0.76.4.230",
+          "1.2.276.0.76.4.231",
+          "1.2.276.0.76.4.242",
+          "1.2.276.0.76.4.243",
+          "1.2.276.0.76.4.244",
+          "1.2.276.0.76.4.245",
+          "1.2.276.0.76.4.246",
+          "1.2.276.0.76.4.247",
+          "1.2.276.0.76.4.248",
+          "1.2.276.0.76.4.249",
+          "1.2.276.0.76.4.250",
+          "1.2.276.0.76.4.251",
+          "1.2.276.0.76.4.252",
+          "1.2.276.0.76.4.253",
+          "1.2.276.0.76.4.254",
+          "1.2.276.0.76.4.255",
+          "1.2.276.0.76.4.256",
+          "1.2.276.0.76.4.257",
+          "1.2.276.0.76.4.262",
+          "1.2.276.0.76.4.263",
+          "1.2.276.0.76.4.264",
+          "1.2.276.0.76.4.265",
+          "1.2.276.0.76.4.266",
+          "1.2.276.0.76.4.267",
+          "1.2.276.0.76.4.268",
+          "1.2.276.0.76.4.269",
+          "1.2.276.0.76.4.270",
+          "1.2.276.0.76.4.271",
+          "1.2.276.0.76.4.278",
+          "1.2.276.0.76.4.279",
+          "1.2.276.0.76.4.280",
+          "1.2.276.0.76.4.281",
+          "1.2.276.0.76.4.284",
+          "1.2.276.0.76.4.285",
+          "1.2.276.0.76.4.286",
+          "1.2.276.0.76.4.282",
+          "1.2.276.0.76.4.295",
+          "1.2.276.0.76.4.292",
+          "1.2.276.0.76.4.303",
+          "1.2.276.0.76.4.304",
+          "1.2.276.0.76.4.306",
+          "1.2.276.0.76.4.311",
+          "1.2.276.0.76.4.314",
+          "1.2.276.0.76.4.317"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "keyAgreement"
@@ -3859,6 +4702,72 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.50",
+          "1.2.276.0.76.4.51",
+          "1.2.276.0.76.4.52",
+          "1.2.276.0.76.4.53",
+          "1.2.276.0.76.4.54",
+          "1.2.276.0.76.4.55",
+          "1.2.276.0.76.4.56",
+          "1.2.276.0.76.4.57",
+          "1.2.276.0.76.4.58",
+          "1.2.276.0.76.4.59",
+          "1.2.276.0.76.4.187",
+          "1.2.276.0.76.4.190",
+          "1.2.276.0.76.4.210",
+          "1.2.276.0.76.4.223",
+          "1.2.276.0.76.4.226",
+          "1.2.276.0.76.4.227",
+          "1.2.276.0.76.4.228",
+          "1.2.276.0.76.4.224",
+          "1.2.276.0.76.4.225",
+          "1.2.276.0.76.4.229",
+          "1.2.276.0.76.4.230",
+          "1.2.276.0.76.4.231",
+          "1.2.276.0.76.4.242",
+          "1.2.276.0.76.4.243",
+          "1.2.276.0.76.4.244",
+          "1.2.276.0.76.4.245",
+          "1.2.276.0.76.4.246",
+          "1.2.276.0.76.4.247",
+          "1.2.276.0.76.4.248",
+          "1.2.276.0.76.4.249",
+          "1.2.276.0.76.4.250",
+          "1.2.276.0.76.4.251",
+          "1.2.276.0.76.4.252",
+          "1.2.276.0.76.4.253",
+          "1.2.276.0.76.4.254",
+          "1.2.276.0.76.4.255",
+          "1.2.276.0.76.4.256",
+          "1.2.276.0.76.4.257",
+          "1.2.276.0.76.4.262",
+          "1.2.276.0.76.4.263",
+          "1.2.276.0.76.4.264",
+          "1.2.276.0.76.4.265",
+          "1.2.276.0.76.4.266",
+          "1.2.276.0.76.4.267",
+          "1.2.276.0.76.4.268",
+          "1.2.276.0.76.4.269",
+          "1.2.276.0.76.4.270",
+          "1.2.276.0.76.4.271",
+          "1.2.276.0.76.4.278",
+          "1.2.276.0.76.4.279",
+          "1.2.276.0.76.4.280",
+          "1.2.276.0.76.4.281",
+          "1.2.276.0.76.4.284",
+          "1.2.276.0.76.4.285",
+          "1.2.276.0.76.4.286",
+          "1.2.276.0.76.4.282",
+          "1.2.276.0.76.4.295",
+          "1.2.276.0.76.4.292",
+          "1.2.276.0.76.4.303",
+          "1.2.276.0.76.4.304",
+          "1.2.276.0.76.4.306",
+          "1.2.276.0.76.4.311",
+          "1.2.276.0.76.4.314",
+          "1.2.276.0.76.4.317"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "contentCommitment"
@@ -3937,6 +4846,24 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.97",
+          "1.2.276.0.76.4.100",
+          "1.2.276.0.76.4.101",
+          "1.2.276.0.76.4.159",
+          "1.2.276.0.76.4.172",
+          "1.2.276.0.76.4.198",
+          "1.2.276.0.76.4.204",
+          "1.2.276.0.76.4.205",
+          "1.2.276.0.76.4.206",
+          "1.2.276.0.76.4.207",
+          "1.2.276.0.76.4.221",
+          "1.2.276.0.76.4.259",
+          "1.2.276.0.76.4.260",
+          "1.2.276.0.76.4.289",
+          "1.2.276.0.76.4.290",
+          "1.2.276.0.76.4.309"
+        ],
         "ext_key_usage": [
           "1.3.6.1.5.5.7.3.1"
         ],
@@ -3952,6 +4879,15 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.159",
+          "1.2.276.0.76.4.172",
+          "1.2.276.0.76.4.207",
+          "1.2.276.0.76.4.259",
+          "1.2.276.0.76.4.310",
+          "1.2.276.0.76.4.328",
+          "1.2.276.0.76.4.325"
+        ],
         "ext_key_usage": [
           "1.3.6.1.5.5.7.3.2"
         ],
@@ -3967,6 +4903,24 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.171",
+          "1.2.276.0.76.4.198",
+          "1.2.276.0.76.4.204",
+          "1.2.276.0.76.4.205",
+          "1.2.276.0.76.4.209",
+          "1.2.276.0.76.4.259",
+          "1.2.276.0.76.4.260",
+          "1.2.276.0.76.4.261",
+          "1.2.276.0.76.4.294",
+          "1.2.276.0.76.4.307",
+          "1.2.276.0.76.4.324",
+          "1.2.276.0.76.4.326",
+          "1.2.276.0.76.4.329",
+          "1.2.276.0.76.4.330",
+          "1.2.276.0.76.4.331",
+          "1.2.276.0.76.4.332"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "digitalSignature"
@@ -3980,6 +4934,15 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.198",
+          "1.2.276.0.76.4.208",
+          "1.2.276.0.76.4.209",
+          "1.2.276.0.76.4.258",
+          "1.2.276.0.76.4.289",
+          "1.2.276.0.76.4.290",
+          "1.2.276.0.76.4.327"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "keyAgreement"
@@ -3993,6 +4956,15 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.198",
+          "1.2.276.0.76.4.209",
+          "1.2.276.0.76.4.258",
+          "1.2.276.0.76.4.289",
+          "1.2.276.0.76.4.290",
+          "1.2.276.0.76.4.323",
+          "1.2.276.0.76.4.328"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "digitalSignature"
@@ -4006,6 +4978,11 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.259",
+          "1.2.276.0.76.4.309",
+          "1.2.276.0.76.4.325"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "contentCommitment"
@@ -4019,6 +4996,13 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.160",
+          "1.2.276.0.76.4.161",
+          "1.2.276.0.76.4.171",
+          "1.2.276.0.76.4.184",
+          "1.2.276.0.76.4.189"
+        ],
         "ext_key_usage": [
           "1.3.6.1.5.5.7.3.1"
         ],
@@ -4034,6 +5018,11 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.288",
+          "1.2.276.0.76.4.293",
+          "1.2.276.0.76.4.320"
+        ],
         "ext_key_usage": [],
         "key_usage": [
           "contentCommitment"
@@ -4047,6 +5036,9 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.302"
+        ],
         "ext_key_usage": [
           "1.3.6.1.5.5.7.3.2",
           "1.3.6.1.5.5.7.3.1"
@@ -4065,6 +5057,9 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.302"
+        ],
         "ext_key_usage": [
           "1.3.6.1.5.5.7.3.2",
           "1.3.6.1.5.5.7.3.1"
@@ -4083,6 +5078,9 @@
         ]
       },
       {
+        "admitted_roles": [
+          "1.2.276.0.76.4.322"
+        ],
         "ext_key_usage": [],
         "key_usage": [],
         "name": "C.GEM.VER",
@@ -4094,6 +5092,7 @@
         "role_oids": []
       },
       {
+        "admitted_roles": [],
         "ext_key_usage": [
           "0.4.0.2231.3.0"
         ],

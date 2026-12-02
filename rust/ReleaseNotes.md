@@ -449,6 +449,15 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 ### ti-pki
 
 #### added
+- `CertificateType::admits_role` (TASK-476, PROF-021): a baseline role of the type, or a
+  technical role whose gemSpec_OID entry names the type (GS-A_4446). The corpus of
+  `spec/pki-profiles` lists the roles each type admits (`admitted_roles`).
+- The profiles `zeta-pol-approv-sig` and `zeta-pol-author-sig`, the release and the author
+  signer of a ZETA policy bundle (gemSpec_ZETA A_28832), and `zeta-oci-sig`, gematik's signer
+  of ZETA's OCI images (A_29739) (TASK-476): C.FD.SIG with `oid_zeta-pol-approv`,
+  `oid_zeta-pol-author` and `oid_zeta-oci`, revocation hard-fail. `select_for_cert` picks each
+  for a certificate asserting its role. gematik's TEST-ONLY release signer and OCI signer are
+  fixtures of their own.
 - The OID tables follow gemSpec_OID V3.27.0 (TASK-409): GS-A_4446-21 admits `oid_zeta-guard` on
   `C.FD.TLS-C` besides `C.FD.AUT`. The new profile `zeta-guard-tls-c` checks the C.FD.TLS-C a
   ZETA Guard's Notification Service presents to the app vendors' push gateways (gemSpec_ZETA

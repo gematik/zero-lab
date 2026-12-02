@@ -138,6 +138,15 @@ impl CertificateType {
         self.entry().2
     }
 
+    /// PROF-021: whether `role` may stand in the admission of a certificate of this type:
+    /// one of the type's baseline roles, or a technical role whose gemSpec_OID entry names
+    /// the type (GS-A_4446). A Fachdienst type has no baseline role, so for it only the
+    /// admission table answers.
+    pub fn admits_role(self, role: &ObjectIdentifier) -> bool {
+        self.spec().role_oids.contains(role)
+            || oid::lookup(role).is_some_and(|info| info.certificate_types.contains(&self.as_str()))
+    }
+
     /// The type whose Tab_PKI_405 OID is `oid`.
     pub fn from_oid(oid: &ObjectIdentifier) -> Option<CertificateType> {
         Self::ALL.into_iter().find(|t| t.oid() == *oid)
@@ -669,5 +678,24 @@ mod tests {
         ] {
             assert_eq!(detect_certificate_type(&typed(name)), want, "{name}");
         }
+    }
+
+    /// PROF-021, GS-A_4446: a card type admits its baseline roles, a Fachdienst type the
+    /// technical roles gemSpec_OID names it for, and neither admits a role named for another
+    /// type.
+    #[test]
+    fn prof_021_a_type_admits_its_baseline_roles_and_the_roles_gemspec_oid_names_it_for() {
+        assert!(CertificateType::HciAut.admits_role(&oid::INST_KRANKENHAUS));
+        assert!(CertificateType::HpQes.admits_role(&oid::PROF_ARZT));
+        assert!(!CertificateType::HciAut.admits_role(&oid::PROF_ARZT));
+        assert!(CertificateType::FdSig.admits_role(&oid::TECH_ROLE_ZETA_POL_APPROV));
+        assert!(CertificateType::FdSig.admits_role(&oid::TECH_ROLE_ZETA_POL_AUTHOR));
+        assert!(CertificateType::FdSig.admits_role(&oid::TECH_ROLE_ZETA_OCI));
+        assert!(CertificateType::FdSig.admits_role(&oid::TECH_ROLE_IDPD));
+        assert!(CertificateType::FdAut.admits_role(&oid::TECH_ROLE_ZETA_GUARD));
+        assert!(CertificateType::FdTlsC.admits_role(&oid::TECH_ROLE_ZETA_GUARD));
+        assert!(!CertificateType::FdSig.admits_role(&oid::TECH_ROLE_ZETA_GUARD));
+        assert!(!CertificateType::FdAut.admits_role(&oid::TECH_ROLE_ZETA_POL_APPROV));
+        assert!(!CertificateType::FdSig.admits_role(&ObjectIdentifier::new_unwrap("1.2.3.4")));
     }
 }

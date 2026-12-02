@@ -54,6 +54,9 @@ it treats revocation.
 | `tsl-sig` | TSL signer | `C.TSL.SIG` | none | hard-fail |
 | `zeta-guard-aut` | ZETA Guard | `C.FD.AUT` | `oid_zeta-guard` | hard-fail |
 | `zeta-guard-tls-c` | ZETA Guard Notification Service (GS-A_4446-21) | `C.FD.TLS-C` | `oid_zeta-guard` | hard-fail |
+| `zeta-oci-sig` | ZETA OCI container image signature (A_29739) | `C.FD.SIG` | `oid_zeta-oci` | hard-fail |
+| `zeta-pol-approv-sig` | ZETA policy bundle release signature (A_28832) | `C.FD.SIG` | `oid_zeta-pol-approv` | hard-fail |
+| `zeta-pol-author-sig` | ZETA policy bundle author signature (A_28832) | `C.FD.SIG` | `oid_zeta-pol-author` | hard-fail |
 
 Two rules keep a profile from widening what is accepted:
 
@@ -63,6 +66,11 @@ Two rules keep a profile from widening what is accepted:
   exception is a configured `disabled`, which stays disabled; no profile asks for it.
 
 `Profile.Check` reads only the certificate, and nothing it returns is a verdict on its chain or standing.
+
+**Admission.** `CertificateType.AdmitsRole` says whether a role may stand in a type's admission: one of the
+type's own roles, or a technical role whose gemSpec_OID entry names the type (GS-A_4446). Fachdienst types
+have no roles of their own, so for them the gemSpec_OID table answers alone. A tool that makes certificates
+checks its roles with it before it asks a CA.
 
 **Selection.** `SelectForCert` names the profile a certificate fits: a single profile matched on its role
 wins, then the profile that owns the type by default, then the only one accepting the type. Ambiguity is

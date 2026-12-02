@@ -25,6 +25,7 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/gematik/zero-lab/go/tipki/oid"
@@ -308,6 +309,17 @@ func (t CertificateType) OID() x509.OID { return typeTable[t].id }
 
 // Spec is the baseline of the type.
 func (t CertificateType) Spec() TypeSpec { return typeTable[t].spec }
+
+// AdmitsRole says whether role may stand in the admission of a certificate of type t: one of the
+// type's baseline roles, or a technical role whose gemSpec_OID entry names the type (GS-A_4446). A
+// Fachdienst type has no baseline role, so for it only the admission table answers.
+func (t CertificateType) AdmitsRole(role x509.OID) bool {
+	if containsOID(t.Spec().RoleOIDs, role) {
+		return true
+	}
+	info, ok := oid.Lookup(role)
+	return ok && slices.Contains(info.CertificateTypes, string(t))
+}
 
 func (t CertificateType) String() string { return string(t) }
 
