@@ -39,6 +39,10 @@
 // of notAfter, the status's nextUpdate and OCSP-005's hour (TLSV-050, TLSV-051): at most [DefaultCacheSize] of
 // them unless configured, with their warnings; refusals never.
 //
+// The OCSP queries of a handshake end after [Options.RevocationTimeout], 5 s by default, below the TLS handshake
+// timeout of the host's transport, so a silent responder refuses with ocsp_unavailable; the fetches follow no
+// redirect. [Options.Observe] hears every verdict ([LogVerdicts] logs them).
+//
 // Where crypto/tls cannot do what spec/pki-validation/testdata/handshake.json lists:
 //
 //   - TLS 1.3 cipher suites are not configurable: TLS_CHACHA20_POLY1305_SHA256 is offered as well. A

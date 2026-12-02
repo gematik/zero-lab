@@ -117,7 +117,7 @@ func TestTLSV011WhatTheSpecDoesNotListIsRefusedWhenNegotiated(t *testing.T) {
 		"CBC in TLS 1.2":    {Version: tls.VersionTLS12, CipherSuite: tls.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA},
 		"TLS 1.1":           {Version: tls.VersionTLS11, CipherSuite: tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
 	} {
-		if _, ok := errors.AsType[*RefusedError](negotiated(cs)); !ok {
+		if _, ok := negotiated(cs); ok {
 			t.Errorf("%s is accepted", name)
 		}
 	}
@@ -126,8 +126,8 @@ func TestTLSV011WhatTheSpecDoesNotListIsRefusedWhenNegotiated(t *testing.T) {
 		if slices.Contains(tls13Suites, suite) {
 			version = tls.VersionTLS13
 		}
-		if err := negotiated(tls.ConnectionState{Version: version, CipherSuite: suite}); err != nil {
-			t.Errorf("%s: %v", tls.CipherSuiteName(suite), err)
+		if verdict, ok := negotiated(tls.ConnectionState{Version: version, CipherSuite: suite}); !ok {
+			t.Errorf("%s: %s", tls.CipherSuiteName(suite), verdict.Detail)
 		}
 	}
 }
