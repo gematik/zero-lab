@@ -90,7 +90,10 @@ enters the Go process.
   `authn_card` (+ `authn_connector`) for an SMC-B at the Konnektor. `vau_cert_verify:
   warn|enforce|off` (default `warn`) says what a bad verdict on the VAU's certificates
   does. `max_request_bytes` bounds a forwarded body (default: one 25 MiB document,
-  base64-encoded, plus 1 MiB). The top-level `hosts` lists the names with port that
+  base64-encoded, plus 1 MiB). `timeout` bounds a whole call to an Aktensystem, the
+  answer included, and `connect_timeout` only making its TCP connection (default 3s, not
+  longer than `timeout`), so that an Aktensystem that cannot be reached fails early.
+  The top-level `hosts` lists the names with port that
   `zero-epa proxy` answers to in `Host` (default: `localhost`, `127.0.0.1` and `[::1]`
   at the listen port); behind a reverse proxy, name the public host there.
 - `zero-epa proxy` and `zero-epa probe` verify the Aktensysteme' TLS under the `ti` profile

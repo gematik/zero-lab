@@ -35,6 +35,7 @@ import (
 type sessionManager struct {
 	lock              sync.RWMutex
 	timeout           time.Duration
+	connectTimeout    time.Duration
 	env               Env
 	tlsConfig         *tls.Config
 	securityFunctions *SecurityFunctions
@@ -105,7 +106,7 @@ func (sm *sessionManager) gate(provider ProviderNumber) *sync.Mutex {
 // loginAt opens a VAU session at provider and authorizes it.
 func (sm *sessionManager) loginAt(provider ProviderNumber) (*Session, error) {
 	client, err := NewClient(sm.env, provider, sm.securityFunctions,
-		WithTLSConfig(sm.tlsConfig), WithTimeout(sm.timeout), WithVAUVerification(sm.vauVerifier, sm.vauVerify), WithClock(sm.now))
+		WithTLSConfig(sm.tlsConfig), WithTimeout(sm.timeout), WithConnectTimeout(sm.connectTimeout), WithVAUVerification(sm.vauVerifier, sm.vauVerify), WithClock(sm.now))
 	if err != nil {
 		return nil, fmt.Errorf("new client at provider %d: %w", provider, err)
 	}
