@@ -3,9 +3,10 @@ id: TASK-476
 title: >-
   tipki, ti-pki: CertificateType.AdmitsRole and validation profiles for the ZETA
   C.FD.SIG signers (zeta-pol-approv, zeta-pol-author, zeta-oci)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-02 19:36'
+updated_date: '2026-12-02 20:02'
 labels:
   - go
   - ti-pki
@@ -28,9 +29,21 @@ Reference certificates on the test CA (eHealthCA prod instance) under GEM.KOMP-C
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 CertificateType.AdmitsRole(x509.OID) bool in go/tipki: true for a baseline role or a gemSpec_OID admission of the type; tests cover a card type, a Fachdienst type and a role admitted on a different type
-- [ ] #2 ProfileZetaPolApprov, ProfileZetaPolAuthor and ProfileZetaOCI (AcceptsTypes C.FD.SIG, RequiredRoleOIDs the role, RevocationHardFail) in Profiles(), each description citing its requirement
-- [ ] #3 ti-pki (rust/ti-pki/src/profile.rs) has the same three profiles and the same admission check; spec/pki-profiles corpus.json holds both languages to them
-- [ ] #4 go/tipki README profile table, Go and Rust ReleaseNotes; just check-changed green in go/ and rust/
-- [ ] #5 go/tipki tagged (next minor after v0.36.0) and in-repo pins synced
+- [x] #1 CertificateType.AdmitsRole(x509.OID) bool in go/tipki: true for a baseline role or a gemSpec_OID admission of the type; tests cover a card type, a Fachdienst type and a role admitted on a different type
+- [x] #2 ProfileZetaPolApprov, ProfileZetaPolAuthor and ProfileZetaOCI (AcceptsTypes C.FD.SIG, RequiredRoleOIDs the role, RevocationHardFail) in Profiles(), each description citing its requirement
+- [x] #3 ti-pki (rust/ti-pki/src/profile.rs) has the same three profiles and the same admission check; spec/pki-profiles corpus.json holds both languages to them
+- [x] #4 go/tipki README profile table, Go and Rust ReleaseNotes; just check-changed green in go/ and rust/
+- [x] #5 go/tipki tagged (next minor after v0.36.0) and in-repo pins synced
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-02: built in 5536cccf (AdmitsRole, ProfileZetaPolApprovSig, ProfileZetaPolAuthorSig, ProfileZetaOCISig; ti-pki admits_role and ZETA_POL_APPROV_SIG, ZETA_POL_AUTHOR_SIG, ZETA_OCI_SIG; PROF-021; corpus admitted_roles). Names end in -sig after the repository's role-plus-usage rule (idpd-sig, zeta-guard-aut), not the ProfileZetaPolApprov of the criteria. The OCI requirement is A_29739. professionItem: gemSpec_OID's wording kept in the tables, matching is by OID. gematik-zeta-policy-autor is not public; the author role is covered by test-PKI fixtures. Tagged go/tipki/v0.37.0 (with titls' review fixes of 2a92780f, noted in the release notes), pins synced in 'sync: pin go/tipki v0.37.0'. Rust ti-pki not released; its Unreleased block holds the change.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+tipki v0.37.0: CertificateType.AdmitsRole and validation profiles for ZETA's policy release signer, policy author and OCI image signer, the same in ti-pki, both held to the corpus; in-repo pins synced.
+<!-- SECTION:FINAL_SUMMARY:END -->
