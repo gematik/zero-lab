@@ -88,10 +88,14 @@ type Proxy struct {
 // ProxyConfig configures a Proxy. It comes from the configuration file, and [ProxyConfig.Init]
 // or [NewProxyWithSecurityFunctions] fills in the identity.
 type ProxyConfig struct {
-	BaseDir string        `yaml:"-"`
-	Name    string        `yaml:"name"`
-	Env     Env           `yaml:"env"`
+	BaseDir string `yaml:"-"`
+	Name    string `yaml:"name"`
+	Env     Env    `yaml:"env"`
+	// Timeout bounds a whole call to an Aktensystem, the answer included; it has to fit the largest document.
 	Timeout time.Duration `yaml:"timeout"`
+	// ConnectTimeout bounds establishing the TCP connection to an Aktensystem, so that one that cannot be
+	// reached fails long before Timeout; 0 means [DefaultConnectTimeout].
+	ConnectTimeout time.Duration `yaml:"connect_timeout"`
 	// MaxRequestBytes bounds a body the proxy forwards; 0 means [DefaultMaxRequestBytes].
 	MaxRequestBytes int64 `yaml:"max_request_bytes"`
 
@@ -315,6 +319,7 @@ func NewProxy(config *ProxyConfig) (*Proxy, error) {
 	p.sessionManager = &sessionManager{
 		env:               p.Env,
 		timeout:           config.Timeout,
+		connectTimeout:    cmp.Or(config.ConnectTimeout, DefaultConnectTimeout),
 		securityFunctions: config.SecurityFunctions,
 		authenticator:     p.Authenticator,
 		tlsConfig:         config.TLSConfig,
@@ -356,6 +361,10 @@ func (p *Proxy) registerRoutes() {
 
 // forwardMethods are the methods the forwarding routes take: those of the Aktensystem's interfaces.
 var forwardMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete}
+
+// DefaultConnectTimeout bounds the TCP connection to an Aktensystem unless connect_timeout says otherwise;
+// inside the TI VPN a connection is made in well under a second.
+const DefaultConnectTimeout = 3 * time.Second
 
 // DefaultMaxRequestBytes bounds a forwarded body when the configuration names no limit: one document of the
 // largest size an Aktensystem takes (A_14937, 25 MiB without transport encoding), base64-encoded as it travels

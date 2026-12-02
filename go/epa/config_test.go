@@ -54,6 +54,8 @@ func TestProxyConfigValidateChecksEachSetting(t *testing.T) {
 		"unknown env":              {func(c *ProxyConfig) { c.Env = "staging" }, "env must be"},
 		"no timeout":               {func(c *ProxyConfig) { c.Timeout = 0 }, "timeout"},
 		"negative timeout":         {func(c *ProxyConfig) { c.Timeout = -time.Second }, "timeout"},
+		"negative connect_timeout": {func(c *ProxyConfig) { c.ConnectTimeout = -time.Second }, "connect_timeout"},
+		"connect_timeout too long": {func(c *ProxyConfig) { c.ConnectTimeout = 2 * time.Second }, "connect_timeout"},
 		"unknown vau_cert_verify":  {func(c *ProxyConfig) { c.VAUCertVerify = "sometimes" }, "vau_cert_verify"},
 		"no hmac key":              {func(c *ProxyConfig) { c.VsdmHmacKeyHex = "" }, "vsdm_hmac_key_hex"},
 		"no hmac key id":           {func(c *ProxyConfig) { c.VsdmHmacKeyID = "" }, "vsdm_hmac_key_id"},

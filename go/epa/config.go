@@ -131,6 +131,10 @@ func (c *ProxyConfig) Validate() error {
 		return errors.New("name may hold only A-Z a-z 0-9 . _ - (at most 64), as it is part of the proxy's route")
 	case c.Timeout <= 0:
 		return errors.New("timeout must be greater than zero")
+	case c.ConnectTimeout < 0:
+		return errors.New("connect_timeout must not be negative")
+	case c.ConnectTimeout > c.Timeout:
+		return errors.New("connect_timeout must not be longer than timeout")
 	case c.VsdmHmacKeyHex == "":
 		return errors.New("vsdm_hmac_key_hex is required")
 	case c.VsdmHmacKeyID == "":

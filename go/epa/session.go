@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"time"
@@ -66,6 +67,16 @@ func WithTimeout(timeout time.Duration) ClientOption {
 	}
 }
 
+// WithConnectTimeout bounds establishing the TCP connection to the Aktensystem, apart from [WithTimeout],
+// which bounds the whole call including the answer. An Aktensystem that cannot be reached then fails after
+// this time instead of after the whole call's. The TLS handshake is left out: its certificate check may fetch
+// OCSP within titls' revocation timeout.
+func WithConnectTimeout(timeout time.Duration) ClientOption {
+	return func(c *Client) {
+		c.ConnectTimeout = timeout
+	}
+}
+
 // WithHTTPClient supplies the base HTTP client. The epa client layers the configuration of
 // [WithTLSConfig] and its User-Agent onto a copy of it; when unset, a client with a default timeout is
 // created.
@@ -77,6 +88,9 @@ func WithHTTPClient(client *http.Client) ClientOption {
 
 const defaultHTTPTimeout = 5 * time.Second
 
+// keepAlive is http.DefaultTransport's, for a transport that brings no dialer of its own.
+const keepAlive = 30 * time.Second
+
 func transportOrDefault(rt http.RoundTripper) http.RoundTripper {
 	if rt == nil {
 		return http.DefaultTransport
@@ -86,15 +100,32 @@ func transportOrDefault(rt http.RoundTripper) http.RoundTripper {
 
 // transportWithTLS clones the base transport (or http.DefaultTransport when the base is nil or not a
 // *http.Transport) and gives it tlsConfig, so the base client's own TLS settings never verify an
-// aggregator and the chosen client is not changed.
-func transportWithTLS(rt http.RoundTripper, tlsConfig *tls.Config) http.RoundTripper {
+// aggregator and the chosen client is not changed. A connectTimeout above zero bounds the dial; zero keeps
+// the base transport's.
+func transportWithTLS(rt http.RoundTripper, tlsConfig *tls.Config, connectTimeout time.Duration) http.RoundTripper {
 	base, ok := transportOrDefault(rt).(*http.Transport)
 	if !ok {
 		base = http.DefaultTransport.(*http.Transport)
 	}
 	t := base.Clone()
 	t.TLSClientConfig = tlsConfig
+	if connectTimeout > 0 {
+		t.DialContext = dialWithin(t.DialContext, connectTimeout)
+	}
 	return t
+}
+
+// dialWithin bounds each dial of dial, or of a plain dialer when it is nil, by timeout. The deadline ends with
+// the dial: net.Dial leaves an established connection alone when its context ends.
+func dialWithin(dial func(ctx context.Context, network, addr string) (net.Conn, error), timeout time.Duration) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if dial == nil {
+		dial = (&net.Dialer{KeepAlive: keepAlive}).DialContext
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		return dial(ctx, network, addr)
+	}
 }
 
 // SecurityFunctions bundles the SMC-B identity used by the Session for
@@ -126,6 +157,7 @@ type Client struct {
 	securityFunctions *SecurityFunctions
 	tlsConfig         *tls.Config
 	Timeout           time.Duration
+	ConnectTimeout    time.Duration
 	vauVerifier       vau.CertVerifier
 	vauVerify         vau.VerifyMode
 	now               func() time.Time
@@ -250,7 +282,7 @@ func NewClient(env Env, provider ProviderNumber, sf *SecurityFunctions, options 
 	}
 	// layer the TLS configuration and User-Agent onto the chosen client without mutating the caller's
 	decorated := *base
-	decorated.Transport = &customTransport{t: transportWithTLS(base.Transport, client.tlsConfig.Clone())}
+	decorated.Transport = &customTransport{t: transportWithTLS(base.Transport, client.tlsConfig.Clone(), client.ConnectTimeout)}
 	decorated.CheckRedirect = refuseRedirect
 	if client.Timeout > 0 {
 		decorated.Timeout = client.Timeout
