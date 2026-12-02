@@ -4,8 +4,8 @@ go 1.27.0
 
 require (
 	github.com/gematik/zero-lab/go/dpop v1.0.0-beta.4
-	github.com/gematik/zero-lab/go/egress v0.0.0-20261201194719-71ae18f44f85
-	github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261201194719-71ae18f44f85
+	github.com/gematik/zero-lab/go/egress v0.1.0
+	github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261202174416-e656b0f03b4e
 	github.com/gematik/zero-lab/go/kv v0.13.0
 	github.com/gematik/zero-lab/go/kv/postgres v0.14.0
 	github.com/gematik/zero-lab/go/nonce v0.24.0

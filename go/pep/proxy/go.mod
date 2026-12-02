@@ -4,15 +4,15 @@ go 1.27.0
 
 require (
 	github.com/gematik/zero-lab/go/dpop v1.0.0-beta.4
-	github.com/gematik/zero-lab/go/egress v0.0.0-20261201194719-71ae18f44f85
+	github.com/gematik/zero-lab/go/egress v0.1.0
 	github.com/gematik/zero-lab/go/httpguard v0.2.0
-	github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261201194719-71ae18f44f85
+	github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261202174416-e656b0f03b4e
 	github.com/gematik/zero-lab/go/kv v0.13.0
 	github.com/gematik/zero-lab/go/kv/postgres v0.14.0
 	github.com/gematik/zero-lab/go/oidf v0.55.0
 	github.com/gematik/zero-lab/go/oidftest v0.1.0
 	github.com/gematik/zero-lab/go/openid v0.55.1
-	github.com/gematik/zero-lab/go/pep v0.29.1-0.20261201194719-71ae18f44f85
+	github.com/gematik/zero-lab/go/pep v0.29.1-0.20261202174416-e656b0f03b4e
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	go.yaml.in/yaml/v4 v4.0.0
