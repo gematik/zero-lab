@@ -38,7 +38,7 @@ import (
 // TLSV-001 and TLSV-040: the host's internet client verifies under the web profile against the system's
 // roots, so a server whose root the system does not hold is refused before a request is sent (TLSV-002).
 func TestTLSV040TheEgressClientRefusesAnUnknownIssuer(t *testing.T) {
-	client, err := NewClient(5*time.Second, Options{})
+	client, err := NewClient(30*time.Second, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestTLSV040TheEgressClientRefusesAnUnknownIssuer(t *testing.T) {
 	if config == nil || config.VerifyConnection == nil || config.InsecureSkipVerify || config.RootCAs == nil {
 		t.Fatalf("the transport does not verify under the web profile: %+v", config)
 	}
-	if config.MinVersion != tls.VersionTLS12 || !transport.ForceAttemptHTTP2 || client.Timeout != 5*time.Second {
+	if config.MinVersion != tls.VersionTLS12 || !transport.ForceAttemptHTTP2 || client.Timeout != 30*time.Second {
 		t.Errorf("MinVersion %#04x, ForceAttemptHTTP2 %v, timeout %v", config.MinVersion, transport.ForceAttemptHTTP2, client.Timeout)
 	}
 

@@ -327,18 +327,20 @@ func main() {
 	// only for OCSP, CRLs and the TSL (servers.md rule 30).
 	// A forward proxy, when the operator sets one, carries the egress client's requests and the revocation fetches
 	// (servers.md rule 30); it is reported at start.
-	forwardProxy, err := egress.ProxyFromHost(os.Getenv, os.ReadFile, "PEP_EGRESS_PROXY_CREDENTIALS_PATH")
+	// The revocation timeouts and the verdicts' log, which shows a server accepted without a revocation status,
+	// come with it.
+	egressOptions, err := egress.OptionsFromHost(os.Getenv, os.ReadFile, egress.HostVariables("PEP"), slog.Default())
 	if err != nil {
 		log.Fatal(err)
 	}
-	slog.Info("egress forward proxy", "proxy", forwardProxy.String())
-	webClient, err := egress.NewClient(outboundHTTPTimeout, egress.Options{Proxy: forwardProxy})
+	slog.Info("egress", "options", egressOptions)
+	webClient, err := egress.NewClient(outboundHTTPTimeout, egressOptions)
 	if err != nil {
 		log.Fatalf("outbound TLS: %v", err)
 	}
 	// An upstream behind the gateway and the PDP are peers the deployment configured, which may be plain http; an
 	// https one gets the web profile too.
-	upstreamTransport, err := egress.NewTransport(egress.Options{Proxy: forwardProxy})
+	upstreamTransport, err := egress.NewTransport(egressOptions)
 	if err != nil {
 		log.Fatalf("upstream TLS: %v", err)
 	}

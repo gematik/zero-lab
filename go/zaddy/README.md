@@ -157,6 +157,11 @@ authorization server and a TLS-intercepting proxy is not supported (servers.md r
 information is refused; credentials come from the file `egress_proxy_credentials_path` names in the global `pep`
 block, one line `user:password`. The proxy in effect is logged at start.
 
+`egress_ocsp_timeout` and `egress_crl_timeout` in the same block set how long a handshake waits for the
+authorization server's OCSP responders and its CRL, each a duration up to `30s` (defaults `3s` and `5s`); together
+they stay below the 10 s of a key fetch. A server accepted without a revocation status, and a refused one, are
+logged at Warn (`egress: server accepted with warnings`, `egress: server refused`).
+
 ## DPoP replays
 
 zaddy accepts a DPoP proof once (RFC 9449 Section 11.1). By default it remembers the proofs it

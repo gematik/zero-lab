@@ -21,6 +21,9 @@ image's `ca-certificates`); there is no setting that turns it off.
 | `PDP_OIDF_DEV_API_KEY` | key of gematik's development federation, sent only to `*.dev.gematik.solutions`; a value, not a file, as it opens only that environment ([naming and configuration](../../../../docs/conventions/naming-and-config.md)); a master there without it stops the start | — |
 | `PDP_WORKDIR` (`-w`) | chdir before loading config | — |
 | `PDP_NON_PROD` | `true` → NonProdMode (enables the mock IdP) | `false` |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the forward proxy of requests to the OpenID providers and the federation: https by CONNECT only, so TLS ends at the origin; a proxy URL with user information is refused. Logged at start | direct |
+| `PDP_EGRESS_PROXY_CREDENTIALS_PATH` | file with the proxy's `user:password`; refused without a proxy | — |
+| `PDP_EGRESS_OCSP_TIMEOUT`, `PDP_EGRESS_CRL_TIMEOUT` | how long a handshake to a provider waits for its OCSP responders and its CRL, each a duration up to `30s`; logged at start. A provider accepted without a revocation status is logged at Warn with `revocation_unavailable` | `3s`, `5s` |
 | `DATABASE_URL` | Postgres kv store; requires `PDP_STORE_KEY_PATH`. Unset → in-memory, for a single replica | in-memory |
 | `PDP_STORE_KEY_PATH` | key file sealing the kv store and the replay nonces, the same on all replicas. **Required with `DATABASE_URL`**: the server refuses to start without it. Without `DATABASE_URL` and without it, nonces use a key of this process alone, with a warning at start | — |
 

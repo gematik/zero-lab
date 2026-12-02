@@ -139,3 +139,24 @@ func TestServerRule30_ZaddyTakesTheProxyCredentialsFileFromItsConfiguration(t *t
 		t.Errorf("egress_proxy_credentials_path = %q", a.EgressProxyCredentialsPath)
 	}
 }
+
+// servers.md rule 24: zaddy's egress client takes the revocation timeouts the pep block names, and a value out of
+// bounds stops the start with the option's name.
+func TestServerRule24_ZaddyTakesTheRevocationTimeoutsFromItsConfiguration(t *testing.T) {
+	value, err := parseCaddyfilePEP(caddyfile.NewTestDispenser("pep {\n resource https://api.example.com\n jwks_path jwks.json\n egress_ocsp_timeout 2s\n egress_crl_timeout 4s\n}"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a App
+	if err := json.Unmarshal(value.(httpcaddyfile.App).Value, &a); err != nil {
+		t.Fatal(err)
+	}
+	if a.EgressOCSPTimeout != "2s" || a.EgressCRLTimeout != "4s" {
+		t.Errorf("egress_ocsp_timeout = %q, egress_crl_timeout = %q", a.EgressOCSPTimeout, a.EgressCRLTimeout)
+	}
+	a.EgressCRLTimeout = "1h"
+	a.logger = slog.New(slog.DiscardHandler)
+	if _, err := a.followAuthorizationServerKeys(); err == nil || !strings.Contains(err.Error(), "egress_crl_timeout") {
+		t.Fatalf("err = %v, want a refusal naming egress_crl_timeout", err)
+	}
+}

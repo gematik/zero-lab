@@ -82,6 +82,10 @@ type App struct {
 	// EgressProxyCredentialsPath names the file with the forward proxy's user:password; the proxy itself comes
 	// from HTTPS_PROXY, HTTP_PROXY and NO_PROXY in the environment, as for every egress client (servers.md rule 30).
 	EgressProxyCredentialsPath string `json:"egress_proxy_credentials_path,omitempty"`
+	// EgressOCSPTimeout and EgressCRLTimeout are the revocation sources' shares of a handshake of the egress
+	// client, Go durations such as "3s" up to 30s; empty means go/egress's defaults.
+	EgressOCSPTimeout string `json:"egress_ocsp_timeout,omitempty"`
+	EgressCRLTimeout  string `json:"egress_crl_timeout,omitempty"`
 
 	logger      *slog.Logger
 	nonceKeys   nonce.Keys
@@ -145,9 +149,13 @@ func (a *App) Start() error {
 	return nil
 }
 
-// egressProxyFileOption stands for the egress_proxy_credentials_path option where egress.ProxyFromHost asks for
-// the variable that names the credentials file.
-const egressProxyFileOption = "egress_proxy_credentials_path"
+// egressOptions are zaddy's options of the global pep block that configure go/egress, where egress.OptionsFromHost
+// asks for variables, so that its messages name the option.
+var egressOptions = egress.HostNames{ //nolint:gosec // G101: names of options, not credentials
+	ProxyCredentialsPath: "egress_proxy_credentials_path",
+	OCSPTimeout:          "egress_ocsp_timeout",
+	CRLTimeout:           "egress_crl_timeout",
+}
 
 // followAuthorizationServerKeys fetches the authorization server's keys through the egress client (servers.md
 // rule 30) and fetches them again every keysRefreshPeriod until Stop; pep starts no goroutine, so the loop is the
@@ -155,18 +163,22 @@ const egressProxyFileOption = "egress_proxy_credentials_path"
 func (a *App) followAuthorizationServerKeys() (*pep.AuthorizationServerKeys, error) {
 	client := a.egressClient
 	if client == nil {
-		var err error
-		proxy, err := egress.ProxyFromHost(func(name string) string {
-			if name == egressProxyFileOption {
+		options, err := egress.OptionsFromHost(func(name string) string {
+			switch name {
+			case egressOptions.ProxyCredentialsPath:
 				return a.EgressProxyCredentialsPath
+			case egressOptions.OCSPTimeout:
+				return a.EgressOCSPTimeout
+			case egressOptions.CRLTimeout:
+				return a.EgressCRLTimeout
 			}
 			return os.Getenv(name)
-		}, os.ReadFile, egressProxyFileOption)
+		}, os.ReadFile, egressOptions, a.logger)
 		if err != nil {
 			return nil, err
 		}
-		a.logger.Info("egress forward proxy", "proxy", proxy.String())
-		if client, err = egress.NewClient(keysFetchTimeout, egress.Options{Proxy: proxy}); err != nil {
+		a.logger.Info("egress", "options", options)
+		if client, err = egress.NewClient(keysFetchTimeout, options); err != nil {
 			return nil, fmt.Errorf("egress client: %w", err)
 		}
 	}
@@ -373,6 +385,16 @@ func parseCaddyfilePEP(d *caddyfile.Dispenser, existingVal any) (any, error) {
 				return nil, d.ArgErr()
 			}
 			a.EgressProxyCredentialsPath = d.Val()
+		case "egress_ocsp_timeout":
+			if !d.NextArg() {
+				return nil, d.ArgErr()
+			}
+			a.EgressOCSPTimeout = d.Val()
+		case "egress_crl_timeout":
+			if !d.NextArg() {
+				return nil, d.ArgErr()
+			}
+			a.EgressCRLTimeout = d.Val()
 		case "scopes_supported":
 			scopes := d.RemainingArgs()
 			if len(scopes) == 0 {

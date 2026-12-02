@@ -33,7 +33,7 @@ import (
 
 func egressClient(t *testing.T) *http.Client {
 	t.Helper()
-	client, err := NewClient(5*time.Second, Options{})
+	client, err := NewClient(30*time.Second, Options{})
 	if err != nil {
 		t.Skipf("no system roots: %v", err)
 	}

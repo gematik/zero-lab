@@ -236,6 +236,11 @@ The [server rules](../../docs/design/servers.md), in Go terms:
     CONNECT, so TLS ends at the origin under the web profile and no CA of the proxy is taken; a proxy URL with user
     information is refused, credentials come from the file; `Proxy.String` is the start log's report. The revocation
     fetches take the same proxy.
+  - A host builds its options with `egress.OptionsFromHost(os.Getenv, os.ReadFile, egress.HostVariables("<PREFIX>"),
+    logger)`: the proxy, `<PREFIX>_EGRESS_OCSP_TIMEOUT` and `<PREFIX>_EGRESS_CRL_TIMEOUT` (each source's share of a
+    handshake, up to 30 s), and `egress.LogVerdicts`, which logs a server accepted with warnings or refused at Warn
+    (rule 14). The options are the start log's report (`slog.Info("egress", "options", opts)`). Verdicts are not
+    counted as a metric yet: no Go server has the instrumentation interface of rule 14.
 - Caches use one shared pattern (keyed by input hash, configuration and trust-material
   version; bounded TTL; invalidated on trust-material reload; single-flight against
   stampedes), the same rules as `ti-cache` on the Rust side.
