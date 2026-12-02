@@ -47,6 +47,10 @@
 // nextUpdate and [MaxStatusReuse] (TLSV-050, TLSV-051): at most [DefaultCacheSize] of them unless configured,
 // with their warnings; refusals never, nor a verdict that rests on no revocation status.
 //
+// The OCSP and the CRL fetches of a handshake each have their share of time ([Options.OCSPTimeout],
+// [Options.CRLTimeout]); [NewTransport]'s TLS handshake timeout covers both. The fetches follow no redirect.
+// [Options.Observe] hears every verdict, so that the host sees the warnings of the servers it accepted.
+//
 // Where crypto/tls cannot do what spec/pki-validation/testdata/handshake.json lists:
 //
 //   - TLS 1.3 cipher suites are not configurable: TLS_CHACHA20_POLY1305_SHA256 is offered as well. A

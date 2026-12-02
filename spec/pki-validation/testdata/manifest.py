@@ -103,6 +103,17 @@ web("web-sources-down", "web-p256", "www.web.test", "valid", ["TLSV-044"], stapl
     warnings=["revocation_unavailable"])
 web("web-unknown-only", "web-p256", "www.web.test", "valid", ["TLSV-044"], stapled=None,
     ocsp="web-p256-unknown", warnings=["revocation_unavailable"])
+# TLSV-044: a response counts only for the issuer's CertID, and without nextUpdate for a day.
+web("web-other-issuer-certid", "web-p256", "www.web.test", "valid", ["TLSV-044"], stapled=None,
+    ocsp="web-p256-other-issuer", warnings=["revocation_unavailable"])
+web("web-no-next-update-fresh", "web-p256", "www.web.test", "valid", ["TLSV-044", "TLSV-051"],
+    stapled="web-p256-no-next-fresh")
+web("web-no-next-update-old-stapled", "web-p256", "www.web.test", "valid", ["TLSV-044"],
+    stapled="web-p256-no-next-old", warnings=["revocation_unavailable"])
+web("web-no-next-update-old-responder", "web-p256", "www.web.test", "valid", ["TLSV-044"], stapled=None,
+    ocsp="web-p256-no-next-old", warnings=["revocation_unavailable"])
+web("web-weak-delegate", "web-p256", "www.web.test", "valid", ["TLSV-042", "TLSV-044"], stapled=None,
+    ocsp="web-p256-weak-delegate", warnings=["revocation_unavailable"])
 web("web-revoked-by-responder", "web-revoked", "www.web.test", "revoked", ["TLSV-044"], stapled=None,
     ocsp="web-revoked-revoked")
 web("web-revoked-staple-before-crl", "web-revoked", "www.web.test", "revoked", ["TLSV-044"],

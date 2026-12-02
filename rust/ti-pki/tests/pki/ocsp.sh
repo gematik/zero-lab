@@ -23,8 +23,11 @@ element() {
 gentime() { tlv 18 "$(printf '%s' "$1" | hex)"; }
 SHA256_ALG=$(tlv 30 "$(tlv 06 608648016503040201)")
 ECDSA_SHA256=$(tlv 30 "$(tlv 06 2a8648ce3d040302)")
+RSA_SHA256=$(tlv 30 "$(tlv 06 2a864886f70d01010b)0500")
 
 # ocsp_response name cert issuer signer good|revoked|unknown certhash-of|- next-update|- embed|-
+# The signer's key is $keys/<signer>.key, or $keys/$SIGNER_KEY_OF.key when set; an RSA key signs with
+# sha256WithRSAEncryption, any other with ecdsa-with-SHA256.
 ocsp_response() {
     local name=$1 subject=$2 issuer=$3 signer=$4 status=$5 hash_of=$6 next=$7 embed=$8
     wanted "$out/ocsp/$name.der" || return 0
@@ -50,9 +53,11 @@ ocsp_response() {
     tbs=$(tlv 30 "$(tlv a1 "$(element "$work/signer.der" 2 5)")$(gentime "$NOW")$(tlv 30 "$single")")
     printf '%s' "$tbs" | xxd -r -p > "$work/tbs.der"
     # shellcheck disable=SC2046 # sign_options prints whole options, one per line
-    openssl dgst -sha256 -sign "$keys/$signer.key" $(sign_options "$keys/$signer.key") \
+    local signer_key="$keys/${SIGNER_KEY_OF:-$signer}.key" algorithm=$ECDSA_SHA256
+    [[ $(openssl pkey -in "$signer_key" -noout -text | head -1) == *primes* ]] && algorithm=$RSA_SHA256
+    openssl dgst -sha256 -sign "$signer_key" $(sign_options "$signer_key") \
         -out "$work/sig.der" "$work/tbs.der"
-    local basic="$tbs$ECDSA_SHA256$(tlv 03 "00$(hex "$work/sig.der")")"
+    local basic="$tbs$algorithm$(tlv 03 "00$(hex "$work/sig.der")")"
     [ "$embed" != - ] && basic+=$(tlv a0 "$(tlv 30 "$(der "$signer")")")
     local bytes
     bytes=$(tlv 30 "$(tlv 06 2b0601050507300101)$(tlv 04 "$(tlv 30 "$basic")")")

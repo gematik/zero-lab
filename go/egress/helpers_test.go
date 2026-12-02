@@ -27,6 +27,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -199,6 +200,7 @@ func serverTemplate(host string, notBefore time.Time) *x509.Certificate {
 var (
 	oidSHA256        = asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}
 	oidECDSAWithSHA2 = asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 2}
+	oidSHA256WithRSA = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 11}
 	oidOCSPBasic     = asn1.ObjectIdentifier{1, 3, 6, 1, 5, 5, 7, 48, 1, 1}
 )
 
@@ -217,16 +219,30 @@ type ocspSingle struct {
 	Extensions []pkix.Extension `asn1:"explicit,tag:1,optional"`
 }
 
+type ocspSingleNoNext struct {
+	CertID     ocspCertID
+	Good       asn1.Flag        `asn1:"tag:0"`
+	ThisUpdate time.Time        `asn1:"generalized"`
+	Extensions []pkix.Extension `asn1:"explicit,tag:1,optional"`
+}
+
 type ocspData struct {
 	Responder  asn1.RawValue
 	ProducedAt time.Time `asn1:"generalized"`
-	Responses  []ocspSingle
+	Responses  []asn1.RawValue
 }
 
 type ocspBasic struct {
 	TBS       asn1.RawValue
 	Algorithm pkix.AlgorithmIdentifier
 	Signature asn1.BitString
+}
+
+type ocspBasicWithCerts struct {
+	TBS       asn1.RawValue
+	Algorithm pkix.AlgorithmIdentifier
+	Signature asn1.BitString
+	Certs     []asn1.RawValue `asn1:"explicit,tag:0"`
 }
 
 type ocspBytes struct {
@@ -243,24 +259,44 @@ type ocspResponse struct {
 // for an hour; withCertHash adds the TI's certHash extension.
 func goodOCSP(t testing.TB, cert *x509.Certificate, issuer *issued, produced time.Time, withCertHash bool) []byte {
 	t.Helper()
+	next := produced.Add(time.Hour)
+	return buildOCSP(t, ocspSpec{cert: cert, named: issuer.cert, signer: issuer, produced: produced, next: &next, certHash: withCertHash})
+}
+
+// ocspSpec is a "good" response about cert whose CertID names the issuer named, signed by signer (embedded
+// unless it is named itself), with thisUpdate and producedAt at produced and nextUpdate at next, or none.
+type ocspSpec struct {
+	cert     *x509.Certificate
+	named    *x509.Certificate
+	signer   *issued
+	rsa      *rsa.PrivateKey
+	produced time.Time
+	next     *time.Time
+	certHash bool
+}
+
+func buildOCSP(t testing.TB, spec ocspSpec) []byte {
+	t.Helper()
 	var spki struct {
 		Algorithm pkix.AlgorithmIdentifier
 		Key       asn1.BitString
 	}
-	if _, err := asn1.Unmarshal(issuer.cert.RawSubjectPublicKeyInfo, &spki); err != nil {
+	if _, err := asn1.Unmarshal(spec.named.RawSubjectPublicKeyInfo, &spki); err != nil {
 		t.Fatal(err)
 	}
-	nameHash, keyHash := sha256.Sum256(issuer.cert.RawSubject), sha256.Sum256(spki.Key.Bytes)
+	nameHash, keyHash := sha256.Sum256(spec.named.RawSubject), sha256.Sum256(spki.Key.Bytes)
 	single := ocspSingle{
 		CertID: ocspCertID{
 			HashAlgorithm: pkix.AlgorithmIdentifier{Algorithm: oidSHA256, Parameters: asn1.NullRawValue},
-			NameHash:      nameHash[:], KeyHash: keyHash[:], Serial: cert.SerialNumber,
+			NameHash:      nameHash[:], KeyHash: keyHash[:], Serial: spec.cert.SerialNumber,
 		},
-		ThisUpdate: produced.UTC().Truncate(time.Second),
-		NextUpdate: produced.Add(time.Hour).UTC().Truncate(time.Second),
+		ThisUpdate: spec.produced.UTC().Truncate(time.Second),
 	}
-	if withCertHash {
-		certHash := sha256.Sum256(cert.Raw)
+	if spec.next != nil {
+		single.NextUpdate = spec.next.UTC().Truncate(time.Second)
+	}
+	if spec.certHash {
+		certHash := sha256.Sum256(spec.cert.Raw)
 		value, err := asn1.Marshal(struct {
 			Algorithm pkix.AlgorithmIdentifier
 			Hash      []byte
@@ -270,28 +306,51 @@ func goodOCSP(t testing.TB, cert *x509.Certificate, issuer *issued, produced tim
 		}
 		single.Extensions = []pkix.Extension{{Id: oidCertHash, Value: value}}
 	}
+	var singleDER []byte
+	var err error
+	if spec.next != nil {
+		singleDER, err = asn1.Marshal(single)
+	} else {
+		singleDER, err = asn1.Marshal(ocspSingleNoNext{single.CertID, single.Good, single.ThisUpdate, single.Extensions})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	tbs, err := asn1.Marshal(ocspData{
-		Responder:  asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true, Bytes: issuer.cert.RawSubject},
-		ProducedAt: produced.UTC().Truncate(time.Second),
-		Responses:  []ocspSingle{single},
+		Responder:  asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 1, IsCompound: true, Bytes: spec.signer.cert.RawSubject},
+		ProducedAt: spec.produced.UTC().Truncate(time.Second),
+		Responses:  []asn1.RawValue{{FullBytes: singleDER}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	digest := sha256.Sum256(tbs)
-	signature, err := issuer.key.Sign(rand.Reader, digest[:], crypto.SHA256)
+	algorithm := oidECDSAWithSHA2
+	var signature []byte
+	if spec.rsa != nil {
+		algorithm = oidSHA256WithRSA
+		signature, err = spec.rsa.Sign(rand.Reader, digest[:], crypto.SHA256)
+	} else {
+		signature, err = spec.signer.key.Sign(rand.Reader, digest[:], crypto.SHA256)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	basic, err := asn1.Marshal(ocspBasic{
+	basic := ocspBasic{
 		TBS:       asn1.RawValue{FullBytes: tbs},
-		Algorithm: pkix.AlgorithmIdentifier{Algorithm: oidECDSAWithSHA2},
+		Algorithm: pkix.AlgorithmIdentifier{Algorithm: algorithm},
 		Signature: asn1.BitString{Bytes: signature, BitLength: 8 * len(signature)},
-	})
+	}
+	var basicDER []byte
+	if spec.signer.cert.Equal(spec.named) {
+		basicDER, err = asn1.Marshal(basic)
+	} else {
+		basicDER, err = asn1.Marshal(ocspBasicWithCerts{basic.TBS, basic.Algorithm, basic.Signature, []asn1.RawValue{{FullBytes: spec.signer.cert.Raw}}})
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	response, err := asn1.Marshal(ocspResponse{Bytes: ocspBytes{Type: oidOCSPBasic, Response: basic}})
+	response, err := asn1.Marshal(ocspResponse{Bytes: ocspBytes{Type: oidOCSPBasic, Response: basicDER}})
 	if err != nil {
 		t.Fatal(err)
 	}

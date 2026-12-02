@@ -28,6 +28,7 @@
 #     ├─ web-revoked (OCSP revoked), web-crl-only (CRL only), web-crl-revoked (revoked in the CRL),
 #     │  web-no-status (neither OCSP nor CRL)
 #   web-root ── web-ca-1024 (RSA 1024) ── web-under-weak-ca
+#   web-ca ── web-ocsp-1024 (id-kp-OCSPSigning, on web-ca-1024's key)
 #
 # ocsp/ holds the responses (ti-pki's ocsp.sh assembles them, since `openssl ocsp` can neither
 # back-date nor add the certHash the TI requires); crl/ the CRLs of web-ca.
@@ -183,13 +184,14 @@ subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid:always
 CNF
 
-# cert name cn issuer(name|self) from to section [extra x509 options...]; the key is $keys/<name>.key
+# cert name cn issuer(name|self) from to section [extra x509 options...]; the key is $keys/<name>.key, or
+# $keys/$KEY_OF.key when set, so that a certificate can reuse another's key instead of adding one
 cert() {
     local name=$1 cn=$2 issuer=$3 from=$4 to=$5 section=$6
     shift 6
     wanted "$out/$name.pem" || return 0
-    openssl req -new -key "$keys/$name.key" -subj "/C=DE/O=TEST-ONLY/CN=$cn" -out "$work/$name.csr"
-    local signer_key="$keys/$name.key"
+    openssl req -new -key "$keys/${KEY_OF:-$name}.key" -subj "/C=DE/O=TEST-ONLY/CN=$cn" -out "$work/$name.csr"
+    local signer_key="$keys/${KEY_OF:-$name}.key"
     local signer=(-key "$signer_key")
     if [ "$issuer" != self ]; then
         signer_key="$keys/$issuer.key"
@@ -224,6 +226,8 @@ key web-ca rsa2048;    cert web-ca "TLSV Web CA TEST-ONLY" web-root "$NOW" "$FIV
 key web-ocsp p256;     cert web-ocsp "TLSV Web OCSP TEST-ONLY" web-ca "$NOW" "$FIVE_YEARS" ocsp_signer -sha256
 key web-ca-1024 rsa1024
 cert web-ca-1024 "TLSV Weak CA TEST-ONLY" web-root "$NOW" "$FIVE_YEARS" ca
+# A delegated OCSP responder of web-ca on web-ca-1024's RSA 1024 key, below TLSV-042's floor.
+KEY_OF=web-ca-1024 cert web-ocsp-1024 "TLSV Weak OCSP TEST-ONLY" web-ca "$NOW" "$FIVE_YEARS" ocsp_signer -sha256
 web_ee() { # name kind cn section [extra...]
     local name=$1 kind=$2 cn=$3 section=$4
     shift 4
@@ -269,6 +273,13 @@ for ee in web-p256 web-p384 web-rsa3072 web-rsa2048 web-p521 web-wildcard web-pa
 done
 ocsp_response web-revoked-revoked web-revoked web-ca web-ocsp revoked - "$NINETY_DAYS" embed
 ocsp_response web-p256-unknown web-p256 web-ca web-ocsp unknown - "$NINETY_DAYS" embed
+# TLSV-044: a CertID with web-p256's serial under another issuer's name and key, signed by web-ca's own
+# responder; responses without nextUpdate, an hour and two days before the reference time.
+ocsp_response web-p256-other-issuer web-p256 web-ca-1024 web-ocsp good - "$NINETY_DAYS" embed
+NOW=20251231230000Z ocsp_response web-p256-no-next-fresh web-p256 web-ca web-ocsp good - - embed
+NOW=20251230000000Z ocsp_response web-p256-no-next-old web-p256 web-ca web-ocsp good - - embed
+# TLSV-044 and TLSV-042: signed by a delegate whose key is RSA 1024.
+SIGNER_KEY_OF=web-ca-1024 ocsp_response web-p256-weak-delegate web-p256 web-ca web-ocsp-1024 good - "$NINETY_DAYS" embed
 
 # --- CRL -----------------------------------------------------------------------------------
 

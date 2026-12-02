@@ -977,6 +977,106 @@
    ]
   },
   {
+   "name": "web-other-issuer-certid",
+   "trust": "web",
+   "chain": [
+    "web-p256.pem",
+    "web-ca.pem"
+   ],
+   "host": "www.web.test",
+   "at": "2026-01-01T00:00:00Z",
+   "stapled_ocsp": null,
+   "responder_ocsp": "ocsp/web-p256-other-issuer.der",
+   "crl": null,
+   "expect": "valid",
+   "warnings": [
+    "revocation_unavailable"
+   ],
+   "rules": [
+    "TLSV-044"
+   ]
+  },
+  {
+   "name": "web-no-next-update-fresh",
+   "trust": "web",
+   "chain": [
+    "web-p256.pem",
+    "web-ca.pem"
+   ],
+   "host": "www.web.test",
+   "at": "2026-01-01T00:00:00Z",
+   "stapled_ocsp": "ocsp/web-p256-no-next-fresh.der",
+   "responder_ocsp": null,
+   "crl": null,
+   "expect": "valid",
+   "warnings": [],
+   "rules": [
+    "TLSV-044",
+    "TLSV-051"
+   ]
+  },
+  {
+   "name": "web-no-next-update-old-stapled",
+   "trust": "web",
+   "chain": [
+    "web-p256.pem",
+    "web-ca.pem"
+   ],
+   "host": "www.web.test",
+   "at": "2026-01-01T00:00:00Z",
+   "stapled_ocsp": "ocsp/web-p256-no-next-old.der",
+   "responder_ocsp": null,
+   "crl": null,
+   "expect": "valid",
+   "warnings": [
+    "revocation_unavailable"
+   ],
+   "rules": [
+    "TLSV-044"
+   ]
+  },
+  {
+   "name": "web-no-next-update-old-responder",
+   "trust": "web",
+   "chain": [
+    "web-p256.pem",
+    "web-ca.pem"
+   ],
+   "host": "www.web.test",
+   "at": "2026-01-01T00:00:00Z",
+   "stapled_ocsp": null,
+   "responder_ocsp": "ocsp/web-p256-no-next-old.der",
+   "crl": null,
+   "expect": "valid",
+   "warnings": [
+    "revocation_unavailable"
+   ],
+   "rules": [
+    "TLSV-044"
+   ]
+  },
+  {
+   "name": "web-weak-delegate",
+   "trust": "web",
+   "chain": [
+    "web-p256.pem",
+    "web-ca.pem"
+   ],
+   "host": "www.web.test",
+   "at": "2026-01-01T00:00:00Z",
+   "stapled_ocsp": null,
+   "responder_ocsp": "ocsp/web-p256-weak-delegate.der",
+   "crl": null,
+   "expect": "valid",
+   "warnings": [
+    "revocation_unavailable"
+   ],
+   "rules": [
+    "TLSV-042",
+    "TLSV-044"
+   ]
+  },
+  {
    "name": "web-revoked-by-responder",
    "trust": "web",
    "chain": [

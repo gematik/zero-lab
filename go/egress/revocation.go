@@ -25,10 +25,12 @@ import (
 	"bytes"
 	"context"
 	"crypto"
-	_ "crypto/sha256" // the hashes of certHashAlgorithms
+	_ "crypto/sha256" // the hashes of certIDHashes and certHashAlgorithms; golang.org/x/crypto/ocsp links SHA-1
 	_ "crypto/sha512"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/asn1"
+	"math/big"
 	"slices"
 	"time"
 
@@ -95,20 +97,23 @@ func revocation(ctx context.Context, leaf, issuer *x509.Certificate, stapled []b
 	}
 }
 
-// ocspStatus is what the DER OCSP response says about leaf (TLSV-044). It counts (ok) only when the issuer
-// signed it, or a responder the issuer certified directly for OCSP signing that is valid now (RFC 6960
-// §4.2.2.2), with an algorithm a web path may carry (TLSV-023); when now lies in [thisUpdate, nextUpdate]; and
-// when a certHash extension, where present, names leaf. golang.org/x/crypto/ocsp parses the response and finds
-// leaf's serial; the responder's authorization and the signature are checked here, as the package admits SHA-1
+// ocspStatus is what the DER OCSP response says about leaf (TLSV-044). It counts (ok) only when its CertID
+// names leaf under issuer (serial, and issuer name and key hashed with the algorithm the CertID names); when the
+// issuer signed it, or a responder the issuer certified directly for OCSP signing that is valid now (RFC 6960
+// §4.2.2.2) and whose key TLSV-042 admits, with an algorithm a web path may carry (TLSV-023); when now lies in
+// [thisUpdate, nextUpdate], or for a response without nextUpdate within [MaxStatusReuse] of thisUpdate, which
+// then stands for its nextUpdate; and when a certHash extension, where present, names leaf.
+// golang.org/x/crypto/ocsp parses the response and finds leaf's serial; the issuer hashes, the responder's
+// authorization and the signature are checked here, as the package compares serials only, admits SHA-1
 // signatures and asks nothing of a delegate but the issuer's signature.
 func ocspStatus(der []byte, leaf, issuer *x509.Certificate, now time.Time) (status int, nextUpdate time.Time, ok bool) {
 	response, err := ocsp.ParseResponseForCert(der, leaf, nil)
-	if err != nil {
+	if err != nil || !certIDNamesIssuer(response.TBSResponseData, leaf, issuer) {
 		return 0, time.Time{}, false
 	}
 	signer := issuer
 	if delegate := response.Certificate; delegate != nil && !sameEntity(delegate, issuer) {
-		if !authorizedDelegate(delegate, issuer, now) {
+		if !authorizedDelegate(delegate, issuer, now) || !keyOf(delegate).admissibleCA() {
 			return 0, time.Time{}, false
 		}
 		signer = delegate
@@ -118,13 +123,85 @@ func ocspStatus(der []byte, leaf, issuer *x509.Certificate, now time.Time) (stat
 		return 0, time.Time{}, false
 	}
 	at := now.Truncate(time.Second)
-	if response.ThisUpdate.After(at) || (!response.NextUpdate.IsZero() && response.NextUpdate.Before(at)) {
+	nextUpdate = response.NextUpdate
+	if nextUpdate.IsZero() {
+		// RFC 6960 lets a responder leave nextUpdate out when newer information is always available; such a
+		// response would otherwise count at any age, an old "good" from before a revocation among them.
+		nextUpdate = response.ThisUpdate.Add(MaxStatusReuse)
+	}
+	if response.ThisUpdate.After(at) || nextUpdate.Before(at) {
 		return 0, time.Time{}, false
 	}
 	if response.Status != ocsp.Unknown && !certHashMatches(response, leaf) {
 		return 0, time.Time{}, false
 	}
-	return response.Status, response.NextUpdate, true
+	return response.Status, nextUpdate, true
+}
+
+// certIDNamesIssuer says whether the SingleResponse that golang.org/x/crypto/ocsp picked for leaf, the first
+// with leaf's serial, names issuer: its issuerNameHash and issuerKeyHash are the hashes of issuer's name and
+// key under the CertID's algorithm (RFC 6960 §4.1.1). The package compares the serial only and exposes neither
+// hash, so tbs, the signed ResponseData, is read again; a serial is unique per issuer only.
+func certIDNamesIssuer(tbs []byte, leaf, issuer *x509.Certificate) bool {
+	var data responseData
+	if rest, err := asn1.Unmarshal(tbs, &data); err != nil || len(rest) > 0 {
+		return false
+	}
+	var spki struct {
+		Algorithm pkix.AlgorithmIdentifier
+		Key       asn1.BitString
+	}
+	if rest, err := asn1.Unmarshal(issuer.RawSubjectPublicKeyInfo, &spki); err != nil || len(rest) > 0 {
+		return false
+	}
+	for _, single := range data.Responses {
+		id := single.CertID
+		if id.Serial == nil || id.Serial.Cmp(leaf.SerialNumber) != 0 {
+			continue
+		}
+		hash, known := certIDHashes[id.HashAlgorithm.Algorithm.String()]
+		if !known {
+			return false
+		}
+		name, key := hash.New(), hash.New()
+		name.Write(issuer.RawSubject)
+		key.Write(spki.Key.Bytes)
+		return bytes.Equal(name.Sum(nil), id.NameHash) && bytes.Equal(key.Sum(nil), id.KeyHash)
+	}
+	return false
+}
+
+// certIDHashes are the CertID hash algorithms a response may name: RFC 5019's SHA-1, which the requests here
+// use, and SHA-2. A CertID hash only names the issuer; the signature carries the security.
+var certIDHashes = map[string]crypto.Hash{
+	"1.3.14.3.2.26":          crypto.SHA1,
+	"2.16.840.1.101.3.4.2.1": crypto.SHA256,
+	"2.16.840.1.101.3.4.2.2": crypto.SHA384,
+	"2.16.840.1.101.3.4.2.3": crypto.SHA512,
+}
+
+// responseData is RFC 6960's ResponseData, as far as certIDNamesIssuer reads it.
+type responseData struct {
+	Version     int `asn1:"optional,explicit,tag:0,default:0"`
+	ResponderID asn1.RawValue
+	ProducedAt  asn1.RawValue
+	Responses   []singleResponse
+	Extensions  asn1.RawValue `asn1:"optional,explicit,tag:1"`
+}
+
+type singleResponse struct {
+	CertID     certID
+	CertStatus asn1.RawValue
+	ThisUpdate asn1.RawValue
+	NextUpdate asn1.RawValue `asn1:"optional,explicit,tag:0"`
+	Extensions asn1.RawValue `asn1:"optional,explicit,tag:1"`
+}
+
+type certID struct {
+	HashAlgorithm pkix.AlgorithmIdentifier
+	NameHash      []byte
+	KeyHash       []byte
+	Serial        *big.Int
 }
 
 // sameEntity says whether cert is issuer itself: the same name and key.

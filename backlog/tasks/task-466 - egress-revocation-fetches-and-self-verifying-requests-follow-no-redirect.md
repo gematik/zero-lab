@@ -1,9 +1,10 @@
 ---
 id: TASK-466
 title: 'egress: revocation fetches and self-verifying requests follow no redirect'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-01T06:04:00Z'
+updated_date: '2026-12-02 17:43'
 labels:
   - go
   - security
@@ -25,7 +26,13 @@ Security review 2026-12-01. NewTransport (client.go) builds the revocation fetch
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The revocation fetcher of NewTransport follows no redirect; a 3xx gives no status
-- [ ] #2 A request marked SelfVerifying is not redirected by the client of NewClient
-- [ ] #3 Tests named after servers.md rules 2 and 30 cover a 302 and a 307 to loopback, with and without a proxy, and fail before the fix
+- [x] #1 The revocation fetcher of NewTransport follows no redirect; a 3xx gives no status
+- [x] #2 A request marked SelfVerifying is not redirected by the client of NewClient
+- [x] #3 Tests named after servers.md rules 2 and 30 cover a 302 and a 307 to loopback, with and without a proxy, and fail before the fix
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+HTTPFetcher follows no redirect, whatever the host's client does (a 3xx is an answer other than 200, no status); the egress client refuses a redirected request marked SelfVerifying in its Proxy hook (ErrRedirected), so the rule survives a cloned transport. Tests TestServerRule2_* and TestServerRule30_ASelfVerifyingRequestIsNotRedirected cover 302 and 307 to loopback, direct and from the proxy; all failed before the fix. Released in go/egress v0.1.0.
+<!-- SECTION:FINAL_SUMMARY:END -->

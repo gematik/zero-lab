@@ -33,6 +33,11 @@ import (
 // ErrPlainHTTP is an outbound request over plain http for data that does not prove itself (servers.md rule 30).
 var ErrPlainHTTP = errors.New("egress: plain http is only for data that proves itself by its signature")
 
+// ErrRedirected is a redirect of a request marked [SelfVerifying] (servers.md rules 2 and 30). Such data comes
+// over plain http, so anyone on the path, the forward proxy included, can answer with a redirect, and a 307 would
+// carry the request on to loopback or a private range with its method and body.
+var ErrRedirected = errors.New("egress: a request for data that proves itself follows no redirect")
+
 // selfVerifying marks a request context whose answer the caller verifies by its signature.
 type selfVerifying struct{}
 
@@ -51,8 +56,8 @@ func SelfVerifying(ctx context.Context) context.Context {
 // under the web profile against the host system's roots, the client a host gives a library for its internet
 // endpoints (TLSV-001). It goes out over https, and over plain http only for a request marked [SelfVerifying],
 // through opts' forward proxy when the host gave one (https by CONNECT only). It fails when the system's
-// roots cannot be read. timeout bounds each request; opts are the verifier's, its RevocationTimeout bounding
-// the revocation fetches.
+// roots cannot be read. timeout bounds each request, the handshake and its revocation fetches included, so it
+// should exceed the transport's TLS handshake timeout; opts are the verifier's.
 func NewClient(timeout time.Duration, opts Options) (*http.Client, error) {
 	transport, err := NewTransport(opts)
 	if err != nil {
@@ -75,32 +80,43 @@ func NewTransport(opts Options) (*http.Transport, error) {
 	if err != nil {
 		return nil, err
 	}
-	// OCSP responses and CRLs prove themselves by their signatures, so their own transport needs no
-	// profile of its own; verifying it under the web profile would ask for the responder's status in turn.
 	base, ok := http.DefaultTransport.(*http.Transport)
 	if !ok {
 		return nil, fmt.Errorf("egress: http.DefaultTransport is a %T, not an *http.Transport", http.DefaultTransport)
 	}
-	// The responders and CRL hosts are on the internet, so their fetches take the forward proxy, and only it:
-	// net/http's default would read the environment on its own.
-	fetchTransport := base.Clone()
-	fetchTransport.Proxy = opts.Proxy.choose
-	fetch := NewHTTPFetcher(&http.Client{Transport: fetchTransport, Timeout: opts.timeout()})
 	transport := base.Clone()
 	transport.Proxy = nil
-	transport.TLSClientConfig = NewWebVerifier(check, fetch, opts).ClientConfig()
+	// The revocation fetches run inside the handshake; its timeout covers them on top of the network's own
+	// share, so that a silent responder ends in TLSV-044's verdict, not in a handshake timeout.
+	transport.TLSHandshakeTimeout = base.TLSHandshakeTimeout + opts.revocationBudget()
+	transport.TLSClientConfig = NewWebVerifier(check, revocationFetcher(base, opts), opts).ClientConfig()
 	return transport, nil
 }
 
+// revocationFetcher fetches OCSP responses and CRLs for the web verifier. They prove themselves by their
+// signatures, so their own transport needs no profile of its own; verifying it under the web profile would ask
+// for the responder's status in turn. The responders and CRL hosts are on the internet, so the fetches take the
+// forward proxy, and only it: net/http's default would read the environment on its own.
+func revocationFetcher(base *http.Transport, opts Options) *HTTPFetcher {
+	transport := base.Clone()
+	transport.Proxy = opts.Proxy.choose
+	return NewHTTPFetcher(&http.Client{Transport: transport, Timeout: max(opts.ocspTimeout(), opts.crlTimeout())})
+}
+
 // egressRule is checked in the Proxy hook of the egress transport, which net/http asks before every request, a
-// redirected one included: https goes out, http only for a request marked [SelfVerifying], and nothing else. It
+// redirected one included: https goes out, http only for a request marked [SelfVerifying], and nothing else; a
+// marked request is never redirected, as its marking would carry over to wherever the redirect points. It
 // lives in the Proxy hook rather than in a wrapping RoundTripper so that the transport stays an *http.Transport
 // whose clones (a library adding a client certificate) keep the rule.
 func egressRule(r *http.Request) error {
+	marked, _ := r.Context().Value(selfVerifying{}).(bool)
+	if marked && r.Response != nil {
+		return fmt.Errorf("%w: %s", ErrRedirected, r.URL.Redacted())
+	}
 	switch r.URL.Scheme {
 	case "https":
 	case "http":
-		if marked, _ := r.Context().Value(selfVerifying{}).(bool); !marked {
+		if !marked {
 			return fmt.Errorf("%w: %s", ErrPlainHTTP, r.URL.Redacted())
 		}
 	default:

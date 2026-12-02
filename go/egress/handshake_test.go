@@ -31,6 +31,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -132,4 +134,59 @@ func TestTLSV045HttptestsDefaultCertificateIsRefused(t *testing.T) {
 func webCorpusVerifierConfig(t *testing.T) *tls.Config {
 	t.Helper()
 	return NewWebVerifier(webCorpusCheck(t), Offline{}, Options{}).ClientConfig()
+}
+
+// observed records what Options.Observe hears.
+type observed struct {
+	mu       sync.Mutex
+	hosts    []string
+	verdicts []Verdict
+}
+
+func (o *observed) observe(host string, verdict Verdict) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.hosts = append(o.hosts, host)
+	o.verdicts = append(o.verdicts, verdict)
+}
+
+// servers.md rule 14 and TLSV-044: the host hears the verdict of every judged handshake, so that a server accepted
+// with revocation_unavailable is seen; a reused verdict is heard as well. A name crypto/tls refuses itself ends
+// the handshake before the profile judges it, with crypto/tls's error, and is not heard.
+func TestServerRule14_TheHostHearsTheWarningsOfAnAcceptedServer(t *testing.T) {
+	now := time.Now()
+	root := issue(t, caTemplate("TLSV Web Root TEST-ONLY", now.Add(-time.Hour)), nil)
+	ca := issue(t, caTemplate("TLSV Web CA TEST-ONLY", now.Add(-time.Hour)), root)
+	leaf := issue(t, serverTemplate("www.web.test", now.Add(-time.Hour)), ca)
+	roots := []*x509.Certificate{root.cert}
+
+	var unavailable observed
+	bare := serve(t, []*issued{leaf, ca}, nil)
+	config := NewWebVerifier(NewWebCheck(roots), Offline{}, Options{Observe: unavailable.observe}).ClientConfig()
+	if err := get(t, client(bare, config), "https://www.web.test/"); err != nil {
+		t.Fatal(err)
+	}
+	if len(unavailable.verdicts) != 1 || unavailable.hosts[0] != "www.web.test" ||
+		!slices.Equal(unavailable.verdicts[0].Warnings, []string{WarningRevocationUnavailable}) {
+		t.Fatalf("heard %q %+v", unavailable.hosts, unavailable.verdicts)
+	}
+
+	var stapled observed
+	server := serve(t, []*issued{leaf, ca}, goodOCSP(t, leaf.cert, ca, now.Add(-time.Minute), false))
+	config = NewWebVerifier(NewWebCheck(roots), Offline{}, Options{Observe: stapled.observe}).ClientConfig()
+	for range 2 {
+		if err := get(t, client(server, config), "https://www.web.test/"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := get(t, client(server, config), "https://other.web.test/"); err == nil {
+		t.Fatal("a host the certificate does not name is accepted")
+	}
+	codes := make([]Code, len(stapled.verdicts))
+	for i, verdict := range stapled.verdicts {
+		codes[i] = verdict.Code
+	}
+	if !slices.Equal(codes, []Code{Valid, Valid}) {
+		t.Fatalf("heard %q", codes)
+	}
 }
