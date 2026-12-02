@@ -4,9 +4,9 @@ go 1.27.0
 
 require (
 	github.com/fxamacker/cbor/v2 v2.10.0
-	github.com/gematik/zero-lab/go/egress v0.1.0
+	github.com/gematik/zero-lab/go/egress v0.1.1-0.20261202200027-5536cccf5a6d
 	github.com/gematik/zero-lab/go/httpguard v0.2.0
-	github.com/gematik/zero-lab/go/tipki v0.36.0
+	github.com/gematik/zero-lab/go/tipki v0.37.0
 	github.com/joho/godotenv v1.5.1
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.6
