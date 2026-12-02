@@ -76,7 +76,8 @@ func newTiTrust(envs ...epa.Env) (*tiTrust, error) {
 		}
 		t.trusts = append(t.trusts, trust)
 		responder := tipki.NewOCSPChecker(titls.OCSPTransport(&titls.HTTPFetcher{Client: webClient, Mark: egress.SelfVerifying}))
-		t.configs[env] = titls.NewTiVerifier(trust.Source(), responder, titls.Options{}).ClientConfig()
+		// A refused Aktensystem, and one accepted with a warning, reach the log (servers.md rule 14).
+		t.configs[env] = titls.NewTiVerifier(trust.Source(), responder, titls.Options{Observe: titls.LogVerdicts(slog.Default())}).ClientConfig()
 	}
 	return t, nil
 }

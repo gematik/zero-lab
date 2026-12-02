@@ -22,6 +22,8 @@
 package titls
 
 import (
+	"context"
+	"log/slog"
 	"time"
 
 	"github.com/gematik/zero-lab/go/tipki"
@@ -109,4 +111,24 @@ type RefusedError struct {
 
 func (e *RefusedError) Error() string {
 	return "titls: server refused: " + string(e.Verdict.Code) + ": " + e.Verdict.Detail
+}
+
+// LogVerdicts is an [Options.Observe] that writes to logger what the host must see (servers.md rule 14): a refused
+// server at Warn with its code, an accepted one with warnings at Warn too, and one without at Debug. It logs the
+// host name, the code, the warnings and the detail, which names rules and algorithms, never certificate contents.
+func LogVerdicts(logger *slog.Logger) func(host string, verdict Verdict) {
+	return func(host string, verdict Verdict) {
+		level, message := slog.LevelDebug, "titls: server accepted"
+		switch {
+		case !verdict.Valid():
+			level, message = slog.LevelWarn, "titls: server refused"
+		case len(verdict.Warnings) > 0:
+			level, message = slog.LevelWarn, "titls: server accepted with warnings"
+		}
+		logger.LogAttrs(context.Background(), level, message,
+			slog.String("host", host),
+			slog.String("code", string(verdict.Code)),
+			slog.Any("warnings", verdict.Warnings),
+			slog.String("detail", verdict.Detail))
+	}
 }

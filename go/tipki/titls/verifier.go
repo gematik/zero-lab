@@ -35,8 +35,12 @@ import (
 // TIStatusReuse is OCSP-005's hour: how long a ti verdict rests on its OCSP answer (TLSV-051).
 const TIStatusReuse = time.Hour
 
-// DefaultRevocationTimeout bounds the revocation fetches of one handshake unless told otherwise.
-const DefaultRevocationTimeout = 10 * time.Second
+// DefaultRevocationTimeout bounds the OCSP queries of one handshake unless told otherwise. A TI responder ends a
+// query it cannot answer after 5 s itself (gemSpec_Perf A_26536, A_26537), so waiting longer gains nothing; and it
+// stays below the TLS handshake timeout of net/http's default transport (10 s), which the hosts' transports keep,
+// so that a silent responder ends in the profile's ocsp_unavailable, not in a handshake timeout. A host that sets
+// a longer RevocationTimeout gives its transport a TLS handshake timeout above it.
+const DefaultRevocationTimeout = 5 * time.Second
 
 // Options are what a verifier lets the host choose: the trust material, the OCSP grace period and the
 // clock (TLSV-002), and the resources it spends. None of them skips a rule.
@@ -52,6 +56,10 @@ type Options struct {
 	// OCSPGrace is the ti profile's grace period for a stapled response; zero means
 	// [tipki.DefaultOCSPGrace].
 	OCSPGrace time.Duration
+	// Observe, when set, hears the host name and the verdict of every handshake the profile judges, refused or
+	// accepted, a reused verdict included, so that the host logs its refusals and warnings (servers.md rule 14),
+	// such as provided_ocsp_response_not_valid. It runs inside the handshake and must return quickly.
+	Observe func(host string, verdict Verdict)
 }
 
 func (o Options) now() func() time.Time {
@@ -85,17 +93,16 @@ var (
 
 // negotiated holds a connection to TLSV-010 and TLSV-011 where crypto/tls offers more than they allow:
 // TLS 1.3's ChaCha20-Poly1305 suite cannot be left out of the offer, so it is refused when chosen.
-func negotiated(cs tls.ConnectionState) error {
+func negotiated(cs tls.ConnectionState) (Verdict, bool) {
 	if !slices.Contains(versions[:], cs.Version) {
-		return &RefusedError{refuse(Invalid, fmt.Sprintf("TLS version %#04x is not allowed (TLSV-010)", cs.Version))}
+		return refuse(Invalid, fmt.Sprintf("TLS version %#04x is not allowed (TLSV-010)", cs.Version)), false
 	}
 	if !slices.Contains(cipherSuites, cs.CipherSuite) && !slices.Contains(tls13Suites, cs.CipherSuite) {
-		return &RefusedError{refuse(Invalid, tls.CipherSuiteName(cs.CipherSuite)+" is not allowed (TLSV-011)")}
+		return refuse(Invalid, tls.CipherSuiteName(cs.CipherSuite)+" is not allowed (TLSV-011)"), false
 	}
-	return nil
+	return Verdict{}, true
 }
 
-// rawChain is the presented chain as the server sent it.
 func rawChain(certs []*x509.Certificate) [][]byte {
 	chain := make([][]byte, len(certs))
 	for i, cert := range certs {
@@ -106,20 +113,26 @@ func rawChain(certs []*x509.Certificate) [][]byte {
 
 // verifyConnection is the check every configuration runs, on full and on resumed handshakes alike:
 // crypto/tls calls VerifyConnection on both.
-func verifyConnection(timeout time.Duration, now func() time.Time, verify func(ctx context.Context, chain [][]byte, host string, stapled []byte, now time.Time) Verdict) func(tls.ConnectionState) error {
-	return func(cs tls.ConnectionState) error {
-		if err := negotiated(cs); err != nil {
-			return err
+func verifyConnection(timeout time.Duration, now func() time.Time, observe func(string, Verdict), verify func(ctx context.Context, chain [][]byte, host string, stapled []byte, now time.Time) Verdict) func(tls.ConnectionState) error {
+	judge := func(cs tls.ConnectionState) Verdict {
+		if verdict, ok := negotiated(cs); !ok {
+			return verdict
 		}
 		// TLSV-024: the reference identity is the name the client asked for. crypto/tls reports it without
 		// a trailing dot, and not for an IP address, which it sends no SNI for; such a connection has no
 		// name to check and is refused.
 		if cs.ServerName == "" {
-			return &RefusedError{refuse(NameMismatch, "no server name to check the certificate against")}
+			return refuse(NameMismatch, "no server name to check the certificate against")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		verdict := verify(ctx, rawChain(cs.PeerCertificates), cs.ServerName, cs.OCSPResponse, now())
+		return verify(ctx, rawChain(cs.PeerCertificates), cs.ServerName, cs.OCSPResponse, now())
+	}
+	return func(cs tls.ConnectionState) error {
+		verdict := judge(cs)
+		if observe != nil {
+			observe(cs.ServerName, verdict)
+		}
 		if !verdict.Valid() {
 			return &RefusedError{verdict}
 		}
@@ -135,6 +148,7 @@ type TiVerifier struct {
 	grace     time.Duration
 	now       func() time.Time
 	timeout   time.Duration
+	observe   func(string, Verdict)
 	verdicts  *verdictCache
 }
 
@@ -148,7 +162,7 @@ func NewTiVerifier(source *TrustSource, responder tipki.RevocationChecker, opts 
 	}
 	return &TiVerifier{
 		source: source, responder: responder, grace: grace,
-		now: opts.now(), timeout: opts.timeout(), verdicts: newVerdictCache(opts.CacheSize),
+		now: opts.now(), timeout: opts.timeout(), observe: opts.Observe, verdicts: newVerdictCache(opts.CacheSize),
 	}
 }
 
@@ -211,6 +225,6 @@ func (v *TiVerifier) ClientConfig() *tls.Config {
 		// the chain itself; VerifyConnection verifies all of it through tipki, on every handshake, resumed
 		// ones included, and refuses an empty server name.
 		InsecureSkipVerify: true, //nolint:gosec // G402: the ti profile is verified in full in VerifyConnection (TLSV-030).
-		VerifyConnection:   verifyConnection(v.timeout, v.now, v.Verify),
+		VerifyConnection:   verifyConnection(v.timeout, v.now, v.observe, v.Verify),
 	}
 }
