@@ -3,10 +3,10 @@ github.com/gematik/zero-lab/go/brainpool v1.4.1 h1:JICIWCZhxO+S/1LS0CyFUPZjQj0dj
 github.com/gematik/zero-lab/go/brainpool v1.4.1/go.mod h1:Xnlw3vNWuuX7zZEGAYS9JOAuQPd/iNz0QVl8y/91Q7g=
 github.com/gematik/zero-lab/go/dpop v1.0.0-beta.4 h1:DIeFOsFt57e/q5S8GycgYxJLV5XnCm74pd0pff1vx9o=
 github.com/gematik/zero-lab/go/dpop v1.0.0-beta.4/go.mod h1:r7onca0S7sWaAYsvGdwNQDkR6AUrZYhMzuhueQrQa9o=
-github.com/gematik/zero-lab/go/egress v0.1.1-0.20261202200027-5536cccf5a6d h1:ohQPwfzyO31/xcj7VHE9IsybWQL2AasnQBe/EfZTFCg=
-github.com/gematik/zero-lab/go/egress v0.1.1-0.20261202200027-5536cccf5a6d/go.mod h1:vN3SZsf9yAGPEsy9ugsdQTjUts2KAPLlL3G0DIzAu9o=
-github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261202200027-5536cccf5a6d h1:pnTPv8fgxRpxHs4SgA4I0bOrObNAOdPPUPV5EosYdUk=
-github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261202200027-5536cccf5a6d/go.mod h1:zoQmoED3QN/mxP0eJ8hpIo9YPYT8vMIa48qpuEpLywY=
+github.com/gematik/zero-lab/go/egress v0.2.0 h1:c/tdfAdCsgbGVJ0rkAQge9LHUy54f6mF4KR21jxYoWM=
+github.com/gematik/zero-lab/go/egress v0.2.0/go.mod h1:vN3SZsf9yAGPEsy9ugsdQTjUts2KAPLlL3G0DIzAu9o=
+github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261202204301-d62dfe0037d9 h1:BkW5YYxW+UFGdG/cBXC+6cSaIaRv0eWRF+yH+uAclMs=
+github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261202204301-d62dfe0037d9/go.mod h1:T+aiULLE7/99rH20FLypwth6+wOdV+X7CsjfRqzEiu8=
 github.com/gematik/zero-lab/go/kv v0.13.0 h1:TM629vDlfV8Y2sLoZNlD7aeubEMd1GR9heLbI7bgogM=
 github.com/gematik/zero-lab/go/kv v0.13.0/go.mod h1:dLrz3xHV4IM+mRmYvup8s6XnhR1iDC31yAFuQTQMljY=
 github.com/gematik/zero-lab/go/kv/postgres v0.14.0 h1:osmAKs3nbE3g06t9LtmR2d9Cx9N1EMoEwzWtLV0+YFA=
