@@ -1,5 +1,5 @@
 ---
-id: TASK-460
+id: TASK-466
 title: 'egress: revocation fetches and self-verifying requests follow no redirect'
 status: To Do
 assignee: []
