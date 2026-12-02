@@ -245,8 +245,29 @@ impl WebCheck {
                 ..ResponseCheck::stapled(now, ti_pki::algorithms::DEFAULT)
             };
             let status = verify_response(der, &cert, &issuer, &check).ok()?;
+            // TLSV-044: a delegate's key meets the CAs' floor (TLSV-042).
+            if let Some(responder) = &status.responder
+                && key_status(responder.public_key_info(), true).0 != KeyStatus::Admissible
+            {
+                return None;
+            }
+            // TLSV-044: without nextUpdate a response counts for TLSV-051's day after its
+            // thisUpdate, which then stands for its nextUpdate; it would otherwise count at any
+            // age, an old "good" from before a revocation among them.
+            let next_update = if let Some(next) = status.next_update {
+                next
+            } else {
+                let until = status
+                    .this_update?
+                    .0
+                    .saturating_add(MAX_STATUS_REUSE.as_secs());
+                if until < now.0 {
+                    return None;
+                }
+                Timestamp(until)
+            };
             match status.status {
-                RevocationStatus::Good => Some(accepted(info, now, status.next_update, source)),
+                RevocationStatus::Good => Some(accepted(info, now, Some(next_update), source)),
                 RevocationStatus::Revoked => Some(Verdict::refuse(Code::Revoked, "revoked (OCSP)")),
                 RevocationStatus::Unknown => None,
             }

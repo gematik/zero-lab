@@ -11,8 +11,8 @@ neither back-date a response nor add the certHash extension the TI requires. Eve
 | --- | --- |
 | `keys/*.key` | the TEST-ONLY private keys, one per certificate, made once |
 | `ti-*.pem` | a TI component PKI: GEM.RCA90, GEM.KOMP-CA90, its OCSP responder and C.FD.TLS-S, C.ZD.TLS-S and C.FD.TLS-C server certificates, each breaking one rule; the script's header lists them |
-| `web-*.pem` | a stand-in Web-PKI: a root, an RSA 2048 CA, a weak RSA 1024 CA, an OCSP responder and server certificates, each breaking one rule |
-| `ocsp/*.der` | OCSP responses: `<certificate>-<status>`, `ti-good-stale` (an hour old), `ti-good-wrong-hash` (certHash of another certificate) |
+| `web-*.pem` | a stand-in Web-PKI: a root, an RSA 2048 CA, a weak RSA 1024 CA, an OCSP responder, one on the weak CA's key, and server certificates, each breaking one rule |
+| `ocsp/*.der` | OCSP responses: `<certificate>-<status>`, `ti-good-stale` (an hour old), `ti-good-wrong-hash` (certHash of another certificate), `web-p256-other-issuer` (the CertID of another issuer), `web-p256-no-next-fresh` and `-old` (no nextUpdate, an hour and two days old), `web-p256-weak-delegate` (signed by `web-ocsp-1024`, a delegate on web-ca-1024's RSA 1024 key) |
 | `crl/*.der` | CRLs of the web CA: none revoked, and `web-crl-revoked` revoked |
 | `manifest.json` | the cases, written by [`manifest.py`](manifest.py) |
 | `handshake.json` | what a client offers under each profile, by hand |

@@ -133,9 +133,13 @@ take `web`.
 - **TLSV-044** The end entity's revocation status is required (A_27857-02): from a stapled OCSP response,
   else a cached response, else its OCSP responder (AIA), else its CRL (CRL distribution point), as the ZETA
   SDK asks them. `revoked` refuses (`revoked`); when no source gives a status, the server is accepted with
-  the warning `revocation_unavailable` ([Deviations](#deviations)). An OCSP response counts when its issuer or a delegate it certified signed it
-  and the reference time lies between `thisUpdate` and `nextUpdate`; a CRL counts when the issuer signed
-  it, it is not past `nextUpdate`, and it covers the certificate's distribution point.
+  the warning `revocation_unavailable` ([Deviations](#deviations)). An OCSP response counts when its CertID names the certificate under its issuer
+  (the serial number, and the issuer's name and key hashed with the algorithm the CertID names, RFC 6960
+  §4.1.1); when its issuer signed it, or a delegate the issuer certified directly for OCSP signing whose key
+  TLSV-042 admits; and when the reference time lies between `thisUpdate` and `nextUpdate`. A response
+  without `nextUpdate` counts for 24 hours after its `thisUpdate`, the window of TLSV-051, which then stands
+  for its `nextUpdate`, stapled or fetched alike. A CRL counts when the issuer signed it, it is not past
+  `nextUpdate`, and it covers the certificate's distribution point.
 - **TLSV-045** The end entity's validity period is at most 398 days (`validity_too_long`), as the CA/Browser
   Forum's Baseline Requirements cap it.
 

@@ -211,6 +211,10 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   `REVOCATION_UNAVAILABLE` the warnings, and `WebVerifier::with_warning_observer` tells the
   host of each accepted server and its warnings. `Code::RevocationUnavailable` is no longer
   returned.
+- The `web` profile's OCSP responses (TLSV-044, TASK-467): a response without `nextUpdate`
+  counts for 24 hours after its `thisUpdate`, stapled or fetched, and its verdict is reused no
+  longer; one older gives no status. A delegated responder's key is held to TLSV-042. The
+  CertID's issuer hashes were already compared; `spec/pki-validation` now says so and has cases.
 
 #### added
 - New crate (TASK-97): TLS server verification under `spec/pki-validation`. `TiVerifier` (the

@@ -62,7 +62,7 @@ const (
 
 // HTTPFetcher is a [Fetcher] over the host's *http.Client. OCSP and CRLs are published over plain HTTP;
 // the answers prove themselves by their signatures, so its requests are marked [SelfVerifying] and the egress
-// client of [NewClient] lets them through. Only http and https URLs are followed.
+// client of [NewClient] lets them through. Only http and https URLs are fetched, and no redirect is followed.
 type HTTPFetcher struct {
 	// Client carries every request; nil fails every request, as no default client is used.
 	Client *http.Client
@@ -123,7 +123,12 @@ func (f *HTTPFetcher) request(ctx context.Context, method, target string, body [
 }
 
 func (f *HTTPFetcher) do(req *http.Request, limit int64) ([]byte, error) {
-	response, err := f.Client.Do(req)
+	// No redirect is followed, whatever the host's client would do (servers.md rules 2 and 30): the fetches
+	// are plain http, so whoever is on the path could send them on to loopback or a private range. A 3xx is
+	// an answer other than 200 and gives no status.
+	client := *f.Client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	response, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

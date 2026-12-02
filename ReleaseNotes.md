@@ -1,5 +1,32 @@
 # Release Notes
 
+# Release go/egress v0.1.0
+
+The first tagged version of go/egress: a server's connections to the internet, under the `web` TLS profile of
+`spec/pki-validation`, through an egress client that goes out over https, and over plain http only for data that
+proves itself (servers.md rule 30). Until now its consumers pinned pseudo-versions of main. This version carries the
+fixes of the security review of 2026-12-01.
+
+### security
+- The revocation fetches follow no redirect, whatever the host's client does, and a request of the egress client
+  marked `SelfVerifying` is not redirected (`ErrRedirected`). Before, a responder's network or the forward proxy
+  could answer an OCSP or CRL fetch with a 307 to loopback and have it sent there with its method and body, a
+  sidecar's admin port among the targets (servers.md rule 2, TASK-466).
+- An OCSP response counts only when its CertID names the server's issuer by name and key hash, not by serial
+  alone; one without `nextUpdate` counts for 24 hours after its `thisUpdate` and its verdict is reused no longer;
+  a delegated responder's key is held to TLSV-042, so an RSA-1024 delegate gives no status (TLSV-044, TASK-467).
+
+### changed
+- `Options.RevocationTimeout` is replaced by `OCSPTimeout` (default 3 s, Firefox's soft-fail timeout) and
+  `CRLTimeout` (default 5 s): each source has its own share of a handshake, so a responder that never answers
+  leaves the CRL its time. `NewTransport`'s TLS handshake timeout is net/http's 10 s plus both, so revocation ends
+  in the profile's verdict, not in a handshake timeout (TASK-468).
+
+### added
+- `Options.Observe` hears the host and the verdict of every handshake the profile judges, accepted or refused,
+  reused verdicts included, so that a host logs and counts `revocation_unavailable` and `key_phased_out`
+  (servers.md rule 14, TASK-469). zero-epa, zero-pep-proxy, zero-pdp and zaddy do not use it yet.
+
 # Release go/epa v0.29.0
 
 zero-epa's check of the TI services shows what an ePA client needs, the TI VPN first (TASK-464); the image carries
