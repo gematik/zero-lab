@@ -90,6 +90,11 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   distroless's `/home/nonroot`, which no other UID may enter. Shown by the test HSM's suites, and by the
   simulator image and the test HSM run as UID 1000770000 with a read-only root filesystem. The Utimaco harness
   on trixie is not yet shown (TASK-490).
+- A start while the HSM is away or just starting ends within `HSM_PROXY_START_TIMEOUT_MS` (default
+  10 s) with a message naming the module and the token, instead of waiting in the module until the
+  startup probe kills it; `opening the token` is logged before (TASK-483). hsm-provision bounds its
+  work on the token to 30 s the same way, so its Job starts it again. Shown in kind with the HSM
+  scaled to zero: sidecars and provisioning recover once it is back, without a probe kill.
 
 ### jwz
 
