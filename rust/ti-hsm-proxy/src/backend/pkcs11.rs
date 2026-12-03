@@ -30,17 +30,11 @@ use std::fmt;
 use std::sync::{PoisonError, RwLock};
 use std::time::Duration;
 
-use cryptoki::error::RvError;
 use cryptoki::mechanism::MechanismType;
 
 use super::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
 use crate::pkcs11::{Curve, Error, Iv, KeyEncryptionKey, SigningKey, Token};
 use crate::pool::Pool;
-
-/// PKCS#11 3.0's code for an AEAD tag that does not verify, which cryptoki 0.12 does not
-/// name: a token of 3.0 answers a tampered ciphertext with it instead of
-/// CKR_ENCRYPTED_DATA_INVALID.
-const CKR_AEAD_DECRYPT_FAILED: core::ffi::c_ulong = 0x35;
 
 #[derive(Clone)]
 enum Handle {
@@ -293,17 +287,60 @@ fn backend_error(e: &Error, decrypting: bool) -> BackendError {
         Error::Busy(_) => BackendErrorKind::Busy,
         Error::Module { .. } | Error::NoToken(_) => BackendErrorKind::Unavailable,
         Error::KeyMismatch { .. } => BackendErrorKind::Unfit,
-        Error::Key {
-            rv:
-                Some(
-                    RvError::EncryptedDataInvalid
-                    | RvError::EncryptedDataLenRange
-                    | RvError::UnknownErrorCode(CKR_AEAD_DECRYPT_FAILED),
-                ),
-            ..
-        } if decrypting => BackendErrorKind::NotAuthentic,
+        Error::Key { .. } if decrypting && e.not_authentic() => BackendErrorKind::NotAuthentic,
         e if e.session_lost() => BackendErrorKind::Unavailable,
         _ => BackendErrorKind::Failed,
     };
     BackendError::new(kind, e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use cryptoki::error::RvError;
+
+    use super::*;
+
+    fn refused(rv: RvError) -> Error {
+        Error::Key {
+            op: "decrypt",
+            key: "kek".to_owned(),
+            rv: Some(rv),
+            detail: String::new(),
+        }
+    }
+
+    /// A_28829, TASK-389 #8: a ciphertext, tag or associated data that do not authenticate
+    /// are the caller's invalid argument, whichever code the token says it with: Utimaco
+    /// CryptoServer answers CKR_SIGNATURE_INVALID where SoftHSM2 answers
+    /// CKR_ENCRYPTED_DATA_INVALID. Outside a decryption the codes keep their meaning.
+    #[test]
+    fn task_389_8_a_tag_that_does_not_verify_is_not_authentic_on_every_token() {
+        for rv in [
+            RvError::EncryptedDataInvalid,
+            RvError::EncryptedDataLenRange,
+            RvError::SignatureInvalid,
+            RvError::UnknownErrorCode(0x35),
+        ] {
+            assert_eq!(
+                backend_error(&refused(rv), true).kind,
+                BackendErrorKind::NotAuthentic,
+                "{rv:?}"
+            );
+            assert_eq!(
+                backend_error(&refused(rv), false).kind,
+                BackendErrorKind::Failed,
+                "{rv:?}"
+            );
+        }
+        assert_eq!(
+            backend_error(&refused(RvError::KeyHandleInvalid), true).kind,
+            BackendErrorKind::Unavailable
+        );
+        // What Utimaco answers on a session a failed decryption left unsettled is no verdict
+        // on the caller's input.
+        assert_eq!(
+            backend_error(&refused(RvError::ArgumentsBad), true).kind,
+            BackendErrorKind::Failed
+        );
+    }
 }

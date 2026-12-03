@@ -93,7 +93,8 @@ offer `CKM_ECDSA` or `CKM_AES_GCM` for it. Those two mechanisms are all it asks 
 ## What was verified of each vendor's terms
 
 Researched 2026-11-19 from the vendors' own pages; the sources are in TASK-389. Nothing here is
-legal advice, and none of these vendors has been tried with the sidecar yet (TASK-389 #8).
+legal advice. Utimaco's simulator (SDK V4.40.0.2) was tried with the sidecar on 2026-12-03:
+[utimaco.md](utimaco.md); the others not yet (TASK-389 #8).
 
 | Vendor | Simulator or test software | Terms found | Consequence |
 |---|---|---|---|
@@ -102,6 +103,10 @@ legal advice, and none of these vendors has been tried with the sidecar yet (TAS
 | Entrust (nShield) | none found; software for customers under maintenance | the container option pack is "licensed for internal Customer use only" | the module image stays inside the customer's registry |
 | Nitrokey (NetHSM) | a public test image | its licence was not found | not verified |
 
-Not verified, and to be before a vendor is named as supported: Utimaco's mechanism list,
-brainpool and arm64 builds; the Luna EULA and whether its client needs a contract; Entrust's
+Utimaco's simulator lists the mechanisms the sidecar needs and signs on brainpoolP256r1; its
+library and simulator are x86 only, with no arm64 build in the SDK. With a Utimaco module, set
+`HSM_PROXY_GCM_IV=random` and point `CS_PKCS11_R3_CFG` at the library's configuration.
+
+Not verified, and to be before a vendor is named as supported: a real Utimaco HSM and its
+certified firmware; the Luna EULA and whether its client needs a contract; Entrust's
 Security World EULA and any emulator; the key attributes each module honours.
