@@ -30,8 +30,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -839,4 +843,56 @@ func TestMariaDB_Task485OneIndexOverTheKeysServesPrefixAndOrder(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TASK-487: a locking read takes no parameter. Sent as a prepared statement it does not protect its record
+// in a Galera cluster, so every statement of the package with FOR UPDATE is a call with the statement alone,
+// its key in the text. The sources are read rather than a list kept, so that a new locking read is found.
+func TestMariaDB_Task487ALockingReadTakesNoParameter(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			for i, arg := range call.Args {
+				if !strings.Contains(literalText(arg), "FOR UPDATE") {
+					continue
+				}
+				if len(call.Args) > i+1 {
+					t.Errorf("%s: a locking read with %d parameters", fset.Position(call.Pos()), len(call.Args)-i-1)
+				}
+			}
+			return true
+		})
+	}
+	statement := mariadb.LockingRead("x' OR '1'='1")
+	if !strings.Contains(statement, "`key`=X'7827204f52202731273d2731'") || strings.Count(statement, "'") != 2 {
+		t.Errorf("the key is not in the statement as hex digits alone: %s", statement)
+	}
+}
+
+// literalText is the text of the string literals in an expression, joined: enough to find a statement.
+func literalText(e ast.Expr) string {
+	switch e := e.(type) {
+	case *ast.BasicLit:
+		return e.Value
+	case *ast.BinaryExpr:
+		return literalText(e.X) + literalText(e.Y)
+	case *ast.ParenExpr:
+		return literalText(e.X)
+	}
+	return ""
 }

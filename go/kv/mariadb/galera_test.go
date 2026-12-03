@@ -25,7 +25,9 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -322,5 +324,62 @@ func TestGalera_Task429MigratorsThroughDifferentNodesAtOnceSucceedForAll(t *test
 				t.Errorf("applied %v", got)
 			}
 		}
+	}
+}
+
+// A record that transactions through different writing nodes each read and write is never written from a
+// read another one overtook: of many increments of a counter, each in a Tx that also reads and writes a
+// second record, none is lost. With the locking read sent as a prepared statement about half the rounds
+// lost one or more, every Tx reporting success (TASK-487); a round takes a moment, so the rounds are many.
+func TestGalera_Task487ARecordReadAndWrittenInATxIsNeverWrittenFromAStaleRead(t *testing.T) {
+	ctx := context.Background()
+	dsns := migratedCluster(t)
+	s := openSpread(t, dsns)
+	defer s.Close()
+	const rounds, workers, each = 10, 9, 20
+	for round := range rounds {
+		counter := fmt.Sprintf("stale:%d:%d:counter", time.Now().UnixNano(), round)
+		side := counter + ":side"
+		if err := s.nodes[0].SetMany(ctx, kv.Entry{Key: counter, Value: []byte("0")}, kv.Entry{Key: side, Value: []byte("0")}); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for w := range workers {
+			node := s.nodes[w%len(s.nodes)].(kv.Transactor)
+			wg.Go(func() {
+				for range each {
+					err := node.Tx(ctx, func(tx kv.Tx) error {
+						v, _, err := tx.Get(ctx, counter)
+						if err != nil {
+							return err
+						}
+						if _, _, err := tx.Get(ctx, side); err != nil {
+							return err
+						}
+						if err := tx.Set(ctx, side, v, 0); err != nil {
+							return err
+						}
+						n, err := strconv.Atoi(string(v))
+						if err != nil {
+							return err
+						}
+						return tx.Set(ctx, counter, []byte(strconv.Itoa(n+1)), 0)
+					})
+					if err != nil {
+						t.Error(err)
+					}
+				}
+			})
+		}
+		wg.Wait()
+		got, _, err := s.nodes[1].Get(ctx, counter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != strconv.Itoa(workers*each) {
+			t.Fatalf("round %d: the counter is %s after %d increments", round, got, workers*each)
+		}
+		_ = s.nodes[0].Delete(ctx, counter)
+		_ = s.nodes[0].Delete(ctx, side)
 	}
 }
