@@ -47,4 +47,8 @@ ENV SOFTHSM2_CONF=/etc/softhsm2.conf \
     HSM_PROXY_PKCS11_MODULE_PATH=/opt/softhsm/lib/libsofthsm2.so \
     HSM_PROXY_USER_PIN_PATH=/var/lib/softhsm/tokens/user-pin \
     HSM_PROXY_GCM_IV=random
+# Docker and compose ask the same as a Kubernetes exec probe, without a shell in the image
+# (servers.md rule 31); the probe reads the kept state and answers within its own 3 s.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/hsm-proxy", "health", "ready"]
 ENTRYPOINT ["/hsm-provision", "--", "/hsm-proxy"]

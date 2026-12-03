@@ -284,9 +284,10 @@ impl KeyBackend for Pkcs11Backend {
         self.with_signing_key(key_id, |token, _| token.certificate(key_id))
     }
 
-    fn check(&self) -> Result<(), BackendError> {
+    fn check(&self) -> Result<String, BackendError> {
         self.pool
             .with(self.wait, Token::check)
+            .map(|()| "the token answers".to_owned())
             .map_err(|e| backend_error(&e, false))
     }
 }

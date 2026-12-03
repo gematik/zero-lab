@@ -40,6 +40,7 @@ use sha2::Digest as _;
 use spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 
 use crate::backend::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
+use crate::health::Outcome;
 
 /// The hash the interface asks for before signing (`DigestAlgorithm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +79,7 @@ pub struct Certificate {
 /// What `HealthCheck` reports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Health {
-    /// Whether the backend answered just now.
+    /// Whether the last background check found the backend answering, and it is current.
     pub serving: bool,
     /// The sidecar's version.
     pub version: &'static str,
@@ -370,14 +371,30 @@ impl HsmProxy {
         })
     }
 
-    /// `HealthCheck`: whether the backend answers now. Every connection being busy counts
-    /// as serving: the store is answering them, and a probe under load must not take the
-    /// sidecar out of service.
-    pub fn health(&self) -> Health {
-        let serving = match self.backend.check() {
-            Ok(()) => true,
-            Err(e) => e.kind == BackendErrorKind::Busy,
-        };
+    /// The background check of the health (servers.md rule 31): whether the backend answers
+    /// now, and why. Every connection being busy counts as serving: the store is answering
+    /// them, and load must not take the sidecar out of service. A probe never calls this; it
+    /// reads what the last check kept ([`crate::HealthState`]).
+    pub fn check(&self) -> Outcome {
+        match self.backend.check() {
+            Ok(reason) => Outcome {
+                serving: true,
+                reason,
+            },
+            Err(e) if e.kind == BackendErrorKind::Busy => Outcome {
+                serving: true,
+                reason: format!("every session is busy answering others: {e}"),
+            },
+            Err(e) => Outcome {
+                serving: false,
+                reason: e.message,
+            },
+        }
+    }
+
+    /// What `HealthCheck` reports, with `serving` as the background check kept it.
+    #[must_use]
+    pub fn health(&self, serving: bool) -> Health {
         Health {
             serving,
             version: env!("CARGO_PKG_VERSION"),
@@ -446,7 +463,7 @@ fn encode_public_key(kind: KeyKind, point: &[u8]) -> Result<PublicKey, Failure> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
 
     use p256::ecdsa::signature::hazmat::PrehashVerifier as _;
@@ -462,7 +479,7 @@ mod tests {
     }
 
     // TEST-ONLY scalars and key, made here; they protect nothing.
-    fn backend() -> MemoryBackend {
+    pub(crate) fn backend() -> MemoryBackend {
         let mut keys = HashMap::new();
         keys.insert(
             "sig-p256".to_owned(),
@@ -479,7 +496,7 @@ mod tests {
         }
     }
 
-    fn all() -> Vec<KeySpec> {
+    pub(crate) fn all() -> Vec<KeySpec> {
         vec![
             spec("sig-p256", KeyKind::EcdsaP256),
             spec("sig-p384", KeyKind::EcdsaP384),
@@ -699,10 +716,10 @@ mod tests {
         ));
     }
 
-    /// servers.md rule 31: health follows the store; every connection busy counts as
-    /// serving, a store away does not.
+    /// servers.md rule 31: the check follows the store; every connection busy counts as
+    /// serving, a store away does not, and the reason is the store's.
     #[test]
-    fn servers_rule_31_health_follows_the_store_and_busy_is_serving() {
+    fn servers_rule_31_the_check_follows_the_store_and_busy_is_serving() {
         let store = backend();
         let failing = std::sync::Arc::clone(&store.failing);
         let proxy = HsmProxy::start(store, &all()).unwrap();
@@ -713,10 +730,11 @@ mod tests {
             (None, true),
         ] {
             *failing.lock().unwrap() = state;
-            let health = proxy.health();
-            assert_eq!(health.serving, serving, "{state:?}");
-            assert_eq!(health.hsm_info, "memory, for tests");
+            let outcome = proxy.check();
+            assert_eq!(outcome.serving, serving, "{state:?}");
+            assert!(!outcome.reason.is_empty(), "{state:?}");
         }
+        assert_eq!(proxy.health(false).hsm_info, "memory, for tests");
     }
 
     /// TASK-477: a refusal of the store keeps its kind through the core: away is

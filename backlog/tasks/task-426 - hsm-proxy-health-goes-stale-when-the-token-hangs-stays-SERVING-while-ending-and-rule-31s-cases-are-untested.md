@@ -3,9 +3,10 @@ id: TASK-426
 title: >-
   hsm-proxy: health goes stale when the token hangs, stays SERVING while ending,
   and rule 31's cases are untested
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-25T18:02:00Z'
+updated_date: '2026-12-03 18:07'
 labels:
   - rust
   - security
@@ -32,9 +33,28 @@ Already a task: a log line and metrics on every change of health (TASK-405).
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A check round is bounded, and a state older than three intervals reports NOT_SERVING; a test with a hanging token shows the probe answering within its timeout and turning not ready
-- [ ] #2 On SIGTERM grpc.health.v1 reports NOT_SERVING before the listener closes, and health live keeps passing until the process ends
-- [ ] #3 HealthCheck of the interface answers from the kept state without taking a session
-- [ ] #4 Tests named after rule 31: token stopped, not ready and alive; every session busy, ready
-- [ ] #5 Dockerfile and Dockerfile.simulator declare HEALTHCHECK with hsm-proxy health ready
+- [x] #1 A check round is bounded, and a state older than three intervals reports NOT_SERVING; a test with a hanging token shows the probe answering within its timeout and turning not ready
+- [x] #2 On SIGTERM grpc.health.v1 reports NOT_SERVING before the listener closes, and health live keeps passing until the process ends
+- [x] #3 HealthCheck of the interface answers from the kept state without taking a session
+- [x] #4 Tests named after rule 31: token stopped, not ready and alive; every session busy, ready
+- [x] #5 Dockerfile and Dockerfile.simulator declare HEALTHCHECK with hsm-proxy health ready
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Branch feat/hsm-proxy-health, with TASK-480 and TASK-405.
+1. A health state in the core (src/health.rs, no clock of its own: the caller passes the instant): the outcome of the last check with its reason and time, and whether the sidecar is ending. Serving only when checked, the last check answered, it is younger than three intervals and the sidecar is not ending (as zeta-authserver-go's Health.Ready).
+2. The gRPC transport serves grpc.health.v1 itself from that state (tonic-health's generated server trait, no new feature): Check reads it, Watch sends each change and ends when the sidecar ends. The reporter of tonic-health goes.
+3. The watcher bounds each round (the interval, at most 3 s, as the authserver's healthTimeout); a check still running at the next tick is not started again but counted as no answer.
+4. On SIGTERM the state turns ending (NOT_SERVING) before the graceful shutdown closes the listener.
+5. HsmProxyService.HealthCheck reads the same state and takes no session.
+6. Tests named after rule 31 on the memory backend through the gRPC transport: store away, not ready and alive; every session busy, ready; a hanging store, the probe answers within its timeout and turns not ready; ending.
+7. HEALTHCHECK in Dockerfile and Dockerfile.simulator.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-03 on feat/hsm-proxy-health. src/health.rs: HealthState (no clock of its own) keeps the last check's outcome and time and whether the sidecar ends; serving only when checked, the last check answered, younger than three intervals, not ending. transport/grpc.rs serves grpc.health.v1 itself from it (tonic-health's generated server trait; the reporter is gone, no new feature): Check, and Watch as a stream that sends the status, then each change (looked at every min(interval, 1 s)), and ends once the sidecar ends. The maintainer asked whether grpc.health.v1 is needed at all (2026-12-03); weighed against the CLI alone and the interface's HealthCheck: kept, so that a kubelet's native grpc probe on a plaintext listener works as ZETA's chart probes hsm_sim. The background check: each round bounded to min(interval, 3 s), as zeta-authserver-go's healthTimeout; a check still running at the next tick is awaited again, not started on top of it. On shutdown the state ends (NOT_SERVING) before tonic's graceful shutdown closes the listener; without that a Watch of tonic-health's reporter would have stayed open and held the graceful shutdown. HsmProxyService.HealthCheck reads the same state (no session, no spawn_blocking). Tests on the memory backend through the transport (gates that hang check or signing): store away not ready and alive, busy ready, a hanging store answered within the probe's timeout and turning not ready, HealthCheck while the store hangs, a Watch told NOT_SERVING and ended, and beside a plaintext TCP listener, with a call in flight draining, the health socket alive and NOT_SERVING. 40 runs green after a test-only race (the aborted watcher still held the callback). HEALTHCHECK in both Dockerfiles. Ending does not wait: in Unix mode the socket stops accepting with the graceful shutdown, as zeta-authserver-go's Shutdown does; a native sidecar is ended after its workload anyway.
+<!-- SECTION:NOTES:END -->

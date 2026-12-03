@@ -115,6 +115,7 @@ fn start(
             proxy(),
             listener(address),
             Duration::from_secs(5),
+            |_: &ti_hsm_proxy::Change| {},
             std::future::pending(),
         ));
         for _ in 0..100 {

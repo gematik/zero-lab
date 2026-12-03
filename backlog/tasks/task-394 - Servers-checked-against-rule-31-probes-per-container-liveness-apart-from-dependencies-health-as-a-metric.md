@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-11-19 13:42'
-updated_date: '2026-11-22 18:13'
+updated_date: '2026-12-03 18:07'
 labels:
   - servers
   - kubernetes
@@ -44,6 +44,8 @@ hsm-proxy: the missing log line and metric on a change of health, and the interf
 AC #2 left open: the gaps of zero-pep-proxy and zaddy need tasks of their own, which the maintainer asked not to create yet (2026-11-22).
 
 2026-11-22, maintainer: the gaps of zero-pep-proxy and zaddy (health endpoints, probes, readiness by dependencies) are due in DRAFT-1, the observability specification, and become its tasks.
+
+2026-12-03: the log line on a change of health is done in TASK-405 (one JSON line on stdout); the sidecar has no metrics by the maintainer's decision there.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

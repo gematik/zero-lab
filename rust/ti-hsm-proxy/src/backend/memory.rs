@@ -27,7 +27,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use aes_gcm::Aes256Gcm;
 use aes_gcm::aead::{AeadInOut as _, KeyInit as _, Nonce, Tag};
@@ -51,6 +51,34 @@ impl Key {
     }
 }
 
+/// A store that hangs while a test holds it closed, as a token that stops answering.
+#[derive(Default)]
+pub(crate) struct Gate {
+    closed: Mutex<bool>,
+    opened: Condvar,
+}
+
+impl Gate {
+    pub(crate) fn close(&self) {
+        *self.closed.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    }
+
+    pub(crate) fn open(&self) {
+        *self.closed.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        self.opened.notify_all();
+    }
+
+    fn pass(&self) {
+        let mut closed = self.closed.lock().unwrap_or_else(PoisonError::into_inner);
+        while *closed {
+            closed = self
+                .opened
+                .wait(closed)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+}
+
 /// Keys by `key_id`, certificates beside them, and what the next calls should meet.
 #[derive(Default)]
 pub(crate) struct MemoryBackend {
@@ -63,16 +91,16 @@ pub(crate) struct MemoryBackend {
     pub(crate) failing: Arc<Mutex<Option<BackendErrorKind>>>,
     /// Signatures one byte short: a store that returns what it should not.
     pub(crate) short_signatures: bool,
+    /// Where `check` hangs while closed.
+    pub(crate) checking: Arc<Gate>,
+    /// Where signing hangs while closed.
+    pub(crate) signing: Arc<Gate>,
     pub(crate) counter: AtomicU64,
 }
 
 impl MemoryBackend {
     fn key(&self, key_id: &str) -> Result<&Key, BackendError> {
-        if let Some(kind) = *self
-            .failing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-        {
+        if let Some(kind) = *self.failing.lock().unwrap_or_else(PoisonError::into_inner) {
             return Err(BackendError::new(kind, format!("key {key_id}: failing")));
         }
         self.keys
@@ -111,6 +139,7 @@ impl KeyBackend for MemoryBackend {
     }
 
     fn sign_digest(&self, key_id: &str, digest: &[u8]) -> Result<Vec<u8>, BackendError> {
+        self.signing.pass();
         let failed = |_| BackendError::new(BackendErrorKind::Failed, "sign");
         let key = self.key(key_id)?;
         // The trait's contract, held as a token holds it: a digest of the curve's length.
@@ -198,14 +227,11 @@ impl KeyBackend for MemoryBackend {
         Ok(self.certificates.get(key_id).cloned())
     }
 
-    fn check(&self) -> Result<(), BackendError> {
-        match *self
-            .failing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-        {
+    fn check(&self) -> Result<String, BackendError> {
+        self.checking.pass();
+        match *self.failing.lock().unwrap_or_else(PoisonError::into_inner) {
             Some(kind) => Err(BackendError::new(kind, "failing")),
-            None => Ok(()),
+            None => Ok("the memory answers".to_owned()),
         }
     }
 }

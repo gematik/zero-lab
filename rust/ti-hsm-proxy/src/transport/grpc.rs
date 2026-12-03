@@ -34,16 +34,19 @@ use std::future::Future;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::net::UnixListener;
 use tokio_stream::wrappers::{TcpListenerStream, UnixListenerStream};
 use tonic::service::interceptor::InterceptedService;
 use tonic::{Request, Response, Status};
+use tonic_health::pb as health_pb;
+use tonic_health::pb::health_server::{Health as HealthApi, HealthServer};
 
 use super::tls::{Connection, Peer};
 use super::{Bound, Listener};
 use crate::backend::Sealed;
+use crate::health::{Change, HealthState, Outcome};
 use crate::service::{Digest, Failure, FailureKind, HsmProxy, MAX_DATA_LEN};
 
 /// The messages and the server generated from `proto/` by `just hsm-proxy-codegen`.
@@ -91,6 +94,7 @@ fn aes_256_gcm(algorithm: i32) -> Result<(), Status> {
 
 struct Service {
     proxy: Arc<HsmProxy>,
+    state: Arc<HealthState>,
 }
 
 impl Service {
@@ -205,7 +209,7 @@ impl HsmProxyService for Service {
         &self,
         _: Request<HealthCheckRequest>,
     ) -> Result<Response<HealthCheckResponse>, Status> {
-        let health = self.run(|proxy| Ok(proxy.health())).await?;
+        let health = self.proxy.health(self.state.serving(Instant::now()));
         let status = if health.serving {
             ServingStatus::Serving
         } else {
@@ -222,14 +226,29 @@ impl HsmProxyService for Service {
 /// The name `grpc.health.v1` reports `HsmProxyService` under.
 pub const SERVICE_NAME: &str = "gematik.zetaguard.hsmproxy.v1.HsmProxyService";
 
+/// The longest one background check may take before it counts as no answer, as
+/// zeta-authserver-go bounds its checks; shorter where the interval is.
+const MAX_ROUND: Duration = Duration::from_secs(3);
+
+/// How often a `Watch` of `grpc.health.v1` looks at the kept state, at most.
+const MAX_WATCH_PERIOD: Duration = Duration::from_secs(1);
+
 /// Serves `proxy` on `listener` until `shutdown` completes. A Unix socket is for owner and
 /// group (mode 0660); a socket file left at its path is replaced only when nothing answers
 /// on it, and any other file there is not.
 ///
-/// `grpc.health.v1` follows the token: every `health_interval` a session is asked whether
-/// the token answers ([`HsmProxy::health`]), and the overall status (`""`) and that of
-/// [`SERVICE_NAME`] become `SERVING` or `NOT_SERVING`. The first check is made once the
-/// listener is bound and before it serves, so a probe never sees a status nobody checked.
+/// The health is kept, never asked of the token by a probe (servers.md rule 31): every
+/// `health_interval` a background check asks the token whether it answers
+/// ([`HsmProxy::check`]), bounded to the interval and at most 3 s; a check still running at
+/// the next tick is not started again but counts as no answer. `grpc.health.v1`, for the
+/// overall status (`""`) and for [`SERVICE_NAME`], and the interface's `HealthCheck` read
+/// that state ([`HealthState`]); a state older than three intervals is `NOT_SERVING`. The
+/// first check is made once the listener is bound and before it serves, so a probe never
+/// sees a status nobody checked. When `shutdown` completes the state turns `NOT_SERVING`
+/// before the listener closes, and every `Watch` ends.
+///
+/// `changed` is handed each change of the state with its reason, for the host's log line
+/// (rule 31); the transport writes nothing itself.
 ///
 /// # Errors
 ///
@@ -238,25 +257,44 @@ pub async fn serve(
     proxy: Arc<HsmProxy>,
     listener: Listener,
     health_interval: Duration,
+    changed: impl Fn(&Change) + Send + Sync + 'static,
     shutdown: impl Future<Output = ()> + Send,
 ) -> io::Result<()> {
     let bound = listener.bind().await?;
-    let (reporter, health) = tonic_health::server::health_reporter();
-    report(&reporter, check(&proxy).await).await;
-    let watcher = {
-        let proxy = Arc::clone(&proxy);
-        tokio::spawn(async move {
-            let mut ticks = tokio::time::interval(health_interval);
-            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            ticks.tick().await;
-            loop {
-                ticks.tick().await;
-                report(&reporter, check(&proxy).await).await;
-            }
-        })
+    let state = Arc::new(HealthState::new(health_interval));
+    let changed: Arc<dyn Fn(&Change) + Send + Sync> = Arc::new(changed);
+    let mut checks = Checks {
+        proxy: Arc::clone(&proxy),
+        state: Arc::clone(&state),
+        round: health_interval.min(MAX_ROUND),
+        running: None,
+        changed: Arc::clone(&changed),
     };
-    let service =
-        HsmProxyServiceServer::new(Service { proxy }).max_decoding_message_size(MAX_MESSAGE_LEN);
+    checks.round().await;
+    let watcher = tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(health_interval);
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ticks.tick().await;
+        loop {
+            ticks.tick().await;
+            checks.round().await;
+        }
+    });
+    let shutdown = {
+        let state = Arc::clone(&state);
+        async move {
+            shutdown.await;
+            if let Some(change) = state.end() {
+                changed(&change);
+            }
+        }
+    };
+    let health = HealthServer::new(HealthService {
+        state: Arc::clone(&state),
+        period: health_interval.min(MAX_WATCH_PERIOD),
+    });
+    let service = HsmProxyServiceServer::new(Service { proxy, state })
+        .max_decoding_message_size(MAX_MESSAGE_LEN);
     let probe_only = |probe: UnixListener| {
         let health = health.clone();
         tokio::spawn(async move {
@@ -314,21 +352,135 @@ pub async fn serve(
     served.map_err(io::Error::other)
 }
 
-async fn check(proxy: &Arc<HsmProxy>) -> bool {
-    let proxy = Arc::clone(proxy);
-    tokio::task::spawn_blocking(move || proxy.health().serving)
-        .await
-        .unwrap_or(false)
+/// The background check: one round per tick, each bounded, never two at once.
+struct Checks {
+    proxy: Arc<HsmProxy>,
+    state: Arc<HealthState>,
+    round: Duration,
+    /// A check that did not answer within its round and is still running: a token that hangs
+    /// is not asked again on top of it.
+    running: Option<tokio::task::JoinHandle<Outcome>>,
+    changed: Arc<dyn Fn(&Change) + Send + Sync>,
 }
 
-async fn report(reporter: &tonic_health::server::HealthReporter, serving: bool) {
-    let status = if serving {
-        tonic_health::ServingStatus::Serving
+impl Checks {
+    async fn round(&mut self) {
+        let mut check = self.running.take().unwrap_or_else(|| {
+            let proxy = Arc::clone(&self.proxy);
+            tokio::task::spawn_blocking(move || proxy.check())
+        });
+        let outcome = match tokio::time::timeout(self.round, &mut check).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Outcome {
+                serving: false,
+                reason: "the check of the token ended without an answer".to_owned(),
+            },
+            Err(_) => {
+                self.running = Some(check);
+                Outcome {
+                    serving: false,
+                    reason: format!("the token did not answer within {:?}", self.round),
+                }
+            }
+        };
+        if let Some(change) = self.state.record(outcome, Instant::now()) {
+            (self.changed)(&change);
+        }
+    }
+}
+
+fn probe_status(serving: bool) -> health_pb::health_check_response::ServingStatus {
+    use health_pb::health_check_response::ServingStatus as Probe;
+    if serving {
+        Probe::Serving
     } else {
-        tonic_health::ServingStatus::NotServing
-    };
-    reporter.set_service_status("", status).await;
-    reporter.set_service_status(SERVICE_NAME, status).await;
+        Probe::NotServing
+    }
+}
+
+/// `grpc.health.v1` from the kept state: what a kubelet's gRPC probe and `hsm-proxy health`
+/// ask, answered without a session.
+struct HealthService {
+    state: Arc<HealthState>,
+    period: Duration,
+}
+
+fn known(service: &str) -> Result<(), Status> {
+    if service.is_empty() || service == SERVICE_NAME {
+        Ok(())
+    } else {
+        Err(Status::not_found("unknown service"))
+    }
+}
+
+#[tonic::async_trait]
+impl HealthApi for HealthService {
+    async fn check(
+        &self,
+        request: Request<health_pb::HealthCheckRequest>,
+    ) -> Result<Response<health_pb::HealthCheckResponse>, Status> {
+        known(&request.into_inner().service)?;
+        Ok(Response::new(health_pb::HealthCheckResponse {
+            status: probe_status(self.state.serving(Instant::now())).into(),
+        }))
+    }
+
+    type WatchStream = Watching;
+
+    async fn watch(
+        &self,
+        request: Request<health_pb::HealthCheckRequest>,
+    ) -> Result<Response<Watching>, Status> {
+        known(&request.into_inner().service)?;
+        Ok(Response::new(Watching {
+            state: Arc::clone(&self.state),
+            ticks: tokio::time::interval(self.period),
+            sent: None,
+            done: false,
+        }))
+    }
+}
+
+/// A `Watch` of `grpc.health.v1`: the status at once, then each change, looked at every
+/// period; it ends once the sidecar ends, so that it does not hold the graceful shutdown.
+pub struct Watching {
+    state: Arc<HealthState>,
+    ticks: tokio::time::Interval,
+    sent: Option<bool>,
+    done: bool,
+}
+
+impl tokio_stream::Stream for Watching {
+    type Item = Result<health_pb::HealthCheckResponse, Status>;
+
+    fn poll_next(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        use std::task::Poll;
+        loop {
+            if self.done {
+                return Poll::Ready(None);
+            }
+            let ending = self.state.ending();
+            let serving = self.state.serving(Instant::now());
+            if ending {
+                self.done = true;
+            }
+            if self.sent != Some(serving) {
+                self.sent = Some(serving);
+                return Poll::Ready(Some(Ok(health_pb::HealthCheckResponse {
+                    status: probe_status(serving).into(),
+                })));
+            }
+            if ending {
+                return Poll::Ready(None);
+            }
+            if self.ticks.poll_tick(cx).is_pending() {
+                return Poll::Pending;
+            }
+        }
+    }
 }
 
 /// Asks the sidecar on `socket` for its overall `grpc.health.v1` status: what
@@ -382,5 +534,290 @@ impl tonic::transport::server::Connected for Connection {
 
     fn connect_info(&self) -> Self::ConnectInfo {
         self.peer().cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Mutex;
+
+    use tokio::sync::oneshot;
+
+    use super::*;
+    use crate::backend::BackendErrorKind;
+    use crate::backend::memory::{Gate, MemoryBackend};
+    use crate::service::tests::{all, backend};
+
+    const INTERVAL: Duration = Duration::from_millis(50);
+    /// What `hsm-proxy health` gives a probe.
+    const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+
+    struct Running {
+        socket: PathBuf,
+        changes: Arc<Mutex<Vec<Change>>>,
+        failing: Arc<Mutex<Option<BackendErrorKind>>>,
+        checking: Arc<Gate>,
+        signing: Arc<Gate>,
+        stop: Option<oneshot::Sender<()>>,
+        served: tokio::task::JoinHandle<io::Result<()>>,
+    }
+
+    fn socket(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("hsm-proxy-{name}-{}.sock", std::process::id()))
+    }
+
+    async fn start(name: &str, listener: impl FnOnce(PathBuf) -> Listener) -> Running {
+        let store = MemoryBackend { ..backend() };
+        let failing = Arc::clone(&store.failing);
+        let checking = Arc::clone(&store.checking);
+        let signing = Arc::clone(&store.signing);
+        let proxy = Arc::new(HsmProxy::start(store, &all()).unwrap());
+        let socket = socket(name);
+        let changes = Arc::new(Mutex::new(Vec::new()));
+        let (stop, stopped) = oneshot::channel();
+        let served = tokio::spawn(serve(
+            proxy,
+            listener(socket.clone()),
+            INTERVAL,
+            {
+                let changes = Arc::clone(&changes);
+                move |change: &Change| changes.lock().unwrap().push(change.clone())
+            },
+            async move {
+                let _ = stopped.await;
+            },
+        ));
+        let running = Running {
+            socket,
+            changes,
+            failing,
+            checking,
+            signing,
+            stop: Some(stop),
+            served,
+        };
+        for _ in 0..100 {
+            if running.socket.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        running.until(true).await;
+        running
+    }
+
+    impl Running {
+        /// What `hsm-proxy health` reads: `Ok(serving)` when the socket answers at all, each
+        /// answer within the probe's timeout.
+        async fn probe(&self) -> io::Result<bool> {
+            tokio::time::timeout(PROBE_TIMEOUT, probe(&self.socket))
+                .await
+                .unwrap_or_else(|_| panic!("no answer within {PROBE_TIMEOUT:?}"))
+        }
+
+        /// Probes until the sidecar reports `serving`, at most for 40 intervals, each
+        /// probe answering.
+        async fn until(&self, serving: bool) {
+            for _ in 0..40 {
+                if self.probe().await.expect("the socket answers") == serving {
+                    return;
+                }
+                tokio::time::sleep(INTERVAL).await;
+            }
+            panic!("the sidecar never reported serving = {serving}");
+        }
+
+        fn changes(&self) -> Vec<(Option<bool>, bool)> {
+            self.changes
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|change| (change.from, change.to))
+                .collect()
+        }
+
+        async fn stop(mut self) -> Vec<Change> {
+            let _ = self.stop.take().unwrap().send(());
+            tokio::time::timeout(PROBE_TIMEOUT, self.served)
+                .await
+                .expect("the sidecar ends")
+                .unwrap()
+                .unwrap();
+            self.changes.lock().unwrap().clone()
+        }
+    }
+
+    /// servers.md rule 31, TASK-426 #4, TASK-405: with the store away the sidecar turns not
+    /// ready and stays alive (its socket answers), and ready again once the store is back;
+    /// each change is handed to the host with the store's reason.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn servers_rule_31_a_store_away_is_not_ready_and_alive() {
+        let running = start("away", Listener::Unix).await;
+        *running.failing.lock().unwrap() = Some(BackendErrorKind::Unavailable);
+        running.until(false).await;
+        *running.failing.lock().unwrap() = None;
+        running.until(true).await;
+        assert_eq!(
+            running.changes(),
+            [(None, true), (Some(true), false), (Some(false), true)]
+        );
+        let changes = running.stop().await;
+        assert_eq!(changes[1].reason, "failing");
+    }
+
+    /// servers.md rule 31, TASK-426 #4: every session busy is the store answering others;
+    /// the sidecar stays ready.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn servers_rule_31_every_session_busy_is_ready() {
+        let running = start("busy", Listener::Unix).await;
+        *running.failing.lock().unwrap() = Some(BackendErrorKind::Busy);
+        for _ in 0..10 {
+            assert!(running.probe().await.unwrap());
+            tokio::time::sleep(INTERVAL).await;
+        }
+        assert_eq!(running.changes(), [(None, true)]);
+        running.stop().await;
+    }
+
+    /// servers.md rule 31, TASK-426 #1: while the store hangs every probe answers within its
+    /// timeout, and the sidecar turns not ready once a check found no answer within its
+    /// round; a hanging check is not started again on top of itself, and when the store
+    /// answers again the sidecar is ready again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn task_426_1_a_probe_answers_within_its_timeout_while_the_store_hangs() {
+        let running = start("hangs", Listener::Unix).await;
+        running.checking.close();
+        running.until(false).await;
+        let reason = running.changes.lock().unwrap()[1].reason.clone();
+        assert!(reason.contains("did not answer within"), "{reason}");
+        running.checking.open();
+        running.until(true).await;
+        assert_eq!(
+            running.changes(),
+            [(None, true), (Some(true), false), (Some(false), true)]
+        );
+        running.stop().await;
+    }
+
+    /// TASK-426 #3: the interface's `HealthCheck` reads the kept state: it answers at once
+    /// while the store hangs, and says what the background check found.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn task_426_3_health_check_answers_from_the_kept_state() {
+        let store = backend();
+        let checking = Arc::clone(&store.checking);
+        let state = Arc::new(HealthState::new(INTERVAL));
+        let service = Service {
+            proxy: Arc::new(HsmProxy::start(store, &all()).unwrap()),
+            state: Arc::clone(&state),
+        };
+        checking.close();
+        let ask = || async {
+            tokio::time::timeout(
+                Duration::from_millis(500),
+                service.health_check(Request::new(HealthCheckRequest {})),
+            )
+            .await
+            .expect("answered without asking the store")
+            .unwrap()
+            .into_inner()
+        };
+        assert_eq!(ask().await.status, i32::from(ServingStatus::NotServing));
+        state.record(
+            Outcome {
+                serving: true,
+                reason: String::new(),
+            },
+            Instant::now(),
+        );
+        let health = ask().await;
+        assert_eq!(health.status, i32::from(ServingStatus::Serving));
+        assert_eq!(health.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(health.hsm_info, "memory, for tests");
+        checking.open();
+    }
+
+    /// TASK-426 #2: on shutdown a `Watch` is told NOT_SERVING and ends, so that it does not
+    /// hold the graceful shutdown, and the host is told the change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn task_426_2_ending_tells_a_watch_not_serving_and_ends_it() {
+        use health_pb::health_check_response::ServingStatus as Probe;
+        use health_pb::health_client::HealthClient;
+
+        let running = start("watch", Listener::Unix).await;
+        let channel = connect(&running.socket).await.unwrap();
+        let mut watch = HealthClient::new(channel)
+            .watch(health_pb::HealthCheckRequest {
+                service: SERVICE_NAME.to_owned(),
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        let first = watch.message().await.unwrap().unwrap();
+        assert_eq!(first.status, i32::from(Probe::Serving));
+        let ending = tokio::spawn(async move {
+            let mut seen = Vec::new();
+            while let Ok(Some(message)) = watch.message().await {
+                seen.push(message.status);
+            }
+            seen
+        });
+        let changes = running.stop().await;
+        assert_eq!(ending.await.unwrap(), [i32::from(Probe::NotServing)]);
+        let last = changes.last().unwrap();
+        assert_eq!((last.from, last.to), (Some(true), false));
+        assert_eq!(last.reason, "the sidecar is ending");
+    }
+
+    /// TASK-426 #2: beside a TCP listener, while a call in flight keeps the server draining
+    /// after SIGTERM, the health socket still answers (live) and says NOT_SERVING (not ready).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn task_426_2_while_ending_the_sidecar_is_alive_and_not_ready() {
+        let address = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap();
+        let mut running = start("ending", |probe| Listener::Plaintext { address, probe }).await;
+        running.signing.close();
+        let channel = tonic::transport::Endpoint::from_shared(format!("http://{address}"))
+            .unwrap()
+            .connect()
+            .await
+            .unwrap();
+        let in_flight = tokio::spawn(async move {
+            let mut grpc = tonic::client::Grpc::new(channel);
+            grpc.ready().await.unwrap();
+            grpc.unary::<_, proto::SignResponse, _>(
+                Request::new(proto::SignRequest {
+                    key_id: "sig-p256".to_owned(),
+                    data: vec![1; 32],
+                    algorithm: DigestAlgorithm::None.into(),
+                }),
+                "/gematik.zetaguard.hsmproxy.v1.HsmProxyService/Sign"
+                    .parse()
+                    .unwrap(),
+                tonic_prost::ProstCodec::default(),
+            )
+            .await
+        });
+        // The call reaches the store, where it hangs.
+        tokio::time::sleep(INTERVAL * 4).await;
+        let _ = running.stop.take().unwrap().send(());
+        tokio::time::sleep(INTERVAL * 2).await;
+        assert!(
+            !running.served.is_finished(),
+            "the call in flight is drained"
+        );
+        assert!(!running.probe().await.expect("alive while ending"));
+        running.signing.open();
+        assert!(
+            in_flight.await.unwrap().is_ok(),
+            "the call in flight is answered"
+        );
+        tokio::time::timeout(PROBE_TIMEOUT, running.served)
+            .await
+            .expect("the sidecar ends")
+            .unwrap()
+            .unwrap();
     }
 }

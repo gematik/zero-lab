@@ -60,7 +60,7 @@ The binary `hsm-proxy` is configured by its environment:
 | `HSM_PROXY_GCM_IV` | `random` (C_GenerateRandom, which SoftHSM2 needs) or `token` (an HSM that makes the IV, as in FIPS mode) |
 | `HSM_PROXY_SESSIONS` | sessions on the token, default 4 |
 | `HSM_PROXY_SESSION_WAIT_MS` | how long a call waits for a free session before UNAVAILABLE, default 2000 |
-| `HSM_PROXY_HEALTH_INTERVAL_MS` | how often `grpc.health.v1` asks the token, default 5000 |
+| `HSM_PROXY_HEALTH_INTERVAL_MS` | how often the background check asks the token, default 5000; a check is bounded to it and at most 3 s |
 
 A key of the list that is not on the token, or not fit for its kind (extractable, of another
 kind, without its one use), stops the start, as does a token that does not offer the mechanism
@@ -110,11 +110,25 @@ directory (`$TMPDIR/hsm-proxy-health.sock`) for them; over mTLS, `grpc.health.v1
 listener answers without a client certificate, and every call of the interface needs one
 of the allowlist:
 
-- `hsm-proxy health ready` exits 0 if `grpc.health.v1` reports SERVING. The sidecar asks
-  the token every `HSM_PROXY_HEALTH_INTERVAL_MS` and reports SERVING or NOT_SERVING; every
-  session being busy counts as SERVING. A probe reads that state and never takes a session.
+- `hsm-proxy health ready` exits 0 if `grpc.health.v1` reports SERVING. A background
+  check asks the token every `HSM_PROXY_HEALTH_INTERVAL_MS` and keeps what it found; every
+  session being busy counts as SERVING. A check is bounded to the interval and at most 3 s:
+  a token that does not answer within it counts as NOT_SERVING, and a check still running
+  is not started again on top of it. A state older than three intervals is NOT_SERVING. A
+  probe, `grpc.health.v1` and the interface's `HealthCheck` read the kept state and never
+  take a session, so they answer within their timeout while the token hangs.
 - `hsm-proxy health live` exits 0 if the socket answers at all. A restart does not bring
   back an HSM, so liveness does not ask the token.
+- On SIGTERM the sidecar reports NOT_SERVING before its listener closes, ends every `Watch`
+  of `grpc.health.v1` with it, and lets the calls in flight finish. Beside a TCP listener
+  the health socket answers until the process ends.
+- Each change of the state, the first after start included, is one JSON line on stdout:
+  `{"time":…,"level":"WARN","msg":"health changed","from":"SERVING","to":"NOT_SERVING","reason":…}`,
+  `from` being `STARTING` for the first, `INFO` when it turns SERVING. The reason names the operation and the PKCS#11
+  return code, never data, a PIN or key material.
+
+The images declare the same as Docker's `HEALTHCHECK` (`/hsm-proxy health ready`), so Docker
+and compose ask what Kubernetes asks.
 
 ```yaml
 initContainers:
@@ -131,9 +145,11 @@ only if it is of the kind listed and sensitive and not extractable; a certificat
 it certifies the key that signs.
 
 Not here yet: access by component and `key_id` (A_28830) beyond the listener's allowlist,
-a peer check on the socket (rule 8), metrics and a log line on a change of health (rule 31), certificate chains
+a peer check on the socket (rule 8), certificate chains
 beyond the end entity, P-521 and the brainpool curves in the interface, fuzz targets for
-the keys file and the public point (TASK-397).
+the keys file and the public point (TASK-397). The sidecar exports no metrics, by the
+maintainer's decision (TASK-405): the workload that calls it counts what it used, in its own
+metrics, and a change of health is the log line above.
 
 ## Attestation to the HSM
 

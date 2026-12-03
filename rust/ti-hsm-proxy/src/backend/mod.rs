@@ -202,11 +202,12 @@ pub trait KeyBackend: Send + Sync {
     /// A [`BackendError`] naming the key.
     fn certificate(&self, key_id: &str) -> Result<Option<Vec<u8>>, BackendError>;
 
-    /// Whether the store answers now, as the user the keys need.
+    /// Whether the store answers now, as the user the keys need, and what answered: a few
+    /// words for the log line of a change of health, naming no data.
     ///
     /// # Errors
     ///
     /// [`BackendErrorKind::Busy`] when every connection is in use, which counts as
     /// answering; [`BackendErrorKind::Unavailable`] when it does not answer.
-    fn check(&self) -> Result<(), BackendError>;
+    fn check(&self) -> Result<String, BackendError>;
 }

@@ -74,6 +74,13 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   JSONHandler (`time`, `level`, `msg`, then the attributes), the values as attributes:
   `ti_hsm_proxy::log`, on serde_json and jiff, no new crate (TASK-484). `hsm-proxy health`
   and usage stay plain text on stderr.
+- Health is kept, never asked by a probe (servers.md rule 31, TASK-426): the background check
+  is bounded (the interval, at most 3 s) and not started twice while the token hangs; a state
+  older than three intervals is NOT_SERVING; `grpc.health.v1` and the interface's
+  `HealthCheck` read the kept state without a session; on SIGTERM the sidecar is NOT_SERVING
+  before its listener closes, and a `Watch` ends. The images declare `HEALTHCHECK`.
+- Each change of health is one JSON line on stdout with the old and new state and the reason
+  (rule 31, TASK-405). No metrics: the calling workload counts what it used.
 
 ### jwz
 
