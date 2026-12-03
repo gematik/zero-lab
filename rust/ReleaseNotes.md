@@ -51,6 +51,12 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   vendor's module. The sidecar hashes a message itself and asks a token for `CKM_ECDSA` and
   `CKM_AES_GCM` only, and does not start if the token lacks the one a listed key needs
   (TASK-477).
+- Tried against Utimaco's CryptoServer simulator (`just hsm-proxy-utimaco`, SDK of a registered
+  download, private machines only; TASK-389 #8). Two faults found there, fixed for every token:
+  a ciphertext that does not authenticate is INVALID_ARGUMENT whatever code the token uses
+  (Utimaco says `CKR_SIGNATURE_INVALID`; it was INTERNAL), and a session an operation failed on
+  is replaced, since Utimaco keeps a failed decryption open and refused every later one on that
+  session. Findings in `docs/utimaco.md`.
 
 ### jwz
 

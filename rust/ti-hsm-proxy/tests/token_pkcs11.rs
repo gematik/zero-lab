@@ -72,6 +72,12 @@ fn return_code<T: std::fmt::Debug>(result: Result<T, Error>) -> Option<RvError> 
     result.expect_err("the token refused").return_code()
 }
 
+fn not_authentic<T: std::fmt::Debug>(result: Result<T, Error>) -> bool {
+    let refused = result.expect_err("the token refused");
+    eprintln!("not authentic: {refused}");
+    refused.not_authentic()
+}
+
 /// Verifies `signature` (r and s) of `key` over `digest` with an implementation that is
 /// not the token's.
 fn verifies(token: &Token, key: &SigningKey, digest: &[u8], signature: &[u8]) -> bool {
@@ -124,7 +130,7 @@ fn task_389_7_the_token_lists_the_mechanisms_the_interface_needs() {
 
 /// TASK-389 #4: a signing key is made on the token sensitive and not extractable, and has
 /// been so from the start; it signs and does nothing else, and the token refuses another
-/// use with CKR_KEY_FUNCTION_NOT_PERMITTED.
+/// use as one the key does not have.
 #[test]
 #[ignore = "needs TI_HSM_PKCS11_MODULE_PATH: just hsm-proxy-softhsm2"]
 fn task_389_4_a_signing_key_stays_on_the_token_and_only_signs() {
@@ -133,15 +139,22 @@ fn task_389_4_a_signing_key_stays_on_the_token_and_only_signs() {
         let key = token
             .signing_key(&format!("only-signs-{curve:?}"), curve)
             .unwrap();
+        // PKCS#11 defines CKA_ENCRYPT and CKA_WRAP for public and secret keys, not for a
+        // private key: SoftHSM2 does not report them, Utimaco CryptoServer reports them true.
+        // What a private key may do is what the token refuses below.
+        let facts = KeyFacts {
+            encrypt: None,
+            wrap: None,
+            ..token.signing_key_facts(&key).unwrap()
+        };
         assert_eq!(
-            token.signing_key_facts(&key).unwrap(),
+            facts,
             KeyFacts {
                 sensitive: Some(true),
                 always_sensitive: Some(true),
                 extractable: Some(false),
                 never_extractable: Some(true),
                 sign: Some(true),
-                // SoftHSM2 does not report CKA_ENCRYPT and CKA_WRAP of a private key.
                 encrypt: None,
                 decrypt: Some(false),
                 wrap: None,
@@ -150,10 +163,20 @@ fn task_389_4_a_signing_key_stays_on_the_token_and_only_signs() {
             },
             "{curve:?}"
         );
-        assert_eq!(
-            return_code(token.misuse_signing_key(&key)),
-            Some(RvError::KeyFunctionNotPermitted),
-            "{curve:?}"
+        // Refused as a use the key does not have: SoftHSM2 says CKR_KEY_FUNCTION_NOT_PERMITTED,
+        // Utimaco CryptoServer CKR_MECHANISM_INVALID, since AES-GCM is no mechanism of an EC key.
+        let refused = return_code(token.misuse_signing_key(&key));
+        eprintln!("a signing key asked to encrypt: {refused:?}");
+        assert!(
+            matches!(
+                refused,
+                Some(
+                    RvError::KeyFunctionNotPermitted
+                        | RvError::MechanismInvalid
+                        | RvError::KeyTypeInconsistent
+                )
+            ),
+            "{curve:?}: {refused:?}"
         );
     }
 }
@@ -251,7 +274,8 @@ fn task_389_5_brainpool_p256r1_is_a_curve_this_token_signs_on() {
 
 /// TASK-389 #5: AES-256-GCM encrypts and decrypts with and without associated data and for
 /// an empty plaintext; the tag is 16 bytes and the IV 12. Another associated data, a
-/// changed tag or a changed ciphertext is refused with CKR_ENCRYPTED_DATA_INVALID.
+/// changed tag or a changed ciphertext is refused as not authentic, with the code the token
+/// uses for it ([`Error::not_authentic`]).
 #[test]
 #[ignore = "needs TI_HSM_PKCS11_MODULE_PATH: just hsm-proxy-softhsm2"]
 fn task_389_5_aes_gcm_authenticates_the_associated_data() {
@@ -267,34 +291,30 @@ fn task_389_5_aes_gcm_authenticates_the_associated_data() {
         assert_eq!(sealed.ciphertext.len(), plaintext.len());
         assert_eq!(token.decrypt(&key, &sealed, aad).unwrap(), plaintext);
 
-        assert_eq!(
-            return_code(token.decrypt(&key, &sealed, b"row 18")),
-            Some(RvError::EncryptedDataInvalid)
-        );
+        // Each refusal on a session of its own: a failed decryption may leave the session
+        // unsettled (Token::unsettled), which the pool, not this suite, repairs.
+        assert!(not_authentic(
+            self::token().decrypt(&key, &sealed, b"row 18")
+        ));
         let mut tag = sealed.clone();
         tag.tag[0] ^= 1;
-        assert_eq!(
-            return_code(token.decrypt(&key, &tag, aad)),
-            Some(RvError::EncryptedDataInvalid)
-        );
+        assert!(not_authentic(self::token().decrypt(&key, &tag, aad)));
         if !plaintext.is_empty() {
             let mut ciphertext = sealed.clone();
             ciphertext.ciphertext[0] ^= 1;
-            assert_eq!(
-                return_code(token.decrypt(&key, &ciphertext, aad)),
-                Some(RvError::EncryptedDataInvalid)
-            );
+            assert!(not_authentic(self::token().decrypt(&key, &ciphertext, aad)));
         }
     }
 }
 
 /// TASK-389 #5: who makes the IV. Two random IVs differ; a given IV gives the same output
-/// twice, which a test that compares output needs. SoftHSM2 does not make the IV: given the
-/// all-zero buffer it encrypts under it and leaves it as it was, and the adapter refuses the
-/// result rather than hand out a ciphertext under a fixed IV.
+/// twice, which a test that compares output needs. Asked to make the IV, a token either
+/// makes one that decrypts, or, as SoftHSM2 and Utimaco CryptoServer do, encrypts under
+/// the all-zero buffer it was given and leaves it as it was; the adapter then refuses the
+/// result rather than hand out a ciphertext under a fixed IV. The line printed says which.
 #[test]
 #[ignore = "needs TI_HSM_PKCS11_MODULE_PATH: just hsm-proxy-softhsm2"]
-fn task_389_5_softhsm2_makes_no_gcm_iv_and_the_adapter_says_so() {
+fn task_389_5_who_makes_the_gcm_iv_and_a_fixed_iv_is_refused() {
     let token = token();
     let key = token.key_encryption_key("iv").unwrap();
     let (one, two) = (
@@ -309,10 +329,17 @@ fn task_389_5_softhsm2_makes_no_gcm_iv_and_the_adapter_says_so() {
     );
 
     let throwaway = token.key_encryption_key("iv-from-token").unwrap();
-    assert!(matches!(
-        token.encrypt(&throwaway, b"x", b"", Iv::FromToken),
-        Err(Error::Unexpected { .. })
-    ));
+    match token.encrypt(&throwaway, b"x", b"", Iv::FromToken) {
+        Ok(sealed) => {
+            eprintln!("the token makes the GCM IV: HSM_PROXY_GCM_IV=token");
+            assert_ne!(sealed.iv, [0; 12]);
+            assert_eq!(token.decrypt(&throwaway, &sealed, b"").unwrap(), b"x");
+        }
+        Err(Error::Unexpected { .. }) => {
+            eprintln!("the token makes no GCM IV: HSM_PROXY_GCM_IV=random");
+        }
+        Err(other) => panic!("neither an IV nor the zero IV: {other}"),
+    }
 }
 
 /// TASK-389 #3: a key that is asked for and not there is made, and asked for again is the
@@ -390,7 +417,7 @@ fn task_389_an_error_names_the_operation_the_key_and_the_return_code() {
         .to_string();
     assert!(error.contains("decrypt"), "{error}");
     assert!(error.contains("named-in-errors"), "{error}");
-    assert!(error.contains("EncryptedDataInvalid"), "{error}");
+    assert!(error.contains("PKCS#11 "), "{error}");
     assert!(!error.contains("in-no-error"), "{error}");
 }
 
@@ -472,5 +499,37 @@ fn task_389_4_a_found_key_that_is_not_what_was_asked_is_refused() {
             matches!(refused, Err(Error::KeyMismatch { .. })),
             "{refused:?}"
         );
+    }
+}
+
+/// TASK-389 #8: a decryption that fails leaves the next one on the same pool working. The
+/// session it failed on is unsettled and replaced: Utimaco CryptoServer keeps a failed
+/// decryption open on its session, and every later one there fails with CKR_ARGUMENTS_BAD.
+#[test]
+#[ignore = "needs TI_HSM_PKCS11_MODULE_PATH: just hsm-proxy-softhsm2"]
+fn task_389_8_a_failed_decryption_does_not_spoil_the_session_for_the_next() {
+    let wait = Duration::from_secs(5);
+    let pool = module()
+        .pool(TOKEN, &user_pin(), NonZeroUsize::new(1).unwrap())
+        .unwrap();
+    let key = pool
+        .with(wait, |token| token.key_encryption_key("after-a-failure"))
+        .unwrap();
+    let sealed = pool
+        .with(wait, |token| {
+            token.encrypt(&key, b"a data key", b"row 1", Iv::Random)
+        })
+        .unwrap();
+    for _ in 0..2 {
+        let refused = pool
+            .with(wait, |token| {
+                let refused = token.decrypt(&key, &sealed, b"row 2");
+                assert!(token.unsettled());
+                refused
+            })
+            .unwrap_err();
+        assert!(refused.not_authentic(), "{refused}");
+        let opened = pool.with(wait, |token| token.decrypt(&key, &sealed, b"row 1"));
+        assert_eq!(opened.unwrap(), b"a data key");
     }
 }

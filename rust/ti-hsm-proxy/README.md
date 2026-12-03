@@ -26,6 +26,7 @@ tests.
 ```console
 just hsm-proxy-simulator   # hsm-provision, then hsm-proxy, on a fresh SoftHSM2 token: one command
 just hsm-proxy-softhsm2    # the suites against a token: SoftHSM2 2.7, or TI_HSM_PKCS11_MODULE_PATH
+just hsm-proxy-utimaco     # the same suites against Utimaco's simulator, with UTIMACO_SDK_ZIP (vendor/utimaco)
 just hsm-proxy-codegen     # regenerate src/generated and tests/generated from proto/
 ```
 

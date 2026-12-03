@@ -870,6 +870,66 @@ hsm-proxy-softhsm2:
 hsm-proxy-simulator:
     @just _softhsm2 'cargo build -q -p ti-hsm-proxy --bins --features simulator && HSM_PROXY_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_PROXY_TOKEN_LABEL=hsm-proxy-simulator HSM_PROXY_USER_PIN_PATH="$SOFTHSM_DIR/user-pin" HSM_PROXY_GCM_IV=random HSM_PROXY_KEYS_PATH="${HSM_PROXY_KEYS_PATH:-ti-hsm-proxy/simulator/keys.json}" HSM_PROXY_LISTEN_URL="${HSM_PROXY_LISTEN_URL:-unix://$SOFTHSM_DIR/hsm-proxy.sock}" target/debug/hsm-provision -- target/debug/hsm-proxy'
 
+# ti-hsm-proxy's suites against Utimaco's CryptoServer simulator (TASK-389 #8), on a private
+# machine only: UTIMACO_SDK_ZIP names the SDK archive of a registered download (its EULA allows
+# test and evaluation, no redistribution), checked by its SHA-256. The simulator needs an x86_64
+# kernel: UTIMACO_DOCKER_CONTEXT names a Docker that has one (default: the current context; on
+# Apple Silicon an emulated VM, ti-hsm-proxy/vendor/utimaco/README.md), and the suites are built
+# for linux/amd64 on HSM_PROXY_AMD64_DOCKER_CONTEXT (default: the same). Nothing is pushed.
+hsm-proxy-utimaco:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    zip="${UTIMACO_SDK_ZIP:?UTIMACO_SDK_ZIP: the archive CryptoServer-SDK-V4.40.0.2.zip}"
+    expected=4479c5ececcee99b6adbb792ea8a35d74747a9a414fd81a4bc84323e7f42a099
+    actual=$( (sha256sum "$zip" 2>/dev/null || shasum -a 256 "$zip") | cut -d' ' -f1)
+    if [ "$actual" != "$expected" ]; then
+        echo "$zip: SHA-256 $actual, not the SDK V4.40.0.2 this harness was made for" >&2
+        exit 1
+    fi
+    run="${UTIMACO_DOCKER_CONTEXT:-$(docker context show)}"
+    build="${HSM_PROXY_AMD64_DOCKER_CONTEXT:-$run}"
+    rust=rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
+    debian=debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+    dir=$(mktemp -d)
+    container="hsm-proxy-utimaco-$$"
+    # The SDK's files are extracted read-only, so they are made writable before removal.
+    trap 'docker --context "$run" rm -f "$container" >/dev/null 2>&1 || true; chmod -R u+w "$dir"; rm -rf "$dir"' EXIT
+    unzip -q "$zip" 'Software/Linux/Simulator/*' 'Software/Linux/x86-64/Administration/*' \
+        'Software/Linux/x86-64/Crypto_APIs/PKCS11_R3/lib/*' -d "$dir/sdk"
+    echo "==> image hsm-proxy-utimaco:local on $run"
+    docker --context "$run" build -q --build-context sdk="$dir/sdk" -t hsm-proxy-utimaco:local \
+        ti-hsm-proxy/vendor/utimaco >/dev/null
+    echo "==> suites for linux/amd64 on $build"
+    docker --context "$build" run --rm --platform linux/amd64 -v "$PWD":/src:ro \
+        -v hsm-proxy-amd64-target:/target -v hsm-proxy-amd64-cargo:/usr/local/cargo/registry \
+        -e CARGO_TARGET_DIR=/target -w /src "$rust" \
+        cargo test --locked -p ti-hsm-proxy --features conformance,simulator --no-run \
+        --message-format=json 2>/dev/null \
+        | jq -r 'select(.reason == "compiler-artifact" and .target.kind == ["test"] and (.target.name | endswith("_pkcs11"))) | "\(.target.name) \(.executable)"' \
+        > "$dir/suites"
+    mkdir "$dir/suites.d"
+    while read -r name path; do
+        docker --context "$build" run --rm --platform linux/amd64 -v hsm-proxy-amd64-target:/target \
+            "$debian" cat "$path" > "$dir/suites.d/$name"
+    done < "$dir/suites"
+    chmod +x "$dir/suites.d"/*
+    docker --context "$run" run -d --name "$container" hsm-proxy-utimaco:local >/dev/null
+    docker --context "$run" cp "$dir/suites.d/." "$container:/suites" >/dev/null
+    tries=0
+    until docker --context "$run" exec "$container" test -s /opt/utimaco/cs_pkcs11_R3.cfg 2>/dev/null; do
+        tries=$((tries + 1))
+        if [ "$tries" -gt 120 ]; then docker --context "$run" logs "$container" >&2; exit 1; fi
+        sleep 1
+    done
+    # The token suite on one thread, as with SoftHSM2; the others as they are.
+    status=0
+    for suite in token_pkcs11 grpc_pkcs11 recovery_pkcs11 tcp_pkcs11 provision_pkcs11; do
+        threads=(); [ "$suite" = token_pkcs11 ] && threads=(--test-threads 1)
+        echo "==> $suite"
+        docker --context "$run" exec -w /suites "$container" "./$suite" --ignored ${threads[@]+"${threads[@]}"} || status=1
+    done
+    exit "$status"
+
 # ti-hsm-proxy's gRPC code from its proto/ (tonic-prost-build on protox, no protoc); the
 # generated file is committed, so building the sidecar needs neither (TASK-389)
 hsm-proxy-codegen:

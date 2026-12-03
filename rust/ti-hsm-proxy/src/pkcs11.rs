@@ -21,6 +21,7 @@
  * find details in the "Readme" file.
  */
 
+use std::cell::Cell;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -114,6 +115,23 @@ impl Error {
         )
     }
 
+    /// Whether a decryption met a ciphertext, IV, tag or associated data that do not
+    /// authenticate. Tokens say so with different codes: SoftHSM2 with
+    /// `CKR_ENCRYPTED_DATA_INVALID`, Utimaco CryptoServer (SDK 4.40) with
+    /// `CKR_SIGNATURE_INVALID`, a token of PKCS#11 3.0 with `CKR_AEAD_DECRYPT_FAILED`.
+    #[must_use]
+    pub fn not_authentic(&self) -> bool {
+        matches!(
+            self.return_code(),
+            Some(
+                RvError::EncryptedDataInvalid
+                    | RvError::EncryptedDataLenRange
+                    | RvError::SignatureInvalid
+                    | RvError::UnknownErrorCode(CKR_AEAD_DECRYPT_FAILED)
+            )
+        )
+    }
+
     /// The PKCS#11 return code, if the module returned one.
     #[must_use]
     pub fn return_code(&self) -> Option<RvError> {
@@ -123,6 +141,9 @@ impl Error {
         }
     }
 }
+
+/// PKCS#11 3.0's code for an AEAD tag that does not verify, which cryptoki 0.12 does not name.
+const CKR_AEAD_DECRYPT_FAILED: core::ffi::c_ulong = 0x35;
 
 fn code(rv: Option<RvError>, detail: &str) -> String {
     match rv {
@@ -425,6 +446,7 @@ fn open_on(pkcs11: &Pkcs11, slot: Slot, user_pin: &AuthPin) -> Result<Token, Err
         pkcs11: pkcs11.clone(),
         slot,
         session,
+        unsettled: Cell::new(false),
     })
 }
 
@@ -434,6 +456,7 @@ pub struct Token {
     pkcs11: Pkcs11,
     slot: Slot,
     session: Session,
+    unsettled: Cell<bool>,
 }
 
 fn mismatch(label: &str, reason: &'static str) -> Error {
@@ -478,8 +501,29 @@ const GCM_TAG_LEN: usize = 16;
 const GCM_TAG_BITS: u64 = 128;
 
 impl Token {
+    /// Whether an operation failed on this session after it began, so that the session may
+    /// still hold it: PKCS#11 says a failed `C_Decrypt` ends its operation, but Utimaco
+    /// CryptoServer (SDK 4.40) keeps it, and every later decryption on the session fails with
+    /// `CKR_ARGUMENTS_BAD`. Such a session is closed, which ends any operation on every token,
+    /// and replaced ([`crate::Pool`]).
+    #[must_use]
+    pub fn unsettled(&self) -> bool {
+        self.unsettled.get()
+    }
+
+    /// Marks the session unsettled when `error` is made from a failure.
+    fn unsettle<'a>(
+        &'a self,
+        error: impl FnOnce(Cryptoki) -> Error + 'a,
+    ) -> impl FnOnce(Cryptoki) -> Error + 'a {
+        move |e| {
+            self.unsettled.set(true);
+            error(e)
+        }
+    }
+
     /// A new session on the same token, logged in as the user: what replaces a session that
-    /// was lost ([`Error::session_lost`]).
+    /// was lost ([`Error::session_lost`]) or left unsettled ([`Token::unsettled`]).
     ///
     /// # Errors
     ///
@@ -1028,7 +1072,7 @@ impl Token {
         let signature = self
             .session
             .sign(&Mechanism::Ecdsa, key.private, digest)
-            .map_err(key_error("sign", &key.label))?;
+            .map_err(self.unsettle(key_error("sign", &key.label)))?;
         if signature.len() != 2 * key.curve.field_len() {
             return Err(Error::Unexpected {
                 key: key.label.clone(),
@@ -1066,7 +1110,7 @@ impl Token {
                 .map_err(key_error("set the GCM parameters", &key.label))?;
             self.session
                 .encrypt(&Mechanism::AesGcm(params), key.handle, plaintext)
-                .map_err(key_error("encrypt", &key.label))?
+                .map_err(self.unsettle(key_error("encrypt", &key.label)))?
         };
         if matches!(iv, Iv::FromToken) && iv_buffer.iter().all(|&b| b == 0) {
             return Err(Error::Unexpected {
@@ -1111,7 +1155,7 @@ impl Token {
             .map_err(key_error("set the GCM parameters", &key.label))?;
         self.session
             .decrypt(&Mechanism::AesGcm(params), key.handle, &input)
-            .map_err(key_error("decrypt", &key.label))
+            .map_err(self.unsettle(key_error("decrypt", &key.label)))
     }
 
     #[cfg(feature = "conformance")]
