@@ -12,9 +12,9 @@ can offer less than its simulator.
 |---|---|
 | SDK | CryptoServer SDK V4.40.0.2, archive SHA-256 `4479c5ec…a099` |
 | Simulator | `bl_sim5`, boot loader 5.01.5.4 of February 2021, model Se-Series Gen2, in HSD mode (several connections) |
-| PKCS#11 library | `libcs_pkcs11_R3.so`, x86_64, reached over TCP on port 3001 of the simulator |
-| Host | the simulator in a container of an x86_64 VM emulated by qemu on an M3 Pro; the suites built for linux/amd64 |
-| Sidecar | `HSM_PROXY_GCM_IV=random`, the module and its configuration (`CS_PKCS11_R3_CFG`) as for any other |
+| PKCS#11 library | `libcs_pkcs11_R3.so`, "CryptoServer PKCS#11 Library R3 1.3 (PKCS#11 3.0)" by `C_GetInfo`, x86_64, mounted read-only and loaded by its SHA-256; it reaches the simulator over TCP on the container's loopback |
+| Host | simulator and `hsm-proxy` in one container with `--network none`, port 3001 never exposed, in an x86_64 VM emulated by qemu on an M3 Pro; binaries built for linux/amd64 |
+| Sidecar | the binary `hsm-proxy`, unchanged: `HSM_PROXY_GCM_IV=random`, the module, its hash and its configuration (`CS_PKCS11_R3_CFG`) as for any other |
 
 No change of the sidecar was needed to load the library, log in, find keys and serve the
 interface. Two findings changed the PKCS#11 backend for every token (below).
@@ -54,8 +54,6 @@ interface. Two findings changed the PKCS#11 backend for every token (below).
   ceremony sets.
 - Throughput: the simulator ran under full emulation (the token suite in 77 s against 2 s on
   SoftHSM2 natively); no number here says anything about an HSM.
-- The binary `hsm-proxy` itself against the library: the suites drive the same code (adapter,
-  backend, core, gRPC transport) in process, not the binary with its configuration.
 - A restart of the simulator under a running sidecar; the recovery path is the one a logout
   takes.
 - P-521, which the simulator lists among its curves and the interface does not name.

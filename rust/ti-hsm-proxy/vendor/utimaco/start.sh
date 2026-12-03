@@ -1,10 +1,10 @@
 #!/bin/sh
-# Starts the simulator, waits for it, creates the administrator AD that the PKCS#11 library
-# logs in by itself when a token is initialised (CryptoServer PKCS#11 R3 DevGuide 9.2.5),
-# writes the library's configuration and runs the command. With AD, C_InitToken works for a
-# caller that knows no CryptoServer administrator, which is how the suites provision their
-# tokens through the same generic path as SoftHSM2's. TEST-ONLY: the simulator's default ADMIN
-# key and AD's password protect nothing.
+# Starts the simulator on the container's loopback, waits for it, creates the administrator AD
+# that the PKCS#11 library logs in by itself when a token is initialised (cs_pkcs11_R3.cfg),
+# and runs the command: hsm-provision, then hsm-proxy, or a suite. With AD, C_InitToken works
+# for a caller that knows no CryptoServer administrator, which is how the suites and
+# hsm-provision provision their tokens through the same generic path as on SoftHSM2. TEST-ONLY:
+# the simulator's default ADMIN key and AD's password protect nothing.
 set -eu
 ad_password=ad-password-TEST-ONLY
 dev=3001@127.0.0.1
@@ -24,11 +24,5 @@ if ! /opt/utimaco/bin/csadm Dev=$dev ListUser | grep -q '^AD '; then
     /opt/utimaco/bin/csadm Dev=$dev LogonSign=ADMIN,/opt/utimaco/key/ADMIN.key \
         "AddUser=AD,20000000{CXI_GROUP=*},hmacpwd,$ad_password" >/dev/null
 fi
-{
-    printf '[Global]\nLogging = 0\nSlotCount = 10\nKeepAlive = true\n'
-    printf '[CryptoServer]\nDevice = TCP:%s\n' "$dev"
-    for slot in 0 1 2 3 4 5 6 7 8 9; do
-        printf '[Slot]\nSlotNumber = %s\nAD = "HMACPwd=#%s"\n' "$slot" "$ad_password"
-    done
-} >"$CS_PKCS11_R3_CFG"
+touch /tmp/simulator.ready
 exec "$@"
