@@ -90,6 +90,15 @@ The keys are provisioned with the vendor's tools: the sidecar makes no key, and 
 start if a listed key is missing, of another kind, or extractable, or if the token does not
 offer `CKM_ECDSA` or `CKM_AES_GCM` for it. Those two mechanisms are all it asks of a token.
 
+## Test HSM, not for production
+
+For development and test operation there is a central test HSM, SoftHSM2 behind one p11-kit
+server, which sidecars reach through `p11-kit-client.so`, in a pod or across pods through a
+plaintext forwarder the operator accepts ([test-hsm](../test-hsm/README.md)). It holds test
+keys only: p11-kit authenticates no caller, and the leg across pods is plaintext. In
+production the sidecar loads the vendor's module, and the vendor's network HSM authenticates,
+encrypts and stays available on its own.
+
 ## What was verified of each vendor's terms
 
 Researched 2026-11-19 from the vendors' own pages; the sources are in TASK-389. Nothing here is

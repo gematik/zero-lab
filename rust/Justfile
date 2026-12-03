@@ -875,10 +875,17 @@ hsm-proxy-simulator:
 # current Docker, natively (linux/arm64 or linux/amd64). Then: the two sidecars serve the same
 # keys (shared_pkcs11), and the suites against a token pass through p11-kit-client.so. All goes
 # at the end; `docker compose -f ti-hsm-proxy/test-hsm/compose.yaml up` keeps it running.
-hsm-proxy-test-hsm:
+# With `tcp`, the HSM and each connector are separate "pods" joined only by socat forwarders in
+# plaintext the operator accepts (compose.tcp.yaml, TASK-482), as across nodes in a cluster.
+hsm-proxy-test-hsm transport="unix":
     #!/usr/bin/env bash
     set -euo pipefail
-    compose=(docker compose -f ti-hsm-proxy/test-hsm/compose.yaml)
+    case "{{transport}}" in
+        unix) file=compose.yaml; project=hsm-proxy-test-hsm; p11=p11 ;;
+        tcp) file=compose.tcp.yaml; project=hsm-proxy-test-hsm-tcp; p11=p11-tests ;;
+        *) echo "transport: unix or tcp" >&2; exit 2 ;;
+    esac
+    compose=(docker compose -f "ti-hsm-proxy/test-hsm/$file")
     rust=rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
     dir=$(mktemp -d)
     trap 'P11_KIT_CLIENT_SHA256=down "${compose[@]}" down -v >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
@@ -889,7 +896,7 @@ hsm-proxy-test-hsm:
     docker rm "$id" >/dev/null
     P11_KIT_CLIENT_SHA256=$( (sha256sum "$dir/p11-kit-client.so" 2>/dev/null || shasum -a 256 "$dir/p11-kit-client.so") | cut -d' ' -f1)
     export P11_KIT_CLIENT_SHA256
-    echo "==> hsm, provision once, sidecar-a and sidecar-b (p11-kit-client.so $P11_KIT_CLIENT_SHA256)"
+    echo "==> {{transport}}: hsm, provision once, sidecar-a and sidecar-b (p11-kit-client.so $P11_KIT_CLIENT_SHA256)"
     "${compose[@]}" up -d --wait --quiet-pull
     "${compose[@]}" logs --no-log-prefix provision sidecar-a sidecar-b
     echo "==> the suites, built for this Docker's platform"
@@ -909,7 +916,7 @@ hsm-proxy-test-hsm:
     }
     status=0
     echo "==> shared_pkcs11: what one sidecar signs or encrypts, the other verifies or decrypts"
-    suite shared_pkcs11 -v hsm-proxy-test-hsm_socket-a:/run/a -v hsm-proxy-test-hsm_socket-b:/run/b \
+    suite shared_pkcs11 -v "${project}_socket-a:/run/a" -v "${project}_socket-b:/run/b" \
         -v "$PWD/ti-hsm-proxy/simulator/keys.json:/etc/keys.json:ro" \
         -e HSM_PROXY_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_PROXY_KEYS_PATH=/etc/keys.json || status=1
     # The token suite on one thread, as with SoftHSM2 in process; the others as they are. Not
@@ -919,7 +926,7 @@ hsm-proxy-test-hsm:
     for name in token_pkcs11 grpc_pkcs11 recovery_pkcs11 tcp_pkcs11; do
         echo "==> $name through p11-kit-client.so"
         threads=(); [ "$name" = token_pkcs11 ] && threads=(--test-threads 1)
-        suite "$name" -v hsm-proxy-test-hsm_p11:/run/p11 -e TI_HSM_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
+        suite "$name" -v "${project}_${p11}:/run/p11" -e TI_HSM_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
             -- ${threads[@]+"${threads[@]}"} || status=1
     done
     exit "$status"

@@ -1,0 +1,85 @@
+# The pattern of a workload's pod with the test HSM: hsm-proxy, unchanged, loads
+# p11-kit-client.so by its SHA-256, which reaches the HSM through the forwarder beside it (a
+# native sidecar, running before and as long as the others). A workload is added as a container
+# that mounts the volume hsm and calls unix:///run/hsm/proxy.sock; in a workload's own pod,
+# hsm-proxy becomes a native sidecar too.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hsm-proxy-example
+  labels: {app.kubernetes.io/name: hsm-proxy-example}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app.kubernetes.io/name: hsm-proxy-example}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: hsm-proxy-example
+        hsm-proxy.gematik.de/test-hsm-client: "true"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # The PIN from the Secret is readable by the group, not only by root.
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: forwarder
+          image: hsm-proxy-forwarder
+          restartPolicy: Always
+          args: [connect]
+          env:
+            - {name: TEST_HSM_ADDRESS, value: "test-hsm:5541"}
+          envFrom:
+            - configMapRef: {name: test-hsm-plaintext}
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: p11, mountPath: /run/p11}
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      containers:
+        - name: hsm-proxy
+          image: hsm-proxy-connector
+          env:
+            - {name: HSM_PROXY_TOKEN_LABEL, value: test-hsm}
+            - {name: HSM_PROXY_KEYS_PATH, value: /etc/hsm-proxy/keys.json}
+            - {name: HSM_PROXY_USER_PIN_PATH, value: /run/pin/user-pin}
+            - {name: HSM_PROXY_LISTEN_URL, value: "unix:///run/hsm/proxy.sock"}
+            - name: HSM_PROXY_PKCS11_MODULE_SHA256
+              valueFrom:
+                configMapKeyRef: {name: test-hsm-module, key: p11-kit-client-sha256}
+          securityContext: *restricted
+          startupProbe:
+            exec: {command: [/usr/local/bin/hsm-proxy, health, ready]}
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            exec: {command: [/usr/local/bin/hsm-proxy, health, ready]}
+            periodSeconds: 5
+          livenessProbe:
+            exec: {command: [/usr/local/bin/hsm-proxy, health, live]}
+            periodSeconds: 10
+          volumeMounts:
+            - {name: p11, mountPath: /run/p11}
+            - {name: hsm, mountPath: /run/hsm}
+            - {name: pin, mountPath: /run/pin, readOnly: true}
+            - {name: keys, mountPath: /etc/hsm-proxy, readOnly: true}
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 128Mi}
+      volumes:
+        - name: p11
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: hsm
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        - name: pin
+          secret: {secretName: test-hsm-pin, defaultMode: 0440}
+        - name: keys
+          configMap: {name: test-hsm-keys}

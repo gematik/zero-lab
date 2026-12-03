@@ -1,0 +1,38 @@
+# Only pods labelled as clients of the test HSM reach its port; nothing else reaches the HSM's
+# pod at all. With the cluster's encryption between nodes (GKE Dataplane V2) this is what
+# protects the plaintext leg (servers.md rule 29). p11-kit authenticates nobody: every pod
+# with the label uses the token.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-hsm
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: test-hsm}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {hsm-proxy.gematik.de/test-hsm-client: "true"}
+      ports:
+        - {protocol: TCP, port: 5541}
+  egress: []
+---
+# The clients reach the HSM's port and DNS, nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: test-hsm-clients
+spec:
+  podSelector:
+    matchLabels: {hsm-proxy.gematik.de/test-hsm-client: "true"}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: test-hsm}
+      ports:
+        - {protocol: TCP, port: 5541}
+    - ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}

@@ -65,18 +65,71 @@ would be ours to put in front (stage 2, below).
 | The HSM restarted under running sidecars | they do not recover: every call fails with `CKR_DEVICE_ERROR`, since `p11-kit-client.so` connects to the server in `C_Initialize` only and a new session goes nowhere. Health turns NOT_SERVING after its interval, liveness stays green, so a pod is never restarted. Restarting the sidecar recovers it; the keys are kept in the tokens volume. To be fixed in the sidecar for every module that does not reconnect by itself: TASK-480 |
 | Cost per call | the same SoftHSM2 build, 2,000 calls after 200 to warm up: ECDSA P-256 sign 36 µs in process, 54 to 104 µs through the socket; AES-GCM decrypt 9 µs against 28 to 38 µs; `C_GetSessionInfo` 0.16 µs against 4 to 5 µs. About 4 to 5 µs a round trip, more under load, small against a network HSM's milliseconds |
 
-## Stage 2: sidecars on several hosts
+## Across pods and nodes (TASK-482)
 
-Not built. If a shared test environment needs one test HSM for sidecars on several nodes, the
-socket needs a leg across the network, test-only, in front of a protocol that authenticates
-nobody:
+p11-kit has no TCP transport, so a forwarder carries the socket across the network: socat
+beside the HSM (TCP 5541 to its Unix socket) and socat in each connector's pod (a Unix socket
+for `p11-kit-client.so` to the HSM's address). `hsm-proxy` is unchanged.
 
-- mTLS on both ends (servers.md rule 29), a forwarder in the HSM's pod and one in each sidecar's
-  pod, the allowlist naming the sidecars' identities;
-- a tool beside the code (`socat` or `stunnel`, GPL-2, not linked) or a small forwarder of ours
-  on rustls, which would hold to the TLS profile the sidecar uses;
-- TASK-480 first, since a dropped leg is a lost connection the sidecar must survive.
+```
+pod test-hsm                                pod of a workload (any node)
+  hsm: p11-kit server ── /run/p11 ── forwarder serve :5541 ◄──── plaintext ──── forwarder connect ── /run/p11 ── hsm-proxy ── /run/hsm ── workload
+```
 
-Recommendation: keep one test HSM per compose project, pod or node, which p11-kit is made for,
-and build stage 2 only when a test environment needs it; production uses the vendor's network
-HSM, which brings its own authentication, TLS and high availability.
+The leg is **plaintext the operator accepts** (servers.md rule 29): `forwarder.sh` does not start
+without `TEST_HSM_PLAINTEXT_ACCEPTED=true`, and says so in its log. What protects it is the
+deployment's:
+
+- a NetworkPolicy that lets only pods labelled `hsm-proxy.gematik.de/test-hsm-client: "true"`
+  reach the HSM's port, and nothing else reach its pod ([networkpolicy.yaml](kubernetes/networkpolicy.yaml));
+- the cluster's encryption between nodes (GKE Dataplane V2's), or a mesh.
+
+p11-kit authenticates nobody: every pod with the label uses the token. Test keys only. Own TLS
+or mTLS on the leg would be needed to tell callers apart, or once a deployment runs
+confidential, when rule 29's allowance for accepted plaintext ends.
+
+`forwarder.sh` sets `nodelay` on both TCP ends: every PKCS#11 call is a small request and answer,
+and without it Nagle's algorithm with delayed acknowledgements made the token suite take 8.3 s
+instead of 0.2 s.
+
+### Locally
+
+```console
+just hsm-proxy-test-hsm tcp
+```
+
+[compose.tcp.yaml](compose.tcp.yaml) puts the HSM, the provisioning and two sidecars into network
+namespaces of their own, joined only by forwarders on an internal network, as pods on different
+nodes; the recipe proves the two sidecars serve the same keys and runs the suites over the leg.
+Result on 2026-12-03: shared 1/1, token 15/15, grpc 8/8, recovery 1/1, tcp 2/2.
+
+### On GKE, in a test namespace
+
+1. Build the three images and push them to the test project's registry (they hold nothing
+   proprietary and may be pushed):
+
+   ```console
+   for target in hsm connector forwarder; do
+     docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target "$target" \
+       -t "$REGISTRY/hsm-proxy-$( [ $target = hsm ] && echo test-hsm || echo $target ):$TAG" .
+   done
+   ```
+
+2. In [kubernetes/kustomization.yaml](kubernetes/kustomization.yaml): the namespace, `REGISTRY` and
+   `TAG`, and the SHA-256 of `/usr/local/lib/p11-kit-client.so` in the connector image (resolve
+   the link: `docker cp -L`).
+3. `kubectl --context <test cluster> apply -k ti-hsm-proxy/test-hsm/kubernetes`
+
+What it makes: the HSM as a StatefulSet of one, its tokens on a volume, with a Service; the
+provisioning as a Job, its forwarder a native sidecar (Kubernetes 1.29) so the Job ends when
+`hsm-provision` does; `hsm-proxy-example`, two replicas of a pod with `hsm-proxy` and its
+forwarder, to which a workload is added as a container mounting the volume `hsm`; the
+NetworkPolicies; the PIN as a Secret and the keys as a ConfigMap. Everything runs as 65532, with
+a read-only root and no capabilities. The manifests validate (`kubeconform -strict`, Kubernetes
+1.33); they have not been applied to a cluster yet.
+
+Before a test environment relies on it: TASK-480, since a sidecar does not recover from an HSM
+restart, and a dropped leg is a lost connection too.
+
+Production is different: a vendor's network HSM brings its own authentication, TLS and high
+availability, and the sidecar loads the vendor's module ([operating](../docs/operating.md)).
