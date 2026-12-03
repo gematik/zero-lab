@@ -3,10 +3,10 @@ id: TASK-482
 title: >-
   Test HSM across pods: a plaintext leg through socat, accepted by the operator,
   for GKE
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-03 14:44'
-updated_date: '2026-12-03 15:04'
+updated_date: '2026-12-03 19:35'
 labels:
   - rust
   - security
@@ -43,3 +43,9 @@ Stage 2 of TASK-478, decided by the maintainer 2026-12-03: one central test HSM 
 
 2026-12-03, applied to a fresh kind cluster of my own (hsm-proxy-test, Kubernetes 1.37, kindnet; own kubeconfig in the scratchpad, the user's kubeconfig and shared clusters untouched) with an overlay for local images and the module hash: test-hsm-0 ready, the Job completed ('token test-hsm … 4 keys made at random'), both hsm-proxy-example replicas ready (p11-kit-client.so by its SHA-256, forwarder logs the acceptance). NetworkPolicy enforced: a pod labelled as client connects to test-hsm:5541, one without the label is refused. Each sidecar restarted once at first (exit 137, the startup probe after 60 s), while the images were still being loaded and the HSM unreachable: hsm-proxy hangs at start while the HSM is away (TASK-480). Deleting test-hsm-0: the sidecar pods keep their UID and restart nothing, turn unready and stay so; liveness stays green by design (rule 31).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged in 6ba97cad (feat/test-hsm-tcp). The test HSM runs across pods: test-hsm/forwarder.sh (socat, test-only) refuses to start without TEST_HSM_PLAINTEXT_ACCEPTED=true and serves either end of the plaintext leg; compose.tcp.yaml runs the HSM, the provisioning and two sidecars each in its own network namespace joined only by forwarders, and just hsm-proxy-test-hsm tcp passed every suite over the TCP leg (shared 1, token 15, grpc 8, recovery 1, tcp 2); TCP_NODELAY on both ends took the token suite from 8.3 s to 0.21 s. test-hsm/kubernetes (kustomize) holds the HSM as a StatefulSet with a Service, the provisioning Job, an example sidecar deployment and NetworkPolicies; kubeconform -strict for 1.33 found all 10 manifests valid. Left out: the manifests were not applied to a cluster, since the only contexts here are shared GKE clusters and a ZETA kind cluster. TASK-480 (re-initialisation after an HSM restart) should land before a test environment relies on it.
+<!-- SECTION:FINAL_SUMMARY:END -->
