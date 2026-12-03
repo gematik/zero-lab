@@ -1,8 +1,21 @@
 # ti-hsm-proxy against Utimaco's CryptoServer simulator
 
-The suites against a token (`tests/*_pkcs11.rs`) run here against Utimaco's CryptoServer
-simulator through its PKCS#11 library, the same binary path a Utimaco HSM gets in production
-(TASK-389 #8). What was found is in [docs/utimaco.md](../../docs/utimaco.md).
+`hsm-proxy` and the suites against a token (`tests/*_pkcs11.rs`) run here against Utimaco's
+CryptoServer simulator through its PKCS#11 library, the same binary path a Utimaco HSM gets in
+production (TASK-389 #2, #8). What was found is in [docs/utimaco.md](../../docs/utimaco.md).
+
+```
+one container, --network none
+├─ bl_sim5           the simulator, port 3001 on the container's loopback, never exposed
+├─ hsm-provision → hsm-proxy   on unix:///run/hsm/proxy.sock (tmpfs)
+└─ the suites        run with docker exec, in process
+/opt/hsm  (a volume, read-only)
+   libcs_pkcs11_R3.so  cs_pkcs11_R3.cfg  keys.json  bin/{hsm-proxy, hsm-provision, *_pkcs11}
+```
+
+The image holds the simulator and `csadm` only. The library is mounted read-only and loaded
+by its SHA-256, as an operator mounts a vendor's module ([operating](../../docs/operating.md));
+nothing of the vendor is in an image of ours.
 
 ## Terms
 
@@ -21,11 +34,13 @@ UTIMACO_SDK_ZIP=~/Downloads/CryptoServer-SDK-V4.40.0.2.zip just hsm-proxy-utimac
 ```
 
 The recipe checks the archive's SHA-256 (it was made for SDK V4.40.0.2), extracts the
-simulator, the administration tools and the PKCS#11 library, builds the image, builds the
-suites for linux/amd64, and runs them in a container of the image. [`start.sh`](start.sh)
-starts the simulator, creates the administrator `AD` that the library logs in by itself when a
-token is initialised, and writes the library's configuration, so the suites provision their
-tokens as they do on SoftHSM2.
+simulator, `csadm` and the PKCS#11 library, builds the image, builds `hsm-proxy`,
+`hsm-provision` and the suites for linux/amd64, fills a fresh volume with them, the library,
+[`cs_pkcs11_R3.cfg`](cs_pkcs11_R3.cfg) and the keys file, and starts the container.
+[`start.sh`](start.sh) starts the simulator and creates the administrator `AD` that the library
+logs in by itself when a token is initialised; `hsm-provision` puts the keys on a token and runs
+`hsm-proxy`, which loads the mounted library by its SHA-256. Once `hsm-proxy health ready`
+passes, the suites run in the same container. Container and volume go at the end.
 
 The simulator (`bl_sim5`) is a 32-bit x86 Linux program, the library x86_64:
 
