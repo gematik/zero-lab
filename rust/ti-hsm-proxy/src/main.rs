@@ -137,57 +137,31 @@ fn run(config: &Config) -> Result<(), String> {
 
     use cryptoki::types::AuthPin;
     use sha2::Digest as _;
-    use ti_hsm_proxy::{HsmProxy, MissingKeys, Module};
+    use ti_hsm_proxy::{HsmProxy, Module, Pkcs11Backend};
 
     // Rule 7: what is loaded is what was measured. The file is hashed, then loaded by path
     // from a read-only mount, so the two cannot differ.
-    if let Some(expected) = config.module_sha256 {
-        let module = std::fs::read(&config.module)
-            .map_err(|e| format!("{}: {e}", config.module.display()))?;
-        if sha2::Sha256::digest(&module).as_slice() != expected {
-            return Err(format!(
-                "{}: SHA-256 is not HSM_PROXY_PKCS11_MODULE_SHA256",
-                config.module.display()
-            ));
-        }
+    let module =
+        std::fs::read(&config.module).map_err(|e| format!("{}: {e}", config.module.display()))?;
+    if sha2::Sha256::digest(&module).as_slice() != config.module_sha256 {
+        return Err(format!(
+            "{}: SHA-256 is not HSM_PROXY_PKCS11_MODULE_SHA256",
+            config.module.display()
+        ));
     }
     // Rule 7: the module loaded at run time is reported with the configuration.
-    let pinned = config.module_sha256.map_or_else(
-        || "not pinned (simulator)".to_owned(),
-        |sha| {
-            sha.iter().fold(String::from("SHA-256 "), |mut hex, byte| {
-                use std::fmt::Write as _;
-                let _ = write!(hex, "{byte:02x}");
-                hex
-            })
-        },
-    );
-    let user_pin = match &config.user_pin {
-        Some(path) => {
-            let pin = std::fs::read_to_string(path)
-                .map_err(|e| format!("HSM_PROXY_USER_PIN_PATH {}: {e}", path.display()))?;
-            AuthPin::from(pin.trim_end_matches(['\n', '\r']))
-        }
-        #[cfg(feature = "simulator")]
-        None => AuthPin::from(simulator::USER_PIN),
-        #[cfg(not(feature = "simulator"))]
-        None => return Err("HSM_PROXY_USER_PIN_PATH is not set".to_owned()),
-    };
+    let pinned = config
+        .module_sha256
+        .iter()
+        .fold(String::from("SHA-256 "), |mut hex, byte| {
+            use std::fmt::Write as _;
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        });
+    let pin = std::fs::read_to_string(&config.user_pin)
+        .map_err(|e| format!("HSM_PROXY_USER_PIN_PATH {}: {e}", config.user_pin.display()))?;
+    let user_pin = AuthPin::from(pin.trim_end_matches(['\n', '\r']));
     let module = Module::load(&config.module).map_err(|e| e.to_string())?;
-    #[cfg(feature = "simulator")]
-    let missing = if config.simulator {
-        simulator::provision(&module, &config.token, &user_pin)?;
-        if let Some(path) = &config.simulator_seed {
-            MissingKeys::Derive(simulator::seed(path)?)
-        } else {
-            eprintln!("hsm-proxy: simulator mode: missing keys are made at random");
-            MissingKeys::Make
-        }
-    } else {
-        MissingKeys::Refuse
-    };
-    #[cfg(not(feature = "simulator"))]
-    let missing = MissingKeys::Refuse;
     let hsm_info = module.describe().map_err(|e| e.to_string())?;
     let pool = module
         .pool(&config.token, &user_pin, config.sessions)
@@ -196,15 +170,8 @@ fn run(config: &Config) -> Result<(), String> {
     // and SoftHSM2 crashes in its exit handlers once it was unloaded after a logout. The
     // sessions close when the pool goes; nothing is finalised before the process ends.
     std::mem::forget(module);
-    let proxy = HsmProxy::start(
-        pool,
-        &config.keys,
-        missing,
-        config.wait,
-        config.iv,
-        hsm_info.clone(),
-    )
-    .map_err(|e| e.to_string())?;
+    let backend = Pkcs11Backend::new(pool, config.wait, config.iv, hsm_info.clone());
+    let proxy = HsmProxy::start(backend, &config.keys).map_err(|e| e.to_string())?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -302,43 +269,6 @@ fn listener(
             )
         }
     })
-}
-
-/// The simulator mode, in a build with the feature `simulator` only (servers.md rule 17).
-#[cfg(all(feature = "grpc", feature = "simulator"))]
-mod simulator {
-    use cryptoki::types::AuthPin;
-    use ti_hsm_proxy::Module;
-
-    // TEST-ONLY: the simulator mode provisions a software token, whose keys protect nothing.
-    const SO_PIN: &str = "so-pin-TEST-ONLY";
-    pub const USER_PIN: &str = "user-pin-TEST-ONLY";
-
-    /// The seed of derived keys: the SHA-256 of the file at `path`, of at least 16 bytes.
-    pub fn seed(path: &std::path::Path) -> Result<[u8; 32], String> {
-        use sha2::Digest as _;
-        let bytes = std::fs::read(path)
-            .map_err(|e| format!("HSM_PROXY_SIMULATOR_SEED_PATH {}: {e}", path.display()))?;
-        if bytes.len() < 16 {
-            return Err(format!(
-                "HSM_PROXY_SIMULATOR_SEED_PATH {}: a seed of at least 16 bytes",
-                path.display()
-            ));
-        }
-        eprintln!(
-            "hsm-proxy: simulator mode: missing keys are derived from the seed in {}",
-            path.display()
-        );
-        Ok(sha2::Sha256::digest(&bytes).into())
-    }
-
-    /// Provisions the token `label` if it is not, with the TEST-ONLY PINs, and says so.
-    pub fn provision(module: &Module, label: &str, user_pin: &AuthPin) -> Result<(), String> {
-        eprintln!("hsm-proxy: simulator mode: token {label} is provisioned with TEST-ONLY PINs");
-        module
-            .provision(label, &AuthPin::from(SO_PIN), user_pin)
-            .map_err(|e| e.to_string())
-    }
 }
 
 #[cfg(feature = "grpc")]

@@ -65,7 +65,7 @@ other crate is taken by its git tag `rust/<crate>/vX.Y.Z`
 | [`rust/ti-client`](rust/ti-client) | adapter | The native host library: transports over ureq, file storage, and each command's operation as a synchronous API | every crate above | [README](rust/ti-client/README.md) |
 | [`rust/ti-cli`](rust/ti-cli) | host | `ti`, the command-line tool; only parses, prompts and prints | ti-client and the cores | [AGENTS.md](rust/ti-cli/AGENTS.md) to use it, [README](rust/ti-cli/README.md) |
 | [`rust/ti-wasm`](rust/ti-wasm) | host | TSL and certificate reports as WebAssembly: pure functions, no network, no clock | ti-pki | [README](rust/ti-wasm/README.md) |
-| [`rust/ti-hsm-proxy`](rust/ti-hsm-proxy) | host | `hsm-proxy`, a sidecar that serves gematik's HSM proxy gRPC interface on keys reached over PKCS#11; unreleased | | [README](rust/ti-hsm-proxy/README.md), [operating](rust/ti-hsm-proxy/docs/operating.md) |
+| [`rust/ti-hsm-proxy`](rust/ti-hsm-proxy) | host | `hsm-proxy`, a sidecar that serves gematik's HSM proxy gRPC interface on keys reached over PKCS#11, and `hsm-provision`, which prepares a software token for development; unreleased | | [README](rust/ti-hsm-proxy/README.md), [operating](rust/ti-hsm-proxy/docs/operating.md) |
 | [`rust/traceability`](rust/traceability) | tooling | Writes and checks the crates' requirement traceability tables; a dev-dependency | | `src/lib.rs` |
 | [`rust/unsafe-audit`](rust/unsafe-audit) | tooling | Checks that the cores' dependencies hold no `unsafe` beyond the approved exceptions | | [unsafe exceptions](rust/docs/unsafe-exceptions.md) |
 

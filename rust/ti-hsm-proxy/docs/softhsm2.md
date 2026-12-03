@@ -1,9 +1,13 @@
 # SoftHSM2 as the sidecar's token
 
-What SoftHSM2, the token of the simulator mode, does on the sidecar's PKCS#11 path, and how the
+What SoftHSM2, the token of the simulator image, does on the sidecar's PKCS#11 path, and how the
 sidecar measured on it (TASK-389, 2026-11-19). Every statement of the first sections is an
-assertion of [`tests/token_softhsm2.rs`](../tests/token_softhsm2.rs), run with
+assertion of [`tests/token_pkcs11.rs`](../tests/token_pkcs11.rs), run with
 `just hsm-proxy-softhsm2`; the same suite can be pointed at another module.
+
+Since TASK-477 (2026-12-03) the sidecar asks a token for `CKM_ECDSA` over a digest and
+`CKM_AES_GCM` only: it hashes a message itself and fits the hash to the curve. The rows on
+`CKM_ECDSA_SHA*` below record what SoftHSM2 offers, measured before that change.
 
 ## Setup
 
@@ -19,13 +23,14 @@ assertion of [`tests/token_softhsm2.rs`](../tests/token_softhsm2.rs), run with
 
 | Area | Finding | Test |
 |---|---|---|
-| Mechanisms | `CKM_EC_KEY_PAIR_GEN`, `CKM_AES_KEY_GEN`, `CKM_ECDSA`, `CKM_ECDSA_SHA256`, `CKM_ECDSA_SHA384`, `CKM_ECDSA_SHA512`, `CKM_AES_GCM` are listed | `task_389_7_the_token_lists_the_mechanisms_the_interface_needs` |
+| Mechanisms | `CKM_EC_KEY_PAIR_GEN`, `CKM_AES_KEY_GEN`, `CKM_ECDSA`, `CKM_AES_GCM` are listed (and `CKM_ECDSA_SHA256`, `_SHA384`, `_SHA512`, no longer asked for) | `task_389_7_the_token_lists_the_mechanisms_the_interface_needs` |
 | Signing key | made on the token with `CKA_SENSITIVE`, `CKA_EXTRACTABLE` false; reads back `CKA_ALWAYS_SENSITIVE` and `CKA_NEVER_EXTRACTABLE` true, `CKA_SIGN` true, `CKA_DECRYPT`, `CKA_UNWRAP`, `CKA_DERIVE` false | `task_389_4_a_signing_key_stays_on_the_token_and_only_signs` |
 | Use of a signing key for encryption | refused, `CKR_KEY_FUNCTION_NOT_PERMITTED` | same |
 | Key-encryption key | AES-256 made with `CKA_ENCRYPT` and `CKA_DECRYPT` only; reads back sensitive and never extractable, `CKA_WRAP`, `CKA_UNWRAP`, `CKA_SIGN`, `CKA_DERIVE` false; its `CKA_VALUE` is not given out; signing with it is refused, `CKR_KEY_FUNCTION_NOT_PERMITTED` | `task_389_4_a_key_encryption_key_stays_on_the_token_and_only_encrypts_and_decrypts` |
 | ECDSA over a digest | `CKM_ECDSA` on P-256 (SHA-256 digest) and P-384 (SHA-384 digest) returns r and s of the field length (64, 96 bytes), which verify with another implementation | `task_389_5_a_signature_over_a_digest_verifies_with_another_implementation` |
-| ECDSA over a message | `CKM_ECDSA_SHA256`, `_SHA384`, `_SHA512` on P-256 and P-384, each combination verified with another implementation | `task_389_5_a_signature_over_a_message_verifies_with_another_implementation` |
-| brainpoolP256r1 | keys made and signed with, over a digest and a message; verified with `bp256`. The open question of the task ("brainpool not confirmed") is answered for this build | `task_389_5_brainpool_p256r1_is_a_curve_this_token_signs_on` |
+| ECDSA over a message | `CKM_ECDSA_SHA256`, `_SHA384`, `_SHA512` on P-256 and P-384, each combination verified with another implementation (2026-11-19; the test went with TASK-477) | — |
+| A hash fitted to the curve | SHA-256 on P-384 with zeros in front, as the sidecar fits it, signed with `CKM_ECDSA`; the signature verifies over the hash itself | `task_477_a_shorter_hash_fitted_with_zeros_verifies_over_the_hash` |
+| brainpoolP256r1 | keys made and signed with over a digest; verified with `bp256`. The open question of the task ("brainpool not confirmed") is answered for this build | `task_389_5_brainpool_p256r1_is_a_curve_this_token_signs_on` |
 | AES-GCM | single-part `C_Encrypt` and `C_Decrypt` with a 12-byte IV and a 128-bit tag appended to the ciphertext; with associated data, without, and for an empty plaintext | `task_389_5_aes_gcm_authenticates_the_associated_data` |
 | AES-GCM refusals | another associated data, a changed tag, a changed ciphertext: `CKR_ENCRYPTED_DATA_INVALID` | same |
 | Keys by label | a key asked for and not there is made as a token object; asked for again, in this or another session, it is the same key; the same label on another curve is refused, not a second key | `task_389_3_a_key_asked_for_is_made_once_and_found_again` |
@@ -180,7 +185,7 @@ harness of TASK-389, which is not committed, because it would bring tonic into t
   own random source; output is comparable only through a given IV, not a given key.
 - Kryoptic, NSS softokn and every vendor's module.
 - A session lost by a token that restarts, as a network HSM does, is replaced as one lost by
-  a logout is (`tests/recovery_softhsm2.rs`), but SoftHSM2 cannot restart under a running
+  a logout is (`tests/recovery_pkcs11.rs`), but SoftHSM2 cannot restart under a running
   process, so that path is not exercised. A session is lost if an operation panics.
 - SoftHSM2 answers a key handle used after a logout with `CKR_OBJECT_HANDLE_INVALID`, and gives
   the key another handle after the next login: the sidecar finds the key again by its label.

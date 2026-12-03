@@ -40,14 +40,12 @@ use cryptoki::mechanism::MechanismType;
 use cryptoki::types::AuthPin;
 use ecdsa::signature::hazmat::PrehashVerifier as _;
 use sha2::Digest as _;
-use ti_hsm_proxy::{
-    Curve, Error, Iv, KeyFacts, MessageDigest, Module, SignInput, SigningKey, Token,
-};
+use ti_hsm_proxy::{Curve, Error, Iv, KeyFacts, Module, SigningKey, Token};
 
 const TOKEN: &str = "ti-hsm-proxy-token";
 
 fn user_pin() -> AuthPin {
-    AuthPin::from("user-pin-TEST-ONLY")
+    AuthPin::from(ti_hsm_proxy::provision::USER_PIN)
 }
 
 fn module() -> &'static Module {
@@ -59,9 +57,7 @@ fn module() -> &'static Module {
                 "TI_HSM_PKCS11_MODULE_PATH: the PKCS#11 module to drive (just hsm-proxy-softhsm2)",
             );
         let module = Module::load(&path).expect("the module loads");
-        module
-            .provision(TOKEN, &AuthPin::from("so-pin-TEST-ONLY"), &user_pin())
-            .expect("the token is provisioned");
+        ti_hsm_proxy::provision::token(&module, TOKEN).expect("the token is provisioned");
         module
     })
 }
@@ -101,17 +97,16 @@ fn verifies(token: &Token, key: &SigningKey, digest: &[u8], signature: &[u8]) ->
     }
 }
 
-fn digest(algorithm: MessageDigest, message: &[u8]) -> Vec<u8> {
-    match algorithm {
-        MessageDigest::Sha256 => sha2::Sha256::digest(message).to_vec(),
-        MessageDigest::Sha384 => sha2::Sha384::digest(message).to_vec(),
-        MessageDigest::Sha512 => sha2::Sha512::digest(message).to_vec(),
-    }
+fn sha256(message: &[u8]) -> Vec<u8> {
+    sha2::Sha256::digest(message).to_vec()
 }
 
-/// TASK-389 #7: the token lists every mechanism the HSM proxy interface needs: key pair and
-/// key generation, ECDSA over a digest and over a message with SHA-256, SHA-384 and SHA-512,
-/// and AES-GCM.
+fn sha384(message: &[u8]) -> Vec<u8> {
+    sha2::Sha384::digest(message).to_vec()
+}
+
+/// TASK-389 #7, TASK-477: the token lists every mechanism the sidecar asks for, ECDSA over
+/// a digest and AES-GCM, and those the suite provisions its keys with.
 #[test]
 #[ignore = "needs TI_HSM_PKCS11_MODULE_PATH: just hsm-proxy-softhsm2"]
 fn task_389_7_the_token_lists_the_mechanisms_the_interface_needs() {
@@ -120,9 +115,6 @@ fn task_389_7_the_token_lists_the_mechanisms_the_interface_needs() {
         MechanismType::ECC_KEY_PAIR_GEN,
         MechanismType::AES_KEY_GEN,
         MechanismType::ECDSA,
-        MechanismType::ECDSA_SHA256,
-        MechanismType::ECDSA_SHA384,
-        MechanismType::ECDSA_SHA512,
         MechanismType::AES_GCM,
     ] {
         assert!(token.has_mechanism(mechanism).unwrap(), "{mechanism}");
@@ -208,59 +200,38 @@ fn task_389_4_a_key_encryption_key_stays_on_the_token_and_only_encrypts_and_decr
 #[ignore = "needs TI_HSM_PKCS11_MODULE_PATH: just hsm-proxy-softhsm2"]
 fn task_389_5_a_signature_over_a_digest_verifies_with_another_implementation() {
     let token = token();
-    for (curve, algorithm) in [
-        (Curve::P256, MessageDigest::Sha256),
-        (Curve::P384, MessageDigest::Sha384),
+    for (curve, hash) in [
+        (Curve::P256, sha256 as fn(&[u8]) -> Vec<u8>),
+        (Curve::P384, sha384),
     ] {
         let key = token
             .signing_key(&format!("digest-{curve:?}"), curve)
             .unwrap();
-        let digest = digest(algorithm, b"what the TLS handshake signs");
-        let signature = token.sign(&key, SignInput::Digest(&digest)).unwrap();
+        let digest = hash(b"what the TLS handshake signs");
+        let signature = token.sign(&key, &digest).unwrap();
         assert_eq!(signature.len(), 2 * curve.field_len(), "{curve:?}");
         assert!(verifies(&token, &key, &digest, &signature), "{curve:?}");
         let other = digest[..digest.len() - 1].to_vec();
         assert!(
-            matches!(
-                token.sign(&key, SignInput::Digest(&other)),
-                Err(Error::Input(_))
-            ),
+            matches!(token.sign(&key, &other), Err(Error::Input(_))),
             "{curve:?}"
         );
     }
 }
 
-/// TASK-389 #5: a message is hashed by the token with SHA-256, SHA-384 or SHA-512 and
-/// signed (CKM_ECDSA_SHA*), on either curve; the signature verifies over the digest an
-/// independent implementation computes.
+/// TASK-477: a hash shorter than the curve, with zeros in front as the sidecar fits it,
+/// is signed by the token so that the signature verifies over the hash itself: SHA-256 on
+/// P-384, which the interface allows.
 #[test]
 #[ignore = "needs TI_HSM_PKCS11_MODULE_PATH: just hsm-proxy-softhsm2"]
-fn task_389_5_a_signature_over_a_message_verifies_with_another_implementation() {
+fn task_477_a_shorter_hash_fitted_with_zeros_verifies_over_the_hash() {
     let token = token();
-    let message = b"a JWT's signing input";
-    for curve in [Curve::P256, Curve::P384] {
-        let key = token
-            .signing_key(&format!("message-{curve:?}"), curve)
-            .unwrap();
-        for algorithm in [
-            MessageDigest::Sha256,
-            MessageDigest::Sha384,
-            MessageDigest::Sha512,
-        ] {
-            let signature = token
-                .sign(&key, SignInput::Message(message, algorithm))
-                .unwrap();
-            assert_eq!(
-                signature.len(),
-                2 * curve.field_len(),
-                "{curve:?} {algorithm:?}"
-            );
-            assert!(
-                verifies(&token, &key, &digest(algorithm, message), &signature),
-                "{curve:?} {algorithm:?}"
-            );
-        }
-    }
+    let key = token.signing_key("fitted-P384", Curve::P384).unwrap();
+    let hash = sha256(b"a JWT's signing input");
+    let mut fitted = vec![0; 16];
+    fitted.extend_from_slice(&hash);
+    let signature = token.sign(&key, &fitted).unwrap();
+    assert!(verifies(&token, &key, &hash, &signature));
 }
 
 /// TASK-389 #5: brainpoolP256r1, which the TI uses and the interface does not name, is a
@@ -273,15 +244,8 @@ fn task_389_5_brainpool_p256r1_is_a_curve_this_token_signs_on() {
     let key = token
         .signing_key("brainpool", Curve::BrainpoolP256r1)
         .unwrap();
-    let digest = digest(MessageDigest::Sha256, b"an IDP challenge");
-    let signature = token.sign(&key, SignInput::Digest(&digest)).unwrap();
-    assert!(verifies(&token, &key, &digest, &signature));
-    let signature = token
-        .sign(
-            &key,
-            SignInput::Message(b"an IDP challenge", MessageDigest::Sha256),
-        )
-        .unwrap();
+    let digest = sha256(b"an IDP challenge");
+    let signature = token.sign(&key, &digest).unwrap();
     assert!(verifies(&token, &key, &digest, &signature));
 }
 
@@ -444,13 +408,13 @@ fn task_389_a_pool_lends_its_sessions_to_callers_on_several_threads() {
     let key = pool
         .with(wait, |token| token.signing_key("pooled", Curve::P256))
         .unwrap();
-    let digest = digest(MessageDigest::Sha256, b"signed through a pool");
+    let digest = sha256(b"signed through a pool");
     std::thread::scope(|scope| {
         for _ in 0..8 {
             scope.spawn(|| {
                 for _ in 0..20 {
                     pool.with(wait, |token| {
-                        let signature = token.sign(&key, SignInput::Digest(&digest))?;
+                        let signature = token.sign(&key, &digest)?;
                         assert!(verifies(token, &key, &digest, &signature));
                         Ok(())
                     })

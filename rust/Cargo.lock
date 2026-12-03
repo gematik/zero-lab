@@ -2050,6 +2050,7 @@ dependencies = [
 name = "ti-hsm-proxy"
 version = "0.0.0"
 dependencies = [
+ "aes-gcm",
  "base64ct",
  "bp256",
  "const-oid",

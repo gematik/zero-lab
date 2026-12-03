@@ -33,7 +33,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use cryptoki::types::AuthPin;
-use ti_hsm_proxy::{Digest, HsmProxy, Iv, KeyKind, KeySpec, MissingKeys, Module};
+use ti_hsm_proxy::provision::{self, Make};
+use ti_hsm_proxy::{Digest, HsmProxy, Iv, KeyKind, KeySpec, Module, Pkcs11Backend};
 
 const TOKEN: &str = "ti-hsm-proxy-recovery";
 
@@ -47,27 +48,23 @@ fn task_389_the_sidecar_recovers_from_a_token_that_logs_it_out() {
     let path = std::env::var_os("TI_HSM_PKCS11_MODULE_PATH")
         .map(PathBuf::from)
         .expect("TI_HSM_PKCS11_MODULE_PATH: the PKCS#11 module to drive (just hsm-proxy-softhsm2)");
-    let pin = AuthPin::from("user-pin-TEST-ONLY");
+    let pin = AuthPin::from(provision::USER_PIN);
     let module = Module::load(&path).expect("the module loads");
-    module
-        .provision(TOKEN, &AuthPin::from("so-pin-TEST-ONLY"), &pin)
-        .expect("the token is provisioned");
+    provision::token(&module, TOKEN).expect("the token is provisioned");
     let wait = Duration::from_secs(5);
     let keys =
         [("sig", KeyKind::EcdsaP256), ("kek", KeyKind::Aes256Gcm)].map(|(key_id, kind)| KeySpec {
             key_id: key_id.to_owned(),
             kind,
         });
+    provision::keys(&module.open(TOKEN, &pin).unwrap(), &keys, Make::Random)
+        .expect("the keys are on the token");
     let pool = module
         .pool(TOKEN, &pin, NonZeroUsize::new(2).unwrap())
         .unwrap();
     let proxy = HsmProxy::start(
-        pool,
+        Pkcs11Backend::new(pool, wait, Iv::Random, String::new()),
         &keys,
-        MissingKeys::Make,
-        wait,
-        Iv::Random,
-        String::new(),
     )
     .expect("the keys are on the token");
     let digest = [7u8; 32];

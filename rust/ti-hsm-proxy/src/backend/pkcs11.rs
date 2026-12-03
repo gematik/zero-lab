@@ -1,0 +1,309 @@
+/*
+ * Copyright (Change Date see Readme), gematik GmbH
+ *
+ * Licensed under the EUPL, Version 1.2 or - as soon they will be approved by the
+ * European Commission – subsequent versions of the EUPL (the "Licence").
+ * You may not use this work except in compliance with the Licence.
+ *
+ * You find a copy of the Licence in the "Licence" file or at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the Licence is distributed on an "AS IS" basis,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either expressed or implied.
+ * In case of changes by gematik find details in the "Readme" file.
+ *
+ * See the Licence for the specific language governing permissions and limitations under the Licence.
+ *
+ * *******
+ *
+ * For additional notes and disclaimer from gematik and in case of changes by gematik,
+ * find details in the "Readme" file.
+ */
+
+//! The PKCS#11 backend: the keys of one token, reached through a pool of sessions of
+//! whichever module was loaded. The one user of the adapter ([`crate::Token`]) and of its
+//! return codes.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::{PoisonError, RwLock};
+use std::time::Duration;
+
+use cryptoki::error::RvError;
+use cryptoki::mechanism::MechanismType;
+
+use super::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
+use crate::pkcs11::{Curve, Error, Iv, KeyEncryptionKey, SigningKey, Token};
+use crate::pool::Pool;
+
+/// PKCS#11 3.0's code for an AEAD tag that does not verify, which cryptoki 0.12 does not
+/// name: a token of 3.0 answers a tampered ciphertext with it instead of
+/// CKR_ENCRYPTED_DATA_INVALID.
+const CKR_AEAD_DECRYPT_FAILED: core::ffi::c_ulong = 0x35;
+
+#[derive(Clone)]
+enum Handle {
+    Signing(SigningKey),
+    Encryption(KeyEncryptionKey),
+}
+
+/// The keys of one token behind a [`Pool`] of its sessions.
+///
+/// A token that restarts, or logs the application out, invalidates the sessions and the
+/// handles of its keys. A call that meets that ([`Error::session_lost`]) has its session
+/// replaced by the pool, finds its key again by its label, never making one, and is tried
+/// once more.
+pub struct Pkcs11Backend {
+    pool: Pool,
+    wait: Duration,
+    iv: Iv,
+    description: String,
+    kinds: RwLock<HashMap<String, KeyKind>>,
+    handles: RwLock<HashMap<String, Handle>>,
+}
+
+impl fmt::Debug for Pkcs11Backend {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pkcs11Backend")
+            .field("sessions", &self.pool.size())
+            .field("description", &self.description)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Pkcs11Backend {
+    /// The keys behind `pool`. `wait` bounds how long a call waits for a free session;
+    /// `iv` is where an AES-GCM IV comes from, which differs between tokens;
+    /// `description` is what the module reported of itself ([`crate::Module::describe`]).
+    #[must_use]
+    pub fn new(pool: Pool, wait: Duration, iv: Iv, description: String) -> Pkcs11Backend {
+        Pkcs11Backend {
+            pool,
+            wait,
+            iv,
+            description,
+            kinds: RwLock::new(HashMap::new()),
+            handles: RwLock::new(HashMap::new()),
+        }
+    }
+
+    fn handle(&self, key_id: &str) -> Result<Handle, BackendError> {
+        self.handles
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key_id)
+            .cloned()
+            .ok_or_else(|| {
+                BackendError::new(
+                    BackendErrorKind::Missing,
+                    format!("key {key_id} is not open"),
+                )
+            })
+    }
+
+    /// Finds `key_id` of `kind` on the token; nothing is made.
+    fn find(&self, key_id: &str, kind: KeyKind) -> Result<Option<Handle>, Error> {
+        self.pool.with(self.wait, |token| match curve(kind) {
+            Some(curve) => token
+                .find_signing_key(key_id, curve)
+                .map(|k| k.map(Handle::Signing)),
+            None => token
+                .find_key_encryption_key(key_id)
+                .map(|k| k.map(Handle::Encryption)),
+        })
+    }
+
+    /// Finds `key_id` on the token again, after its handle was lost with its session.
+    fn find_again(&self, key_id: &str) -> Result<(), BackendError> {
+        let kind = self
+            .kinds
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(key_id)
+            .copied()
+            .ok_or_else(|| {
+                BackendError::new(
+                    BackendErrorKind::Missing,
+                    format!("key {key_id} is not open"),
+                )
+            })?;
+        let handle = self
+            .find(key_id, kind)
+            .map_err(|e| backend_error(&e, false))?
+            .ok_or_else(|| {
+                BackendError::new(
+                    BackendErrorKind::Unavailable,
+                    format!("key {key_id} is no longer on the token"),
+                )
+            })?;
+        self.handles
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key_id.to_owned(), handle);
+        Ok(())
+    }
+
+    /// Runs `operation` with the key `key_id`, once more after a lost session.
+    fn with_key<T>(
+        &self,
+        key_id: &str,
+        decrypting: bool,
+        operation: impl Fn(&Token, &Handle) -> Result<T, Error>,
+    ) -> Result<T, BackendError> {
+        let handle = self.handle(key_id)?;
+        match self.pool.with(self.wait, |token| operation(token, &handle)) {
+            Err(e) if e.session_lost() => {
+                self.find_again(key_id)?;
+                let handle = self.handle(key_id)?;
+                self.pool
+                    .with(self.wait, |token| operation(token, &handle))
+                    .map_err(|e| backend_error(&e, decrypting))
+            }
+            result => result.map_err(|e| backend_error(&e, decrypting)),
+        }
+    }
+
+    fn with_signing_key<T>(
+        &self,
+        key_id: &str,
+        operation: impl Fn(&Token, &SigningKey) -> Result<T, Error>,
+    ) -> Result<T, BackendError> {
+        self.with_key(key_id, false, |token, handle| match handle {
+            Handle::Signing(key) => operation(token, key),
+            Handle::Encryption(_) => Err(Error::KeyMismatch {
+                key: key_id.to_owned(),
+                reason: "it is a key-encryption key, not a signing key",
+            }),
+        })
+    }
+
+    fn with_encryption_key<T>(
+        &self,
+        key_id: &str,
+        decrypting: bool,
+        operation: impl Fn(&Token, &KeyEncryptionKey) -> Result<T, Error>,
+    ) -> Result<T, BackendError> {
+        self.with_key(key_id, decrypting, |token, handle| match handle {
+            Handle::Encryption(key) => operation(token, key),
+            Handle::Signing(_) => Err(Error::KeyMismatch {
+                key: key_id.to_owned(),
+                reason: "it is a signing key, not a key-encryption key",
+            }),
+        })
+    }
+}
+
+impl KeyBackend for Pkcs11Backend {
+    fn describe(&self) -> String {
+        self.description.clone()
+    }
+
+    fn open(&self, key: &KeySpec) -> Result<(), BackendError> {
+        let mechanism = match key.kind {
+            KeyKind::EcdsaP256 | KeyKind::EcdsaP384 => MechanismType::ECDSA,
+            KeyKind::Aes256Gcm => MechanismType::AES_GCM,
+        };
+        let offered = self
+            .pool
+            .with(self.wait, |token| token.has_mechanism(mechanism))
+            .map_err(|e| backend_error(&e, false))?;
+        if !offered {
+            return Err(BackendError::new(
+                BackendErrorKind::Unsupported,
+                format!(
+                    "key {}: the token does not offer {mechanism}, which a key of kind {:?} needs",
+                    key.key_id, key.kind
+                ),
+            ));
+        }
+        let handle = self
+            .find(&key.key_id, key.kind)
+            .map_err(|e| backend_error(&e, false))?
+            .ok_or_else(|| {
+                BackendError::new(
+                    BackendErrorKind::Missing,
+                    format!("key {} is not on the token", key.key_id),
+                )
+            })?;
+        self.kinds
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.key_id.clone(), key.kind);
+        self.handles
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.key_id.clone(), handle);
+        Ok(())
+    }
+
+    fn sign_digest(&self, key_id: &str, digest: &[u8]) -> Result<Vec<u8>, BackendError> {
+        self.with_signing_key(key_id, |token, key| token.sign(key, digest))
+    }
+
+    fn public_point(&self, key_id: &str) -> Result<Vec<u8>, BackendError> {
+        self.with_signing_key(key_id, Token::public_point)
+    }
+
+    fn encrypt(
+        &self,
+        key_id: &str,
+        plaintext: &[u8],
+        associated_data: &[u8],
+    ) -> Result<Sealed, BackendError> {
+        self.with_encryption_key(key_id, false, |token, key| {
+            token.encrypt(key, plaintext, associated_data, self.iv)
+        })
+    }
+
+    fn decrypt(
+        &self,
+        key_id: &str,
+        sealed: &Sealed,
+        associated_data: &[u8],
+    ) -> Result<Vec<u8>, BackendError> {
+        self.with_encryption_key(key_id, true, |token, key| {
+            token.decrypt(key, sealed, associated_data)
+        })
+    }
+
+    fn certificate(&self, key_id: &str) -> Result<Option<Vec<u8>>, BackendError> {
+        self.with_signing_key(key_id, |token, _| token.certificate(key_id))
+    }
+
+    fn check(&self) -> Result<(), BackendError> {
+        self.pool
+            .with(self.wait, Token::check)
+            .map_err(|e| backend_error(&e, false))
+    }
+}
+
+/// The curve of a signing key; `None` for a key-encryption key.
+fn curve(kind: KeyKind) -> Option<Curve> {
+    match kind {
+        KeyKind::EcdsaP256 => Some(Curve::P256),
+        KeyKind::EcdsaP384 => Some(Curve::P384),
+        KeyKind::Aes256Gcm => None,
+    }
+}
+
+fn backend_error(e: &Error, decrypting: bool) -> BackendError {
+    let kind = match e {
+        Error::Input(_) => BackendErrorKind::Input,
+        Error::Busy(_) => BackendErrorKind::Busy,
+        Error::Module { .. } | Error::NoToken(_) => BackendErrorKind::Unavailable,
+        Error::KeyMismatch { .. } => BackendErrorKind::Unfit,
+        Error::Key {
+            rv:
+                Some(
+                    RvError::EncryptedDataInvalid
+                    | RvError::EncryptedDataLenRange
+                    | RvError::UnknownErrorCode(CKR_AEAD_DECRYPT_FAILED),
+                ),
+            ..
+        } if decrypting => BackendErrorKind::NotAuthentic,
+        e if e.session_lost() => BackendErrorKind::Unavailable,
+        _ => BackendErrorKind::Failed,
+    };
+    BackendError::new(kind, e.to_string())
+}

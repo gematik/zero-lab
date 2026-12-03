@@ -21,73 +21,32 @@
  * find details in the "Readme" file.
  */
 
-//! The operations of the HSM proxy interface, without a transport: what a transport
-//! decodes from a request it hands to [`HsmProxy`], and what comes back it encodes. Every
-//! call blocks on a session of the pool; a transport runs it where blocking is allowed.
+//! The operations of the HSM proxy interface, without a transport and without knowing how
+//! the keys are reached: what a transport decodes from a request it hands to [`HsmProxy`],
+//! and what comes back it encodes. The rules of the interface are here; the private-key
+//! operation is the [`KeyBackend`]'s. Every call may block on the backend; a transport runs
+//! it where blocking is allowed.
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::{PoisonError, RwLock};
-use std::time::Duration;
 
 use base64ct::{Base64UrlUnpadded, Encoding as _};
 use const_oid::ObjectIdentifier;
 use const_oid::db::rfc5912::{ID_EC_PUBLIC_KEY, SECP_256_R_1, SECP_384_R_1};
-use cryptoki::error::RvError;
 use der::asn1::BitString;
 use der::{Any, Decode as _, Encode as _};
 use pem_rfc7468::LineEnding;
+use sha2::Digest as _;
 use spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 
-use crate::pkcs11::{
-    Curve, Error, Iv, KeyEncryptionKey, MessageDigest, Sealed, SignInput, SigningKey, Token,
-};
-use crate::pool::Pool;
-
-/// What a key on the token is for. The interface names its keys by `key_id` only; which
-/// kind a key is, the sidecar is told ([`KeySpec`]), never guessed from the name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum KeyKind {
-    /// An ECDSA signing key on P-256.
-    EcdsaP256,
-    /// An ECDSA signing key on P-384.
-    EcdsaP384,
-    /// An AES-256 key-encryption key for AES-256-GCM.
-    Aes256Gcm,
-}
-
-/// A key the sidecar serves: its `key_id`, which is the key's label on the token, and its
-/// kind.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeySpec {
-    /// The `key_id` of the interface and `CKA_LABEL` on the token.
-    pub key_id: String,
-    /// What the key is.
-    pub kind: KeyKind,
-}
-
-/// How keys that are not on the token are treated at start.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MissingKeys {
-    /// The start fails: a vendor's HSM is provisioned by its own tools.
-    Refuse,
-    /// The key is made on the token, sensitive, not extractable and for its one use: the
-    /// simulator mode, in which a test needs no provisioning step.
-    Make,
-    /// As [`MissingKeys::Make`], but the key is derived from the seed and the `key_id` and
-    /// put on the token, so that every run and replica with the seed has the same keys. The
-    /// simulator mode only (feature `simulator`); TEST-ONLY.
-    #[cfg(feature = "simulator")]
-    Derive([u8; 32]),
-}
+use crate::backend::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
 
 /// The hash the interface asks for before signing (`DigestAlgorithm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Digest {
     /// `data` is the digest, of the curve's length.
     None,
-    /// SHA-256 over `data`, applied by the token.
+    /// SHA-256 over `data`.
     Sha256,
     /// SHA-384 over `data`.
     Sha384,
@@ -111,7 +70,7 @@ pub struct PublicKey {
 pub struct Certificate {
     /// The end-entity certificate, PEM.
     pub pem: String,
-    /// The chain from the end entity on, PEM; the token holds the end entity only, so
+    /// The chain from the end entity on, PEM; the store holds the end entity only, so
     /// that is all of it.
     pub chain_pem: Vec<String>,
 }
@@ -119,11 +78,11 @@ pub struct Certificate {
 /// What `HealthCheck` reports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Health {
-    /// Whether a session of the pool reached the token just now.
+    /// Whether the backend answered just now.
     pub serving: bool,
     /// The sidecar's version.
     pub version: &'static str,
-    /// The module's description, as `C_GetInfo` gave it at start.
+    /// What the backend is, as it described itself at start.
     pub hsm_info: String,
 }
 
@@ -139,14 +98,14 @@ pub enum FailureKind {
     FailedPrecondition,
     /// An algorithm the interface names that this sidecar does not offer.
     Unimplemented,
-    /// No session came free in time, or the token does not answer.
+    /// The backend is busy or does not answer.
     Unavailable,
-    /// The token did something it should not.
+    /// The backend did something it should not.
     Internal,
 }
 
 /// A refused operation: its kind and a message that names the operation, the key and the
-/// PKCS#11 return code, never data.
+/// backend's own code, never data.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct Failure {
@@ -163,72 +122,51 @@ impl Failure {
             message: message.into(),
         }
     }
-
-    fn from_token(e: &Error, decrypting: bool) -> Failure {
-        let kind = match e {
-            Error::Input(_) => FailureKind::InvalidArgument,
-            Error::Busy(_) | Error::Module { .. } | Error::NoToken(_) => FailureKind::Unavailable,
-            Error::KeyMismatch { .. } => FailureKind::FailedPrecondition,
-            Error::Key {
-                rv:
-                    Some(
-                        RvError::EncryptedDataInvalid
-                        | RvError::EncryptedDataLenRange
-                        | RvError::UnknownErrorCode(CKR_AEAD_DECRYPT_FAILED),
-                    ),
-                ..
-            } if decrypting => FailureKind::InvalidArgument,
-            _ => FailureKind::Internal,
-        };
-        Failure::new(kind, e.to_string())
-    }
 }
 
-/// PKCS#11 3.0's code for an AEAD tag that does not verify, which cryptoki 0.12 does not
-/// name: a token of 3.0 answers a tampered ciphertext with it instead of
-/// CKR_ENCRYPTED_DATA_INVALID.
-const CKR_AEAD_DECRYPT_FAILED: core::ffi::c_ulong = 0x35;
+impl From<BackendError> for Failure {
+    fn from(e: BackendError) -> Failure {
+        let kind = match e.kind {
+            BackendErrorKind::Busy | BackendErrorKind::Unavailable | BackendErrorKind::Missing => {
+                FailureKind::Unavailable
+            }
+            BackendErrorKind::Unfit => FailureKind::FailedPrecondition,
+            BackendErrorKind::Unsupported => FailureKind::Unimplemented,
+            BackendErrorKind::NotAuthentic | BackendErrorKind::Input => {
+                FailureKind::InvalidArgument
+            }
+            _ => FailureKind::Internal,
+        };
+        Failure::new(kind, e.message)
+    }
+}
 
 /// Why the sidecar did not start.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum StartError {
-    /// A key of the list is not on the token, and keys are not made.
+    /// A key of the list is not in the store.
     #[error("key {0} is not on the token")]
     Missing(String),
     /// Two entries of the list have one `key_id`.
     #[error("key {0} is listed twice")]
     Duplicate(String),
-    /// The token refused.
+    /// The backend refused a key: unfit, an operation its kind needs not offered, or the
+    /// store failing.
     #[error(transparent)]
-    Token(#[from] Error),
+    Backend(#[from] BackendError),
 }
 
-#[derive(Clone)]
-enum Key {
-    Signing(SigningKey),
-    Encryption(KeyEncryptionKey),
-}
-
-/// The HSM proxy's operations on a pool of sessions and the keys it was told to serve.
-///
-/// A token that restarts, or logs the application out, invalidates the sessions and the
-/// handles of its keys. A call that meets that ([`Error::session_lost`]) has its session
-/// replaced by the pool, finds its key again by its label, never making one, and is tried
-/// once more: every operation of the interface may be repeated.
+/// The HSM proxy's operations on the keys it was told to serve, in a [`KeyBackend`].
 pub struct HsmProxy {
-    pool: Pool,
+    backend: Box<dyn KeyBackend>,
     kinds: HashMap<String, KeyKind>,
-    keys: RwLock<HashMap<String, Key>>,
-    wait: Duration,
-    iv: Iv,
     hsm_info: String,
 }
 
 impl fmt::Debug for HsmProxy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HsmProxy")
-            .field("sessions", &self.pool.size())
             .field("keys", &self.kinds.len())
             .field("hsm_info", &self.hsm_info)
             .finish_non_exhaustive()
@@ -236,187 +174,115 @@ impl fmt::Debug for HsmProxy {
 }
 
 /// The longest input to sign or encrypt. The interface's operations take digests, short
-/// messages and data-encryption keys; a larger request is refused before the token sees it.
+/// messages and data-encryption keys; a larger request is refused before the store sees it.
 pub const MAX_DATA_LEN: usize = 16 * 1024;
 
+const GCM_IV_LEN: usize = 12;
+const GCM_TAG_LEN: usize = 16;
+
 impl HsmProxy {
-    /// Finds each key of `keys` on the token, or makes it when `missing` says so. `wait`
-    /// bounds how long a call waits for a free session; `iv` is where an AES-GCM IV comes
-    /// from, which differs between tokens; `hsm_info` is reported by [`HsmProxy::health`].
+    /// Opens each key of `keys` in `backend`, which checks that it is there, fit for its
+    /// kind, and that the store offers what the kind needs. Nothing is made: keys are
+    /// provisioned before the sidecar starts.
     ///
     /// # Errors
     ///
-    /// [`StartError`] for a key that is missing or listed twice, or that the token refuses.
+    /// [`StartError`] for a key that is listed twice, missing, unfit or not supported.
     pub fn start(
-        pool: Pool,
+        backend: impl KeyBackend + 'static,
         keys: &[KeySpec],
-        missing: MissingKeys,
-        wait: Duration,
-        iv: Iv,
-        hsm_info: String,
     ) -> Result<HsmProxy, StartError> {
-        let mut found = HashMap::with_capacity(keys.len());
         let mut kinds = HashMap::with_capacity(keys.len());
         for spec in keys {
-            let id = spec.key_id.as_str();
-            let key = pool.with(wait, |token| match (signing_curve(spec.kind), missing) {
-                #[cfg(feature = "simulator")]
-                (curve, MissingKeys::Derive(seed)) => derive(token, id, curve, &seed).map(Some),
-                (Some(curve), MissingKeys::Make) => {
-                    token.signing_key(id, curve).map(|k| Some(Key::Signing(k)))
-                }
-                (Some(curve), MissingKeys::Refuse) => token
-                    .find_signing_key(id, curve)
-                    .map(|k| k.map(Key::Signing)),
-                (None, MissingKeys::Make) => token
-                    .key_encryption_key(id)
-                    .map(|k| Some(Key::Encryption(k))),
-                (None, MissingKeys::Refuse) => token
-                    .find_key_encryption_key(id)
-                    .map(|k| k.map(Key::Encryption)),
-            })?;
-            let key = key.ok_or_else(|| StartError::Missing(spec.key_id.clone()))?;
-            if found.insert(spec.key_id.clone(), key).is_some() {
+            if kinds.insert(spec.key_id.clone(), spec.kind).is_some() {
                 return Err(StartError::Duplicate(spec.key_id.clone()));
             }
-            kinds.insert(spec.key_id.clone(), spec.kind);
+        }
+        for spec in keys {
+            backend.open(spec).map_err(|e| match e.kind {
+                BackendErrorKind::Missing => StartError::Missing(spec.key_id.clone()),
+                _ => StartError::Backend(e),
+            })?;
         }
         Ok(HsmProxy {
-            pool,
+            hsm_info: backend.describe(),
+            backend: Box::new(backend),
             kinds,
-            keys: RwLock::new(found),
-            wait,
-            iv,
-            hsm_info,
         })
     }
 
-    fn key(&self, key_id: &str) -> Option<Key> {
-        self.keys
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
+    fn kind(&self, key_id: &str) -> Result<KeyKind, Failure> {
+        self.kinds
             .get(key_id)
-            .cloned()
+            .copied()
+            .ok_or_else(|| Failure::new(FailureKind::NotFound, format!("no key {key_id}")))
     }
 
-    fn signing_key(&self, key_id: &str) -> Result<SigningKey, Failure> {
-        match self.key(key_id) {
-            Some(Key::Signing(key)) => Ok(key),
-            Some(Key::Encryption(_)) => Err(Failure::new(
+    /// The field length of the signing key `key_id`.
+    fn signing_key(&self, key_id: &str) -> Result<(KeyKind, usize), Failure> {
+        let kind = self.kind(key_id)?;
+        kind.field_len().map(|len| (kind, len)).ok_or_else(|| {
+            Failure::new(
                 FailureKind::FailedPrecondition,
                 format!("key {key_id} is a key-encryption key, not a signing key"),
-            )),
-            None => Err(not_found(key_id)),
-        }
+            )
+        })
     }
 
-    fn encryption_key(&self, key_id: &str) -> Result<KeyEncryptionKey, Failure> {
-        match self.key(key_id) {
-            Some(Key::Encryption(key)) => Ok(key),
-            Some(Key::Signing(_)) => Err(Failure::new(
+    fn encryption_key(&self, key_id: &str) -> Result<(), Failure> {
+        match self.kind(key_id)? {
+            KeyKind::Aes256Gcm => Ok(()),
+            _ => Err(Failure::new(
                 FailureKind::FailedPrecondition,
                 format!("key {key_id} is a signing key, not a key-encryption key"),
             )),
-            None => Err(not_found(key_id)),
-        }
-    }
-
-    /// Finds `key_id` on the token again, after its handle was lost with its session.
-    fn find_again(&self, key_id: &str) -> Result<(), Failure> {
-        let kind = *self.kinds.get(key_id).ok_or_else(|| not_found(key_id))?;
-        let key = self
-            .pool
-            .with(self.wait, |token| match signing_curve(kind) {
-                Some(curve) => token
-                    .find_signing_key(key_id, curve)
-                    .map(|k| k.map(Key::Signing)),
-                None => token
-                    .find_key_encryption_key(key_id)
-                    .map(|k| k.map(Key::Encryption)),
-            })
-            .map_err(|e| Failure::from_token(&e, false))?
-            .ok_or_else(|| {
-                Failure::new(
-                    FailureKind::Unavailable,
-                    format!("key {key_id} is no longer on the token"),
-                )
-            })?;
-        self.keys
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key_id.to_owned(), key);
-        Ok(())
-    }
-
-    /// Runs `operation` with the signing key `key_id`, once more after a lost session.
-    fn with_signing_key<T>(
-        &self,
-        key_id: &str,
-        operation: impl Fn(&Token, &SigningKey) -> Result<T, Error>,
-    ) -> Result<T, Failure> {
-        let key = self.signing_key(key_id)?;
-        match self.pool.with(self.wait, |token| operation(token, &key)) {
-            Err(e) if e.session_lost() => {
-                self.find_again(key_id)?;
-                let key = self.signing_key(key_id)?;
-                self.pool
-                    .with(self.wait, |token| operation(token, &key))
-                    .map_err(|e| Failure::from_token(&e, false))
-            }
-            result => result.map_err(|e| Failure::from_token(&e, false)),
-        }
-    }
-
-    /// Runs `operation` with the key-encryption key `key_id`, once more after a lost
-    /// session.
-    fn with_encryption_key<T>(
-        &self,
-        key_id: &str,
-        decrypting: bool,
-        operation: impl Fn(&Token, &KeyEncryptionKey) -> Result<T, Error>,
-    ) -> Result<T, Failure> {
-        let key = self.encryption_key(key_id)?;
-        match self.pool.with(self.wait, |token| operation(token, &key)) {
-            Err(e) if e.session_lost() => {
-                self.find_again(key_id)?;
-                let key = self.encryption_key(key_id)?;
-                self.pool
-                    .with(self.wait, |token| operation(token, &key))
-                    .map_err(|e| Failure::from_token(&e, decrypting))
-            }
-            result => result.map_err(|e| Failure::from_token(&e, decrypting)),
         }
     }
 
     /// `Sign`: an ECDSA signature of `data` with `key_id`, as r and s of the curve's length
-    /// (IEEE P1363). With [`Digest::None`], `data` is the digest and has the curve's length.
+    /// (IEEE P1363). With [`Digest::None`], `data` is the digest and has the curve's length;
+    /// otherwise the sidecar hashes it and fits the hash to the curve as ECDSA does (its
+    /// leftmost bytes, or zeros in front of a shorter one), so that the store is asked for
+    /// `CKM_ECDSA` alone, which every token has.
     ///
     /// # Errors
     ///
-    /// [`Failure`] for an unknown key, a key-encryption key, input the token does not
-    /// take, or a token that does not answer.
+    /// [`Failure`] for an unknown key, a key-encryption key, input it does not take, or a
+    /// backend that does not answer.
     pub fn sign(&self, key_id: &str, data: &[u8], digest: Digest) -> Result<Vec<u8>, Failure> {
         check_len(data)?;
-        let input = match digest {
-            Digest::None => SignInput::Digest(data),
-            Digest::Sha256 => SignInput::Message(data, MessageDigest::Sha256),
-            Digest::Sha384 => SignInput::Message(data, MessageDigest::Sha384),
-            Digest::Sha512 => SignInput::Message(data, MessageDigest::Sha512),
+        let (_, field) = self.signing_key(key_id)?;
+        let digest = match digest {
+            Digest::None if data.len() == field => data.to_vec(),
+            Digest::None => {
+                return Err(Failure::new(
+                    FailureKind::InvalidArgument,
+                    "a digest has the length of the key's curve",
+                ));
+            }
+            Digest::Sha256 => fit(&sha2::Sha256::digest(data), field),
+            Digest::Sha384 => fit(&sha2::Sha384::digest(data), field),
+            Digest::Sha512 => fit(&sha2::Sha512::digest(data), field),
         };
-        self.with_signing_key(key_id, |token, key| token.sign(key, input))
+        let signature = self.backend.sign_digest(key_id, &digest)?;
+        if signature.len() != 2 * field {
+            return Err(internal(
+                "a signature of another length than r and s of the curve",
+            ));
+        }
+        Ok(signature)
     }
 
     /// `GetPublicKey`: the public key of the signing key `key_id`.
     ///
     /// # Errors
     ///
-    /// [`Failure`] for an unknown key, a key-encryption key, or a token that does not
+    /// [`Failure`] for an unknown key, a key-encryption key, or a backend that does not
     /// answer.
     pub fn public_key(&self, key_id: &str) -> Result<PublicKey, Failure> {
-        let (key, point) = self.with_signing_key(key_id, |token, key| {
-            Ok((key.clone(), token.public_point(key)?))
-        })?;
-        encode_public_key(&key, &point)
+        let (kind, _) = self.signing_key(key_id)?;
+        let point = self.backend.public_point(key_id)?;
+        encode_public_key(kind, &point)
     }
 
     /// `Encrypt`: AES-256-GCM of `plaintext` under `key_id`, with `associated_data`
@@ -425,7 +291,7 @@ impl HsmProxy {
     /// # Errors
     ///
     /// [`Failure`] for an unknown key, a signing key, a plaintext over [`MAX_DATA_LEN`], or
-    /// a token that does not answer.
+    /// a backend that does not answer.
     pub fn encrypt(
         &self,
         key_id: &str,
@@ -434,9 +300,12 @@ impl HsmProxy {
     ) -> Result<Sealed, Failure> {
         check_len(plaintext)?;
         check_len(associated_data)?;
-        self.with_encryption_key(key_id, false, |token, key| {
-            token.encrypt(key, plaintext, associated_data, self.iv)
-        })
+        self.encryption_key(key_id)?;
+        let sealed = self.backend.encrypt(key_id, plaintext, associated_data)?;
+        if sealed.iv.len() != GCM_IV_LEN || sealed.tag.len() != GCM_TAG_LEN {
+            return Err(internal("an IV or tag of another length than AES-GCM's"));
+        }
+        Ok(sealed)
     }
 
     /// `Decrypt`: the plaintext of `sealed` under `key_id`, if it and `associated_data`
@@ -454,22 +323,26 @@ impl HsmProxy {
     ) -> Result<Vec<u8>, Failure> {
         check_len(&sealed.ciphertext)?;
         check_len(associated_data)?;
-        self.with_encryption_key(key_id, true, |token, key| {
-            token.decrypt(key, sealed, associated_data)
-        })
+        self.encryption_key(key_id)?;
+        if sealed.iv.len() != GCM_IV_LEN || sealed.tag.len() != GCM_TAG_LEN {
+            return Err(Failure::new(
+                FailureKind::InvalidArgument,
+                "the IV is 12 bytes and the tag 16",
+            ));
+        }
+        Ok(self.backend.decrypt(key_id, sealed, associated_data)?)
     }
 
-    /// `GetCertificate`: the certificate the token keeps under `key_id`.
+    /// `GetCertificate`: the certificate the store keeps under `key_id`.
     ///
     /// # Errors
     ///
     /// [`Failure`] with [`FailureKind::NotFound`] for an unknown key or one without a
-    /// certificate on the token.
+    /// certificate in the store.
     pub fn certificate(&self, key_id: &str) -> Result<Certificate, Failure> {
-        let (point, der) = self.with_signing_key(key_id, |token, key| {
-            Ok((token.public_point(key)?, token.certificate(key_id)?))
-        })?;
-        let der = der.ok_or_else(|| {
+        self.signing_key(key_id)?;
+        let point = self.backend.public_point(key_id)?;
+        let der = self.backend.certificate(key_id)?.ok_or_else(|| {
             Failure::new(
                 FailureKind::NotFound,
                 format!("the token holds no certificate for key {key_id}"),
@@ -497,14 +370,14 @@ impl HsmProxy {
         })
     }
 
-    /// `HealthCheck`: whether a session reaches the token within the wait. Every session
-    /// being busy counts as serving: the token is answering them, and a probe under load
-    /// must not take the sidecar out of service.
+    /// `HealthCheck`: whether the backend answers now. Every connection being busy counts
+    /// as serving: the store is answering them, and a probe under load must not take the
+    /// sidecar out of service.
     pub fn health(&self) -> Health {
-        let serving = matches!(
-            self.pool.with(self.wait, crate::pkcs11::Token::check),
-            Ok(()) | Err(Error::Busy(_))
-        );
+        let serving = match self.backend.check() {
+            Ok(()) => true,
+            Err(e) => e.kind == BackendErrorKind::Busy,
+        };
         Health {
             serving,
             version: env!("CARGO_PKG_VERSION"),
@@ -513,39 +386,16 @@ impl HsmProxy {
     }
 }
 
-/// The key `id` on the token, or else the one `seed` derives, put there.
-#[cfg(feature = "simulator")]
-fn derive(token: &Token, id: &str, curve: Option<Curve>, seed: &[u8; 32]) -> Result<Key, Error> {
-    if let Some(curve) = curve {
-        if let Some(key) = token.find_signing_key(id, curve)? {
-            return Ok(Key::Signing(key));
-        }
-        let (scalar, point) = crate::simulator::signing_key(seed, id, curve).ok_or(
-            Error::Input("the simulator derives keys on P-256 and P-384"),
-        )?;
-        return token
-            .import_signing_key(id, curve, &scalar, &point)
-            .map(Key::Signing);
+/// `hash` as the integer ECDSA signs on a curve of `field` bytes: its leftmost `field`
+/// bytes, or zeros in front of a shorter hash, which is the same integer (FIPS 186-5
+/// §6.4.1, for curves of a whole number of bytes).
+fn fit(hash: &[u8], field: usize) -> Vec<u8> {
+    if let Some(leftmost) = hash.get(..field) {
+        return leftmost.to_vec();
     }
-    if let Some(key) = token.find_key_encryption_key(id)? {
-        return Ok(Key::Encryption(key));
-    }
-    token
-        .import_key_encryption_key(id, &crate::simulator::key_encryption_key(seed, id))
-        .map(Key::Encryption)
-}
-
-/// The curve of a signing key; `None` for a key-encryption key.
-fn signing_curve(kind: KeyKind) -> Option<Curve> {
-    match kind {
-        KeyKind::EcdsaP256 => Some(Curve::P256),
-        KeyKind::EcdsaP384 => Some(Curve::P384),
-        KeyKind::Aes256Gcm => None,
-    }
-}
-
-fn not_found(key_id: &str) -> Failure {
-    Failure::new(FailureKind::NotFound, format!("no key {key_id}"))
+    let mut fitted = vec![0; field.saturating_sub(hash.len())];
+    fitted.extend_from_slice(hash);
+    fitted
 }
 
 fn check_len(data: &[u8]) -> Result<(), Failure> {
@@ -566,13 +416,12 @@ fn pem(der: &[u8], label: &str) -> Result<String, Failure> {
     pem_rfc7468::encode_string(label, LineEnding::LF, der).map_err(|_| internal("PEM encoding"))
 }
 
-fn encode_public_key(key: &SigningKey, point: &[u8]) -> Result<PublicKey, Failure> {
-    let (oid, crv): (ObjectIdentifier, &str) = match key.curve() {
-        Curve::P256 => (SECP_256_R_1, "P-256"),
-        Curve::P384 => (SECP_384_R_1, "P-384"),
+fn encode_public_key(kind: KeyKind, point: &[u8]) -> Result<PublicKey, Failure> {
+    let (oid, crv, field): (ObjectIdentifier, &str, usize) = match kind {
+        KeyKind::EcdsaP256 => (SECP_256_R_1, "P-256", 32),
+        KeyKind::EcdsaP384 => (SECP_384_R_1, "P-384", 48),
         _ => return Err(internal("a curve the interface does not name")),
     };
-    let field = key.curve().field_len();
     let (x, y) = match point {
         [0x04, rest @ ..] if rest.len() == 2 * field => rest.split_at(field),
         _ => return Err(internal("a public point of another form")),
@@ -594,4 +443,308 @@ fn encode_public_key(key: &SigningKey, point: &[u8]) -> Result<PublicKey, Failur
             Base64UrlUnpadded::encode_string(y)
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use p256::ecdsa::signature::hazmat::PrehashVerifier as _;
+
+    use super::*;
+    use crate::backend::memory::{Key, MemoryBackend};
+
+    fn spec(key_id: &str, kind: KeyKind) -> KeySpec {
+        KeySpec {
+            key_id: key_id.to_owned(),
+            kind,
+        }
+    }
+
+    // TEST-ONLY scalars and key, made here; they protect nothing.
+    fn backend() -> MemoryBackend {
+        let mut keys = HashMap::new();
+        keys.insert(
+            "sig-p256".to_owned(),
+            Key::P256(p256::ecdsa::SigningKey::from_slice(&[0x11; 32]).unwrap()),
+        );
+        keys.insert(
+            "sig-p384".to_owned(),
+            Key::P384(p384::ecdsa::SigningKey::from_slice(&[0x22; 48]).unwrap()),
+        );
+        keys.insert("kek".to_owned(), Key::Aes256([0x33; 32]));
+        MemoryBackend {
+            keys,
+            ..MemoryBackend::default()
+        }
+    }
+
+    fn all() -> Vec<KeySpec> {
+        vec![
+            spec("sig-p256", KeyKind::EcdsaP256),
+            spec("sig-p384", KeyKind::EcdsaP384),
+            spec("kek", KeyKind::Aes256Gcm),
+        ]
+    }
+
+    fn proxy() -> HsmProxy {
+        HsmProxy::start(backend(), &all()).unwrap()
+    }
+
+    fn verifies(proxy: &HsmProxy, key_id: &str, hash: &[u8], signature: &[u8]) -> bool {
+        let der = proxy.public_key(key_id).unwrap().der;
+        let point = SubjectPublicKeyInfoOwned::from_der(&der)
+            .unwrap()
+            .subject_public_key
+            .raw_bytes()
+            .to_vec();
+        match key_id {
+            "sig-p256" => p256::ecdsa::VerifyingKey::from_sec1_bytes(&point)
+                .unwrap()
+                .verify_prehash(
+                    hash,
+                    &p256::ecdsa::Signature::from_slice(signature).unwrap(),
+                )
+                .is_ok(),
+            _ => p384::ecdsa::VerifyingKey::from_sec1_bytes(&point)
+                .unwrap()
+                .verify_prehash(
+                    hash,
+                    &p384::ecdsa::Signature::from_slice(signature).unwrap(),
+                )
+                .is_ok(),
+        }
+    }
+
+    /// A_28829, TASK-477: the sidecar hashes a message itself and asks the store for
+    /// CKM_ECDSA alone; a hash longer or shorter than the curve is fitted as ECDSA does, so
+    /// the signature verifies over the hash with an independent verifier.
+    #[test]
+    fn task_477_a_message_is_hashed_by_the_sidecar_and_fitted_to_the_curve() {
+        let proxy = proxy();
+        let message = b"a token to sign";
+        for (key_id, digest, hash) in [
+            (
+                "sig-p256",
+                Digest::Sha256,
+                sha2::Sha256::digest(message).to_vec(),
+            ),
+            (
+                "sig-p256",
+                Digest::Sha384,
+                sha2::Sha384::digest(message).to_vec(),
+            ),
+            (
+                "sig-p256",
+                Digest::Sha512,
+                sha2::Sha512::digest(message).to_vec(),
+            ),
+            (
+                "sig-p384",
+                Digest::Sha256,
+                sha2::Sha256::digest(message).to_vec(),
+            ),
+            (
+                "sig-p384",
+                Digest::Sha384,
+                sha2::Sha384::digest(message).to_vec(),
+            ),
+            (
+                "sig-p384",
+                Digest::Sha512,
+                sha2::Sha512::digest(message).to_vec(),
+            ),
+        ] {
+            let signature = proxy.sign(key_id, message, digest).unwrap();
+            assert_eq!(signature.len(), if key_id == "sig-p256" { 64 } else { 96 });
+            assert!(
+                verifies(&proxy, key_id, &hash, &signature),
+                "{key_id} {digest:?}"
+            );
+        }
+    }
+
+    /// A_28829: with no digest algorithm the data is the digest, of the curve's length.
+    #[test]
+    fn a_28829_a_digest_has_the_curves_length() {
+        let proxy = proxy();
+        let hash = sha2::Sha256::digest(b"m");
+        let signature = proxy.sign("sig-p256", &hash, Digest::None).unwrap();
+        assert!(verifies(&proxy, "sig-p256", &hash, &signature));
+        for (key_id, data) in [("sig-p256", &[0u8; 31][..]), ("sig-p384", &hash[..])] {
+            let refused = proxy.sign(key_id, data, Digest::None).unwrap_err();
+            assert_eq!(refused.kind, FailureKind::InvalidArgument, "{key_id}");
+        }
+    }
+
+    /// TASK-477: input over the limit is refused before the store sees it.
+    #[test]
+    fn task_477_input_over_the_limit_is_refused_before_the_store() {
+        let proxy = proxy();
+        let large = vec![0u8; MAX_DATA_LEN + 1];
+        let sealed = Sealed {
+            iv: vec![0; 12],
+            ciphertext: large.clone(),
+            tag: vec![0; 16],
+        };
+        for refused in [
+            proxy.sign("sig-p256", &large, Digest::Sha256).unwrap_err(),
+            proxy.encrypt("kek", &large, b"").unwrap_err(),
+            proxy.encrypt("kek", b"", &large).unwrap_err(),
+            proxy.decrypt("kek", &sealed, b"").unwrap_err(),
+        ] {
+            assert_eq!(refused.kind, FailureKind::InvalidArgument);
+        }
+    }
+
+    /// TASK-389 #4: a key is used for its one use only, and an unknown key is not found.
+    #[test]
+    fn task_389_4_a_key_is_used_for_its_one_use() {
+        let proxy = proxy();
+        let kinds = [
+            proxy.sign("kek", &[0; 32], Digest::None).unwrap_err().kind,
+            proxy.public_key("kek").unwrap_err().kind,
+            proxy.certificate("kek").unwrap_err().kind,
+            proxy.encrypt("sig-p256", b"x", b"").unwrap_err().kind,
+        ];
+        assert!(
+            kinds.iter().all(|k| *k == FailureKind::FailedPrecondition),
+            "{kinds:?}"
+        );
+        assert_eq!(
+            proxy.sign("nobody", b"x", Digest::Sha256).unwrap_err().kind,
+            FailureKind::NotFound
+        );
+    }
+
+    /// A_28829: AES-256-GCM with associated data; a changed ciphertext, tag or associated
+    /// data, or an IV or tag of another length, is an invalid argument.
+    #[test]
+    fn a_28829_encryption_authenticates_the_associated_data() {
+        let proxy = proxy();
+        let sealed = proxy.encrypt("kek", b"a data key", b"entry 7").unwrap();
+        assert_eq!((sealed.iv.len(), sealed.tag.len()), (12, 16));
+        assert_eq!(
+            proxy.decrypt("kek", &sealed, b"entry 7").unwrap(),
+            b"a data key"
+        );
+        let mut changed = sealed.clone();
+        changed.ciphertext[0] ^= 1;
+        let mut short_iv = sealed.clone();
+        short_iv.iv.pop();
+        for (sealed, associated_data) in [
+            (&sealed, &b"entry 8"[..]),
+            (&changed, &b"entry 7"[..]),
+            (&short_iv, &b"entry 7"[..]),
+        ] {
+            let refused = proxy.decrypt("kek", sealed, associated_data).unwrap_err();
+            assert_eq!(refused.kind, FailureKind::InvalidArgument);
+        }
+        let other = proxy.encrypt("kek", b"a data key", b"entry 7").unwrap();
+        assert_ne!(other.iv, sealed.iv, "an IV is never used twice");
+    }
+
+    /// A_28829: GetPublicKey answers SubjectPublicKeyInfo in DER and PEM and a JWK with the
+    /// point's coordinates.
+    #[test]
+    fn a_28829_the_public_key_in_three_forms() {
+        let proxy = proxy();
+        for (key_id, crv, field) in [("sig-p256", "P-256", 32), ("sig-p384", "P-384", 48)] {
+            let key = proxy.public_key(key_id).unwrap();
+            let info = SubjectPublicKeyInfoOwned::from_der(&key.der).unwrap();
+            assert_eq!(info.algorithm.oid, ID_EC_PUBLIC_KEY);
+            let point = info.subject_public_key.raw_bytes();
+            assert!(key.pem.starts_with("-----BEGIN PUBLIC KEY-----\n"));
+            let x = Base64UrlUnpadded::encode_string(&point[1..=field]);
+            let y = Base64UrlUnpadded::encode_string(&point[1 + field..]);
+            assert_eq!(
+                key.jwk_json,
+                format!(r#"{{"kty":"EC","crv":"{crv}","x":"{x}","y":"{y}"}}"#)
+            );
+        }
+    }
+
+    /// A_28829: a key without a certificate in the store has none to give.
+    #[test]
+    fn a_28829_no_certificate_is_not_found() {
+        let refused = proxy().certificate("sig-p256").unwrap_err();
+        assert_eq!(refused.kind, FailureKind::NotFound);
+    }
+
+    /// TASK-477: the start opens every key and stops at the first that is listed twice,
+    /// missing, unfit, or of a kind the store does not offer, naming it.
+    #[test]
+    fn task_477_the_start_refuses_a_key_it_cannot_serve() {
+        let mut twice = all();
+        twice.push(spec("kek", KeyKind::Aes256Gcm));
+        assert!(matches!(
+            HsmProxy::start(backend(), &twice),
+            Err(StartError::Duplicate(k)) if k == "kek"
+        ));
+        assert!(matches!(
+            HsmProxy::start(backend(), &[spec("absent", KeyKind::EcdsaP256)]),
+            Err(StartError::Missing(k)) if k == "absent"
+        ));
+        assert!(matches!(
+            HsmProxy::start(backend(), &[spec("kek", KeyKind::EcdsaP256)]),
+            Err(StartError::Backend(e)) if e.kind == BackendErrorKind::Unfit
+        ));
+        let no_gcm = MemoryBackend {
+            unsupported: vec![KeyKind::Aes256Gcm],
+            ..backend()
+        };
+        assert!(matches!(
+            HsmProxy::start(no_gcm, &all()),
+            Err(StartError::Backend(e)) if e.kind == BackendErrorKind::Unsupported && e.message.contains("kek")
+        ));
+    }
+
+    /// servers.md rule 31: health follows the store; every connection busy counts as
+    /// serving, a store away does not.
+    #[test]
+    fn servers_rule_31_health_follows_the_store_and_busy_is_serving() {
+        let store = backend();
+        let failing = std::sync::Arc::clone(&store.failing);
+        let proxy = HsmProxy::start(store, &all()).unwrap();
+        for (state, serving) in [
+            (None, true),
+            (Some(BackendErrorKind::Busy), true),
+            (Some(BackendErrorKind::Unavailable), false),
+            (None, true),
+        ] {
+            *failing.lock().unwrap() = state;
+            let health = proxy.health();
+            assert_eq!(health.serving, serving, "{state:?}");
+            assert_eq!(health.hsm_info, "memory, for tests");
+        }
+    }
+
+    /// TASK-477: a refusal of the store keeps its kind through the core: away is
+    /// unavailable, and output of the wrong form is internal.
+    #[test]
+    fn task_477_the_stores_refusals_keep_their_kind() {
+        let away = backend();
+        let failing = std::sync::Arc::clone(&away.failing);
+        let proxy = HsmProxy::start(away, &all()).unwrap();
+        *failing.lock().unwrap() = Some(BackendErrorKind::Unavailable);
+        assert_eq!(
+            proxy
+                .sign("sig-p256", b"x", Digest::Sha256)
+                .unwrap_err()
+                .kind,
+            FailureKind::Unavailable
+        );
+        let short = MemoryBackend {
+            short_signatures: true,
+            ..backend()
+        };
+        let proxy = HsmProxy::start(short, &all()).unwrap();
+        assert_eq!(
+            proxy
+                .sign("sig-p256", b"x", Digest::Sha256)
+                .unwrap_err()
+                .kind,
+            FailureKind::Internal
+        );
+    }
 }

@@ -21,8 +21,8 @@
  * find details in the "Readme" file.
  */
 
-//! The simulator mode's keys derived from a seed, on SoftHSM2 (TASK-389 #3): the same seed
-//! gives every token the same keys, another seed other keys.
+//! Keys derived from a seed by the provisioning (TASK-389 #3), served by the sidecar: the
+//! same seed gives every token the same keys, another seed other keys.
 //!
 //! Gated like the token suite (`just hsm-proxy-softhsm2`); needs the feature `simulator`.
 
@@ -31,13 +31,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use cryptoki::types::AuthPin;
-use ti_hsm_proxy::{Digest, HsmProxy, Iv, KeyKind, KeySpec, MissingKeys, Module};
+use ti_hsm_proxy::provision::{self, Make};
+use ti_hsm_proxy::{Digest, HsmProxy, Iv, KeyKind, KeySpec, Module, Pkcs11Backend};
 
 fn proxy(module: &Module, token: &str, seed: [u8; 32]) -> HsmProxy {
-    let pin = AuthPin::from("user-pin-TEST-ONLY");
-    module
-        .provision(token, &AuthPin::from("so-pin-TEST-ONLY"), &pin)
-        .expect("the token is provisioned");
+    let pin = AuthPin::from(provision::USER_PIN);
+    provision::token(module, token).expect("the token is provisioned");
     let pool = module
         .pool(token, &pin, NonZeroUsize::new(1).unwrap())
         .unwrap();
@@ -50,15 +49,17 @@ fn proxy(module: &Module, token: &str, seed: [u8; 32]) -> HsmProxy {
         key_id: key_id.to_owned(),
         kind,
     });
-    HsmProxy::start(
-        pool,
+    provision::keys(
+        &module.open(token, &pin).unwrap(),
         &keys,
-        MissingKeys::Derive(seed),
-        Duration::from_secs(5),
-        Iv::Random,
-        String::new(),
+        Make::Derived(seed),
     )
-    .expect("the keys are derived onto the token")
+    .expect("the keys are derived onto the token");
+    HsmProxy::start(
+        Pkcs11Backend::new(pool, Duration::from_secs(5), Iv::Random, String::new()),
+        &keys,
+    )
+    .expect("the derived keys are served")
 }
 
 /// TASK-389 #3: two tokens started with one seed hold the same keys: the same public keys on

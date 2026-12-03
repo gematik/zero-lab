@@ -43,7 +43,7 @@ use tonic::{Request, Response, Status};
 
 use super::tls::{Connection, Peer};
 use super::{Bound, Listener};
-use crate::pkcs11::Sealed;
+use crate::backend::Sealed;
 use crate::service::{Digest, Failure, FailureKind, HsmProxy, MAX_DATA_LEN};
 
 /// The messages and the server generated from `proto/` by `just hsm-proxy-codegen`.
