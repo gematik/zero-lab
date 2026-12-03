@@ -1,10 +1,10 @@
 ---
 id: TASK-487
 title: 'kv/mariadb: a login lost through Galera writing nodes in kvtest.Logins'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-03 19:22'
-updated_date: '2026-12-03 19:51'
+updated_date: '2026-12-03 19:57'
 labels:
   - kv
   - mariadb
@@ -40,3 +40,9 @@ Reproduction scripts kept outside the repository during the investigation.
 Fix (maintainer's choice of three: hex literals; not the driver's interpolateParams, not both): the two locking reads, Tx.Get and Swap, are lockingRead(key): the key as X'<hex>' in the statement's text, no parameter. Swap locks by key alone and compares the value in Go, so no value goes into SQL text. Every other statement keeps server-side parameters.
 Tests: TestGalera_Task487ARecordReadAndWrittenInATxIsNeverWrittenFromAStaleRead (10 rounds of 9 workers x 20 Tx, counter and a second record; with the fix 3 of 3 runs pass, with Tx.Get reverted to the prepared read 3 of 3 fail in round 0); TestMariaDB_Task487ALockingReadTakesNoParameter (reads the package's sources: any call with a FOR UPDATE statement and parameters fails; fails on the old feed.go:98; a hostile key ends up as hex digits only). kvtest.Logins through Galera: 40 of 40 pass (2 of 40 failed before). Upstream report: TASK-488.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Cause: on MariaDB Galera (10.11, 11.4, 12.3) a SELECT ... FOR UPDATE sent as a prepared statement does not protect its row against a write through another node; a Tx that read and wrote two records committed from an overtaken read, and kvtest.Logins lost a login. The same read as text is protected. Fix (maintainer's choice): Tx.Get and Swap read with lockingRead(key), the key as a hex literal in the statement and no parameter; Swap compares the value in Go; all other statements keep server-side parameters. Tests: TestGalera_Task487ARecordReadAndWrittenInATxIsNeverWrittenFromAStaleRead (fails 3/3 on the prepared read, passes 3/3 on the fix), TestMariaDB_Task487ALockingReadTakesNoParameter (source check, fails on the old form); kvtest.Logins through Galera 40/40. Verified: just kv-mariadb-test with Galera, just check-changed. Upstream report: TASK-488.
+<!-- SECTION:FINAL_SUMMARY:END -->
