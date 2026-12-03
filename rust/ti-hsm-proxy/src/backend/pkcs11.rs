@@ -54,7 +54,9 @@ pub struct Pkcs11Backend {
     iv: Iv,
     description: String,
     kinds: RwLock<HashMap<String, KeyKind>>,
-    handles: RwLock<HashMap<String, Handle>>,
+    /// The handle of each key and the generation of the session it was found through
+    /// ([`Token::generation`]); a handle of another generation is found again before use.
+    handles: RwLock<HashMap<String, (Handle, u64)>>,
 }
 
 impl fmt::Debug for Pkcs11Backend {
@@ -82,7 +84,7 @@ impl Pkcs11Backend {
         }
     }
 
-    fn handle(&self, key_id: &str) -> Result<Handle, BackendError> {
+    fn handle(&self, key_id: &str) -> Result<(Handle, u64), BackendError> {
         self.handles
             .read()
             .unwrap_or_else(PoisonError::into_inner)
@@ -96,15 +98,17 @@ impl Pkcs11Backend {
             })
     }
 
-    /// Finds `key_id` of `kind` on the token; nothing is made.
-    fn find(&self, key_id: &str, kind: KeyKind) -> Result<Option<Handle>, Error> {
-        self.pool.with(self.wait, |token| match curve(kind) {
-            Some(curve) => token
-                .find_signing_key(key_id, curve)
-                .map(|k| k.map(Handle::Signing)),
-            None => token
-                .find_key_encryption_key(key_id)
-                .map(|k| k.map(Handle::Encryption)),
+    /// Finds `key_id` of `kind` on the token, with the generation of the session it was found
+    /// through; nothing is made.
+    fn find(&self, key_id: &str, kind: KeyKind) -> Result<Option<(Handle, u64)>, Error> {
+        self.pool.with(self.wait, |token| {
+            let found = match curve(kind) {
+                Some(curve) => token.find_signing_key(key_id, curve)?.map(Handle::Signing),
+                None => token
+                    .find_key_encryption_key(key_id)?
+                    .map(Handle::Encryption),
+            };
+            Ok(found.map(|handle| (handle, token.generation())))
         })
     }
 
@@ -138,20 +142,35 @@ impl Pkcs11Backend {
         Ok(())
     }
 
-    /// Runs `operation` with the key `key_id`, once more after a lost session.
+    /// Runs `operation` with the key `key_id`, once more after a lost session. A handle is
+    /// used only with a session of the generation it was found in: after the module was
+    /// initialised again the same number may name another key, so the key is found again
+    /// by its label first.
     fn with_key<T>(
         &self,
         key_id: &str,
         decrypting: bool,
         operation: impl Fn(&Token, &Handle) -> Result<T, Error>,
     ) -> Result<T, BackendError> {
+        let checked = |token: &Token, (handle, generation): &(Handle, u64)| {
+            if token.generation() == *generation {
+                operation(token, handle)
+            } else {
+                Err(Error::Key {
+                    op: "use a handle of the module before it was initialised again",
+                    key: key_id.to_owned(),
+                    rv: Some(cryptoki::error::RvError::ObjectHandleInvalid),
+                    detail: String::new(),
+                })
+            }
+        };
         let handle = self.handle(key_id)?;
-        match self.pool.with(self.wait, |token| operation(token, &handle)) {
+        match self.pool.with(self.wait, |token| checked(token, &handle)) {
             Err(e) if e.session_lost() => {
                 self.find_again(key_id)?;
                 let handle = self.handle(key_id)?;
                 self.pool
-                    .with(self.wait, |token| operation(token, &handle))
+                    .with(self.wait, |token| checked(token, &handle))
                     .map_err(|e| backend_error(&e, decrypting))
             }
             result => result.map_err(|e| backend_error(&e, decrypting)),
@@ -342,5 +361,37 @@ mod tests {
             backend_error(&refused(RvError::ArgumentsBad), true).kind,
             BackendErrorKind::Failed
         );
+    }
+
+    /// TASK-480: the codes that mean the module lost its HSM, after which the pool initialises
+    /// it again, are a subset of those that end a session; a refused key or a bad argument is
+    /// neither.
+    #[test]
+    fn task_480_a_lost_hsm_is_told_apart_from_a_lost_session_and_a_refusal() {
+        for rv in [
+            RvError::DeviceError,
+            RvError::DeviceRemoved,
+            RvError::TokenNotPresent,
+            RvError::CryptokiNotInitialized,
+        ] {
+            assert!(refused(rv).module_lost(), "{rv:?}");
+            assert!(refused(rv).session_lost(), "{rv:?}");
+        }
+        for rv in [
+            RvError::SessionHandleInvalid,
+            RvError::UserNotLoggedIn,
+            RvError::KeyHandleInvalid,
+        ] {
+            assert!(!refused(rv).module_lost(), "{rv:?}");
+            assert!(refused(rv).session_lost(), "{rv:?}");
+        }
+        for rv in [
+            RvError::KeyFunctionNotPermitted,
+            RvError::ArgumentsBad,
+            RvError::GeneralError,
+        ] {
+            assert!(!refused(rv).module_lost(), "{rv:?}");
+            assert!(!refused(rv).session_lost(), "{rv:?}");
+        }
     }
 }

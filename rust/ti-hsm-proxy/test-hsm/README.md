@@ -62,7 +62,7 @@ would be ours to put in front (stage 2, below).
 | Return codes | passed through unchanged (`rpc-server.c`, `rpc-client.c` read). A tag that does not verify is `CKR_ENCRYPTED_DATA_INVALID` with SoftHSM2 2.7.0, but `CKR_GENERAL_ERROR` with SoftHSM2 2.6.1, Debian's: that is SoftHSM2's, shown in process without p11-kit, and why the image builds 2.7.0 |
 | The suites | through `p11-kit-client.so`: token 15/15, grpc 8/8, recovery 1/1, tcp 2/2; two sidecars serve the same keys (`shared_pkcs11`) |
 | Slots seen by a client | fixed when the client initialises the module (`filter.c`: `filter_C_Initialize` → `filter_reinit`). The free slot SoftHSM2 adds after a `C_InitToken` is not seen until the client connects again, so one process cannot initialise several tokens in a row; `provision_pkcs11` (three tokens in one process) fails for that and is left out. Provisioning one token once, as the service `provision` does, works |
-| The HSM restarted under running sidecars | they do not recover: every call fails with `CKR_DEVICE_ERROR`, since `p11-kit-client.so` connects to the server in `C_Initialize` only and a new session goes nowhere. Health turns NOT_SERVING after its interval, liveness stays green, so a pod is never restarted. Restarting the sidecar recovers it; the keys are kept in the tokens volume. To be fixed in the sidecar for every module that does not reconnect by itself: TASK-480 |
+| The HSM restarted under running sidecars | at first they did not recover: every call failed with `CKR_DEVICE_ERROR`, since `p11-kit-client.so` connects to the server in `C_Initialize` only. Since TASK-480 the sidecar initialises the module again and serves again without being restarted; the recipe restarts the HSM and proves it over both transports, and on Kubernetes the sidecar pods stay ready with no restart after the HSM's pod is deleted. On the way: object handles are numbered anew after that, so a cached handle may name another key; each handle is tied to the generation of the module it was found in and found again by label otherwise |
 | Cost per call | the same SoftHSM2 build, 2,000 calls after 200 to warm up: ECDSA P-256 sign 36 µs in process, 54 to 104 µs through the socket; AES-GCM decrypt 9 µs against 28 to 38 µs; `C_GetSessionInfo` 0.16 µs against 4 to 5 µs. About 4 to 5 µs a round trip, more under load, small against a network HSM's milliseconds |
 
 ## Across pods and nodes (TASK-482)
@@ -127,9 +127,6 @@ forwarder, to which a workload is added as a container mounting the volume `hsm`
 NetworkPolicies; the PIN as a Secret and the keys as a ConfigMap. Everything runs as 65532, with
 a read-only root and no capabilities. The manifests validate (`kubeconform -strict`, Kubernetes
 1.33); they have not been applied to a cluster yet.
-
-Before a test environment relies on it: TASK-480, since a sidecar does not recover from an HSM
-restart, and a dropped leg is a lost connection too.
 
 Production is different: a vendor's network HSM brings its own authentication, TLS and high
 availability, and the sidecar loads the vendor's module ([operating](../docs/operating.md)).

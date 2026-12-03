@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-03 14:44'
-updated_date: '2026-12-03 14:52'
+updated_date: '2026-12-03 15:04'
 labels:
   - rust
   - security
@@ -40,4 +40,6 @@ Stage 2 of TASK-478, decided by the maintainer 2026-12-03: one central test HSM 
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-03 on feat/test-hsm-tcp. test-hsm/forwarder.sh with the Dockerfile target forwarder (debian:bookworm-slim pinned, socat; not distroless, since the acceptance check needs a shell): refuses without TEST_HSM_PLAINTEXT_ACCEPTED=true (exit 1, checked), logs the acceptance; serve (TCP 5541 -> /run/p11/hsm.sock) or connect (/run/p11/hsm.sock -> TEST_HSM_ADDRESS). compose.tcp.yaml: HSM, provisioning and two sidecars each a 'pod' (container without network plus its forwarder) joined by an internal network; just hsm-proxy-test-hsm tcp: shared 1/1, token 15/15, grpc 8/8, recovery 1/1, tcp 2/2. Found: without nodelay on both TCP ends Nagle with delayed acknowledgements made the token suite take 8.3 s instead of 0.21 s; set. test-hsm/kubernetes (kustomize): StatefulSet of one with tokens on a volume and a Service, provisioning Job with the forwarder as a native sidecar, hsm-proxy-example (2 replicas), NetworkPolicies (only labelled clients to port 5541; the clients only to the HSM and DNS), PIN Secret (fsGroup 65532, 0440) and keys ConfigMap; non-root, read-only, no capabilities; kubeconform -strict for 1.33: 10 of 10 valid. Not applied to a cluster: the contexts configured here are shared GKE clusters (prod, dev, qs) and a kind cluster of the ZETA work, none touched. TASK-480 should come before a test environment relies on it.
+
+2026-12-03, applied to a fresh kind cluster of my own (hsm-proxy-test, Kubernetes 1.37, kindnet; own kubeconfig in the scratchpad, the user's kubeconfig and shared clusters untouched) with an overlay for local images and the module hash: test-hsm-0 ready, the Job completed ('token test-hsm … 4 keys made at random'), both hsm-proxy-example replicas ready (p11-kit-client.so by its SHA-256, forwarder logs the acceptance). NetworkPolicy enforced: a pod labelled as client connects to test-hsm:5541, one without the label is refused. Each sidecar restarted once at first (exit 137, the startup probe after 60 s), while the images were still being loaded and the HSM unreachable: hsm-proxy hangs at start while the HSM is away (TASK-480). Deleting test-hsm-0: the sidecar pods keep their UID and restart nothing, turn unready and stay so; liveness stays green by design (rule 31).
 <!-- SECTION:NOTES:END -->
