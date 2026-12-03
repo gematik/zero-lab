@@ -40,9 +40,10 @@ use std::time::{Duration, SystemTime};
 
 use cryptoki::types::AuthPin;
 use support::pki::{Ca, Issued, dns, expired, loopback, uri, valid_for};
+use ti_hsm_proxy::provision::{self, Make};
 use ti_hsm_proxy::transport::tls::{Clients, TlsListener};
 use ti_hsm_proxy::transport::{Listener, grpc};
-use ti_hsm_proxy::{HsmProxy, Iv, KeyKind, KeySpec, MissingKeys, Module};
+use ti_hsm_proxy::{HsmProxy, Iv, KeyKind, KeySpec, Module, Pkcs11Backend};
 use tonic::Code;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 
@@ -71,18 +72,12 @@ fn module() -> &'static Module {
                 "TI_HSM_PKCS11_MODULE_PATH: the PKCS#11 module to drive (just hsm-proxy-softhsm2)",
             );
         let module = Module::load(&path).expect("the module loads");
-        module
-            .provision(
-                TOKEN,
-                &AuthPin::from("so-pin-TEST-ONLY"),
-                &AuthPin::from("user-pin-TEST-ONLY"),
-            )
-            .expect("the token is provisioned");
+        provision::token(&module, TOKEN).expect("the token is provisioned");
         // The key is made once, here: the tests start their sidecars in parallel, and two
         // that each made a missing key would leave two keys under one label.
         module
-            .open(TOKEN, &AuthPin::from("user-pin-TEST-ONLY"))
-            .and_then(|token| token.signing_key("sig", ti_hsm_proxy::Curve::P256))
+            .open(TOKEN, &AuthPin::from(provision::USER_PIN))
+            .and_then(|token| provision::keys(&token, &keys(), Make::Random))
             .expect("the signing key is on the token");
         module
     })
@@ -92,25 +87,19 @@ fn proxy() -> Arc<HsmProxy> {
     let pool = module()
         .pool(
             TOKEN,
-            &AuthPin::from("user-pin-TEST-ONLY"),
+            &AuthPin::from(provision::USER_PIN),
             NonZeroUsize::new(2).unwrap(),
         )
         .unwrap();
-    let keys = [KeySpec {
+    let backend = Pkcs11Backend::new(pool, Duration::from_secs(5), Iv::Random, String::new());
+    Arc::new(HsmProxy::start(backend, &keys()).unwrap())
+}
+
+fn keys() -> [KeySpec; 1] {
+    [KeySpec {
         key_id: "sig".to_owned(),
         kind: KeyKind::EcdsaP256,
-    }];
-    Arc::new(
-        HsmProxy::start(
-            pool,
-            &keys,
-            MissingKeys::Refuse,
-            Duration::from_secs(5),
-            Iv::Random,
-            String::new(),
-        )
-        .unwrap(),
-    )
+    }]
 }
 
 /// Starts the sidecar on a free port of 127.0.0.1 and returns the port once it accepts

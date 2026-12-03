@@ -83,11 +83,12 @@ the socket is for owner and group, and both containers share the pod's group.
 
 `HSM_PROXY_GCM_IV` is `token` for an HSM that makes the AES-GCM IV itself, as HSMs in FIPS mode
 do, and `random` for one that takes the caller's. Which one a module needs, the token suite
-finds out (`tests/token_softhsm2.rs`, run with `TI_HSM_PKCS11_MODULE_PATH` pointed at the
+finds out (`tests/token_pkcs11.rs`, run with `TI_HSM_PKCS11_MODULE_PATH` pointed at the
 module).
 
-The keys are provisioned with the vendor's tools: outside the simulator the sidecar makes no
-key, and refuses to start if a listed key is missing, of another kind, or extractable.
+The keys are provisioned with the vendor's tools: the sidecar makes no key, and refuses to
+start if a listed key is missing, of another kind, or extractable, or if the token does not
+offer `CKM_ECDSA` or `CKM_AES_GCM` for it. Those two mechanisms are all it asks of a token.
 
 ## What was verified of each vendor's terms
 

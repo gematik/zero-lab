@@ -28,8 +28,7 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   on a Unix socket, every key reached over PKCS#11 alone (`cryptoki`); the gRPC transport is
   behind the feature `grpc`, on by default, its code generated from the vendored proto and
   committed. A session pool bounds the token's parallelism; keys are a stated list, found on
-  the token or, in the simulator mode (feature `simulator`, not in a production build), made
-  there sensitive and not extractable. Test probes are behind the feature `conformance`. A vendor's
+  the token, never made by the sidecar. Test probes are behind the feature `conformance`. A vendor's
   module loads only with its SHA-256 (servers.md rule 7). `hsm-proxy health ready` and
   `hsm-proxy health live` are its exec probes (rule 31); the socket is for owner and group
   (rules 27, 29). Tested against SoftHSM2 2.7 (`just hsm-proxy-softhsm2`).
@@ -40,10 +39,18 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   acceptance, so the Java provider and ossl_hsm reach it as a sidecar unchanged (TASK-404).
   Certificate and key are read at start and refused if they do not match or are not valid; on
   TCP a Unix health socket serves `hsm-proxy health`.
-- ti-hsm-proxy's simulator mode starts with one command (`just hsm-proxy-simulator`) and makes
-  its keys deterministic with `HSM_PROXY_SIMULATOR_SEED_PATH`: derived from the seed and the
-  `key_id` and put on the token, the same in every run and replica. The module's path and
-  SHA-256 are reported at start (servers.md rule 7).
+- A software token for development starts with one command (`just hsm-proxy-simulator`, and
+  the simulator image): `hsm-provision` (feature `simulator`, not in a production build)
+  initialises it with TEST-ONLY PINs, puts the listed keys on it, deterministic with
+  `HSM_PROVISION_SEED_PATH` (derived from the seed and the `key_id`, the same in every run and
+  replica), and runs `hsm-proxy` in its place. `hsm-proxy` has no simulator mode and holds no
+  TEST-ONLY material in any build (TASK-477). The module's path and SHA-256 are reported at
+  start (servers.md rule 7).
+- The interface's rules are a core without cryptoki (`HsmProxy` on a `KeyBackend`), tested on
+  keys in memory without a token; `Pkcs11Backend` is the one way to a key, the same for every
+  vendor's module. The sidecar hashes a message itself and asks a token for `CKM_ECDSA` and
+  `CKM_AES_GCM` only, and does not start if the token lacks the one a listed key needs
+  (TASK-477).
 
 ### jwz
 

@@ -29,39 +29,43 @@
 //! the PKCS#11 module it is given, and a software token in development goes through
 //! exactly the calls a vendor's module gets in production.
 //!
-//! Three layers, each usable without the next:
+//! The layers, each usable without the next:
 //!
-//! - the PKCS#11 adapter ([`Module`], [`Token`], [`Pool`]);
-//! - the interface's operations without a transport ([`HsmProxy`]);
+//! - the core ([`HsmProxy`]): the interface's operations and rules, without a transport and
+//!   without knowing how keys are reached; it asks a [`KeyBackend`];
+//! - the PKCS#11 backend ([`Pkcs11Backend`]) on the adapter ([`Module`], [`Token`], [`Pool`]):
+//!   one generic way to a key, whichever vendor's module is loaded;
 //! - the transports ([`transport`]): what they share, the listener and its TLS, behind the
 //!   feature `transport`, and the gRPC one ([`transport::grpc`]) behind `grpc`, on by
 //!   default, the one module that depends on tonic.
 //!
-//! [`Module::load`] loads and initialises a module, [`Module::open`] logs in to a token by
-//! its label, and a [`Token`] finds or makes keys by label and uses them: ECDSA signatures
-//! over a digest or a message, AES-256-GCM encryption and decryption with associated data.
-//! Every key is made on the token, not extractable, and for its one use. An error names the
-//! operation, the key's label and the PKCS#11 return code, never data.
+//! [`Module::load`] loads and initialises a module, [`Module::pool`] logs in sessions on a
+//! token by its label, and a [`Token`] finds keys by label and uses them: ECDSA signatures
+//! over a digest, AES-256-GCM encryption and decryption with associated data. A key served
+//! is on the token, not extractable, and for its one use; the sidecar makes none. An error
+//! names the operation, the key's label and the PKCS#11 return code, never data.
 //!
-//! A session runs one operation at a time; [`Module::pool`] opens a fixed number of them
-//! and a [`Pool`] lends one to each caller, so that a server's callers run in parallel up
-//! to what the token allows.
+//! Provisioning a development or test token, its PINs and its keys, is [`provision`]'s,
+//! behind the feature `simulator`, and the binary `hsm-provision`'s (servers.md rule 17).
 
+mod backend;
+mod keys_file;
 mod pkcs11;
 mod pool;
-mod service;
 #[cfg(feature = "simulator")]
-mod simulator;
+pub mod provision;
+mod service;
 #[cfg(feature = "transport")]
 pub mod transport;
 
+pub use backend::pkcs11::Pkcs11Backend;
+pub use backend::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
+pub use keys_file::{KeysFileError, parse_keys};
 #[cfg(feature = "conformance")]
 pub use pkcs11::KeyFacts;
-pub use pkcs11::{
-    Curve, Error, Iv, KeyEncryptionKey, MessageDigest, Module, Sealed, SignInput, SigningKey, Token,
-};
+pub use pkcs11::{Curve, Error, Iv, KeyEncryptionKey, Module, SigningKey, Token};
 pub use pool::Pool;
 pub use service::{
-    Certificate, Digest, Failure, FailureKind, Health, HsmProxy, KeyKind, KeySpec, MAX_DATA_LEN,
-    MissingKeys, PublicKey, StartError,
+    Certificate, Digest, Failure, FailureKind, Health, HsmProxy, MAX_DATA_LEN, PublicKey,
+    StartError,
 };

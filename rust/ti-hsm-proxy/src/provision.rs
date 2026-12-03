@@ -21,18 +21,30 @@
  * find details in the "Readme" file.
  */
 
-//! Keys of the simulator mode derived from a seed, so that every replica and every run with
-//! the same seed has the same keys: what tests that compare output and several replicas of a
-//! development deployment need (TASK-389 #3). TEST-ONLY: a derived key is as secret as its
-//! seed, and the simulator mode is never in a production build (servers.md rule 17).
+//! Provisioning a development or test token: what `hsm-provision` does before `hsm-proxy`
+//! starts, and what the conformance suites do before they run. The token is initialised
+//! with TEST-ONLY PINs, and each key of the keys file that is not on it is put there, made by
+//! the token at random or derived from a seed. Never in a production build (feature
+//! `simulator`, servers.md rule 17): the sidecar itself finds keys and makes none.
 //!
-//! HKDF-SHA256 (RFC 5869) over the seed, with the kind and the `key_id` as info. An EC
-//! scalar that is zero or not below the order is derived again with a counter.
+//! Derived keys are what tests that compare output and several replicas of a development
+//! deployment need (TASK-389 #3): every run with the same seed has the same keys. A derived
+//! key is as secret as its seed. HKDF-SHA256 (RFC 5869) over the seed, with the kind and the
+//! `key_id` as info; an EC scalar that is zero or not below the order is derived again with
+//! a counter.
 
 use hmac::{Hmac, KeyInit as _, Mac as _};
 use sha2::Sha256;
 
-use crate::pkcs11::Curve;
+use cryptoki::types::AuthPin;
+
+use crate::backend::{KeyKind, KeySpec};
+use crate::pkcs11::{Curve, Error, Module, Token};
+
+/// The security officer PIN of a provisioned token. TEST-ONLY: the token protects nothing.
+pub const SO_PIN: &str = "so-pin-TEST-ONLY";
+/// The user PIN of a provisioned token. TEST-ONLY.
+pub const USER_PIN: &str = "user-pin-TEST-ONLY";
 
 /// The salt of the extraction: names what the keys are for.
 const SALT: &[u8] = b"ti-hsm-proxy simulator TEST-ONLY";
@@ -69,11 +81,7 @@ fn hkdf(seed: &[u8; 32], info: &[&[u8]], len: usize) -> Vec<u8> {
 
 /// The signing key of `key_id` on `curve`, as `seed` derives it: its scalar and its
 /// uncompressed public point. `None` for a curve the simulator does not derive.
-pub(crate) fn signing_key(
-    seed: &[u8; 32],
-    key_id: &str,
-    curve: Curve,
-) -> Option<(Vec<u8>, Vec<u8>)> {
+fn signing_key(seed: &[u8; 32], key_id: &str, curve: Curve) -> Option<(Vec<u8>, Vec<u8>)> {
     for attempt in 0u32.. {
         let attempt = attempt.to_be_bytes();
         let info: [&[u8]; 4] = [
@@ -100,7 +108,7 @@ pub(crate) fn signing_key(
 }
 
 /// The AES-256 key-encryption key of `key_id`, as `seed` derives it.
-pub(crate) fn key_encryption_key(seed: &[u8; 32], key_id: &str) -> [u8; 32] {
+fn key_encryption_key(seed: &[u8; 32], key_id: &str) -> [u8; 32] {
     let mut value = [0u8; 32];
     value.copy_from_slice(&hkdf(seed, &[b"aes-256-gcm/", key_id.as_bytes()], 32));
     value
@@ -112,6 +120,59 @@ fn curve_name(curve: Curve) -> Option<&'static str> {
         Curve::P384 => Some("P-384/"),
         _ => None,
     }
+}
+
+/// How a key that is not on the token is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Make {
+    /// By the token, from its own random source.
+    Random,
+    /// Derived from the seed and the `key_id`, and put on the token.
+    Derived([u8; 32]),
+}
+
+/// Initialises the token `label` with the TEST-ONLY PINs, unless a token has that label.
+///
+/// # Errors
+///
+/// As [`Module::provision`].
+pub fn token(module: &Module, label: &str) -> Result<(), Error> {
+    module.provision(label, &AuthPin::from(SO_PIN), &AuthPin::from(USER_PIN))
+}
+
+/// Puts each of `keys` on the token that is not there yet, made as `make` says, sensitive,
+/// not extractable and for its one use. A key already there is left as it is.
+///
+/// # Errors
+///
+/// [`Error::KeyMismatch`] for a key of the label that is not of its kind; [`Error::Key`] if
+/// the token refuses.
+pub fn keys(token: &Token, keys: &[KeySpec], make: Make) -> Result<(), Error> {
+    for spec in keys {
+        let id = spec.key_id.as_str();
+        let curve = match spec.kind {
+            KeyKind::EcdsaP256 => Some(Curve::P256),
+            KeyKind::EcdsaP384 => Some(Curve::P384),
+            KeyKind::Aes256Gcm => None,
+        };
+        match (curve, make) {
+            (Some(curve), Make::Random) => drop(token.signing_key(id, curve)?),
+            (Some(curve), Make::Derived(seed)) => {
+                if token.find_signing_key(id, curve)?.is_none() {
+                    let (scalar, point) = signing_key(&seed, id, curve)
+                        .ok_or(Error::Input("keys are derived on P-256 and P-384"))?;
+                    token.import_signing_key(id, curve, &scalar, &point)?;
+                }
+            }
+            (None, Make::Random) => drop(token.key_encryption_key(id)?),
+            (None, Make::Derived(seed)) => {
+                if token.find_key_encryption_key(id)?.is_none() {
+                    token.import_key_encryption_key(id, &key_encryption_key(&seed, id))?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

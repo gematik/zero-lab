@@ -33,6 +33,8 @@ use cryptoki::session::{Session, SessionState, UserType};
 use cryptoki::slot::Slot;
 use cryptoki::types::AuthPin;
 
+use crate::backend::Sealed;
+
 /// Why an operation failed: what was done, with which key, and the PKCS#11 return code. It
 /// holds no data, no PIN and no key material.
 #[derive(Debug, thiserror::Error)]
@@ -201,27 +203,6 @@ impl Curve {
     }
 }
 
-/// The hash a token applies before it signs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MessageDigest {
-    /// SHA-256 (`CKM_ECDSA_SHA256`).
-    Sha256,
-    /// SHA-384 (`CKM_ECDSA_SHA384`).
-    Sha384,
-    /// SHA-512 (`CKM_ECDSA_SHA512`).
-    Sha512,
-}
-
-/// What is signed.
-#[derive(Clone, Copy, Debug)]
-pub enum SignInput<'a> {
-    /// A digest the caller made (`CKM_ECDSA`). Its length must be the curve's field length,
-    /// as the HSM proxy interface requires.
-    Digest(&'a [u8]),
-    /// A message the token hashes with the digest before it signs.
-    Message(&'a [u8], MessageDigest),
-}
-
 /// Where the 96-bit IV of an AES-GCM encryption comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Iv {
@@ -235,18 +216,6 @@ pub enum Iv {
     /// with one key breaks GCM.
     #[cfg(feature = "conformance")]
     Given([u8; 12]),
-}
-
-/// An AES-GCM ciphertext with the IV it was made with and its 128-bit tag, as the HSM proxy
-/// interface returns them.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Sealed {
-    /// The IV.
-    pub iv: Vec<u8>,
-    /// The ciphertext, without the tag.
-    pub ciphertext: Vec<u8>,
-    /// The tag.
-    pub tag: Vec<u8>,
 }
 
 /// A signing key pair on the token.
@@ -358,12 +327,14 @@ impl Module {
     /// Makes the token `label` with the security officer PIN `so_pin` and the user PIN
     /// `user_pin` on the first slot whose token is not initialised, unless a token has that
     /// label already. This is what a development or test token needs once; a vendor's HSM
-    /// is provisioned by its own tools.
+    /// is provisioned by its own tools. For `hsm-provision` and the tests only (feature
+    /// `simulator`, servers.md rule 17).
     ///
     /// # Errors
     ///
     /// [`Error::NoFreeToken`] if there is no uninitialised token, [`Error::Module`] if the
     /// module refuses.
+    #[cfg(feature = "simulator")]
     pub fn provision(
         &self,
         label: &str,
@@ -644,6 +615,7 @@ impl Token {
     /// [`Error::Input`] for a label outside its grammar; [`Error::KeyMismatch`] for a key of
     /// that label on another curve, or without its public key; [`Error::Key`] if the token
     /// refuses.
+    #[cfg(feature = "simulator")]
     pub fn signing_key(&self, label: &str, curve: Curve) -> Result<SigningKey, Error> {
         if let Some(key) = self.find_signing_key(label, curve)? {
             return Ok(key);
@@ -874,6 +846,7 @@ impl Token {
     /// # Errors
     ///
     /// [`Error::Input`] for a label outside its grammar; [`Error::Key`] if the token refuses.
+    #[cfg(feature = "simulator")]
     pub fn key_encryption_key(&self, label: &str) -> Result<KeyEncryptionKey, Error> {
         if let Some(key) = self.find_key_encryption_key(label)? {
             return Ok(key);
@@ -1041,28 +1014,20 @@ impl Token {
         Ok(raw.len() != 1 + 2 * key.curve.field_len())
     }
 
-    /// Signs `input` with `key` and returns the signature as r and s, each of the curve's
-    /// field length (IEEE P1363), as the HSM proxy interface returns it.
+    /// Signs `digest` with `key` (`CKM_ECDSA`) and returns the signature as r and s, each
+    /// of the curve's field length (IEEE P1363), as the HSM proxy interface returns it.
     ///
     /// # Errors
     ///
     /// [`Error::Input`] for a digest of another length than the curve's; [`Error::Key`] if
     /// the token refuses; [`Error::Unexpected`] for a signature of another length.
-    pub fn sign(&self, key: &SigningKey, input: SignInput<'_>) -> Result<Vec<u8>, Error> {
-        let (mechanism, data) = match input {
-            SignInput::Digest(digest) => {
-                if digest.len() != key.curve.field_len() {
-                    return Err(Error::Input("a digest has the length of the key's curve"));
-                }
-                (Mechanism::Ecdsa, digest)
-            }
-            SignInput::Message(message, MessageDigest::Sha256) => (Mechanism::EcdsaSha256, message),
-            SignInput::Message(message, MessageDigest::Sha384) => (Mechanism::EcdsaSha384, message),
-            SignInput::Message(message, MessageDigest::Sha512) => (Mechanism::EcdsaSha512, message),
-        };
+    pub fn sign(&self, key: &SigningKey, digest: &[u8]) -> Result<Vec<u8>, Error> {
+        if digest.len() != key.curve.field_len() {
+            return Err(Error::Input("a digest has the length of the key's curve"));
+        }
         let signature = self
             .session
-            .sign(&mechanism, key.private, data)
+            .sign(&Mechanism::Ecdsa, key.private, digest)
             .map_err(key_error("sign", &key.label))?;
         if signature.len() != 2 * key.curve.field_len() {
             return Err(Error::Unexpected {

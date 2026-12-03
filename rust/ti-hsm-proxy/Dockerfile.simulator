@@ -3,15 +3,15 @@
 #
 #   docker build -f ti-hsm-proxy/Dockerfile.simulator -t hsm-proxy-simulator .
 #
-# The binary with the feature simulator and SoftHSM2 2.7.0 built from source (decision-17)
-# against bookworm's OpenSSL, whose libcrypto distroless/cc holds. Debian bookworm's softhsm2 is
-# 2.6.1, which lacks CKM_ECDSA_SHA256. The production image is Dockerfile.
+# hsm-proxy and hsm-provision, built with the feature simulator, and SoftHSM2 2.7.0 built from
+# source (decision-17) against bookworm's OpenSSL, whose libcrypto distroless/cc holds; Debian
+# bookworm's softhsm2 is 2.6.1. The production image is Dockerfile.
 
 # rust:1.99.0-bookworm, the toolchain the workspace is checked with.
 FROM rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS build
 WORKDIR /src
 COPY . ./
-RUN cargo build --release --locked -p ti-hsm-proxy --bin hsm-proxy --features simulator
+RUN cargo build --release --locked -p ti-hsm-proxy --bins --features simulator
 
 FROM rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS softhsm
 ARG SOFTHSM_VERSION=2.7.0
@@ -35,12 +35,16 @@ RUN curl -fsSL -o softhsm.tar.gz \
 
 # gcr.io/distroless/cc-debian12:nonroot: glibc, libgcc and libstdc++, no shell, user 65532.
 FROM gcr.io/distroless/cc-debian12@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
-COPY --from=build /src/target/release/hsm-proxy /hsm-proxy
+COPY --from=build /src/target/release/hsm-proxy /src/target/release/hsm-provision /
 COPY --from=softhsm /out/lib/ /opt/softhsm/lib/
 COPY --from=softhsm /out/softhsm2.conf /etc/softhsm2.conf
 # The token directory and the socket are the paths it writes (rule 27): mount an emptyDir or a
 # tmpfs over /var/lib/softhsm/tokens and the socket's directory.
+# hsm-provision initialises the token with TEST-ONLY PINs, puts the keys of HSM_PROXY_KEYS_PATH
+# on it (derived from HSM_PROVISION_SEED_PATH if set), writes the user PIN beside the tokens and
+# runs hsm-proxy in its place, which is the production binary and makes no key (TASK-477).
 ENV SOFTHSM2_CONF=/etc/softhsm2.conf \
-    HSM_PROXY_SIMULATOR=true \
-    HSM_PROXY_PKCS11_MODULE_PATH=/opt/softhsm/lib/libsofthsm2.so
-ENTRYPOINT ["/hsm-proxy"]
+    HSM_PROXY_PKCS11_MODULE_PATH=/opt/softhsm/lib/libsofthsm2.so \
+    HSM_PROXY_USER_PIN_PATH=/var/lib/softhsm/tokens/user-pin \
+    HSM_PROXY_GCM_IV=random
+ENTRYPOINT ["/hsm-provision", "--", "/hsm-proxy"]

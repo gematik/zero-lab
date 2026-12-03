@@ -535,8 +535,10 @@ core-deps:
     echo "ti-directory-client is free of HTTP clients, TLS and executors"
 
 # Without dangerous-nonprod, the compiled ti-pki must contain none of the non-prod trust
-# files, and hsm-proxy without simulator none of the simulator's TEST-ONLY PINs. Compares their bytes, not a marker string (the marker legitimately occurs in
-# code and docs), and repeats with the feature on so the check cannot pass vacuously.
+# files: compares their bytes, not a marker string (the marker legitimately occurs in code and
+# docs), and repeats with the feature on so the check cannot pass vacuously. hsm-proxy holds no
+# TEST-ONLY material in any build, the feature simulator on or off; hsm-provision, which needs
+# that feature, holds it, so the check is not blind.
 nonprod-absent:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -557,14 +559,18 @@ nonprod-absent:
         contains "$lib" "$f" || { echo "check is blind: $f not found with dangerous-nonprod" >&2; exit 1; }
     done
     echo "no non-prod trust material without dangerous-nonprod"
-    # hsm-proxy: the simulator's TEST-ONLY PINs only with the feature simulator (rule 17).
+    # hsm-proxy: no TEST-ONLY PIN or seed salt, whatever the features (rule 17, TASK-477).
     bin() {
-        cargo build -p ti-hsm-proxy --bin hsm-proxy --message-format=json "$@" 2>/dev/null \
-            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "hsm-proxy") | .executable | select(. != null)'
+        local name=$1; shift
+        cargo build -p ti-hsm-proxy --bin "$name" --message-format=json "$@" 2>/dev/null \
+            | jq -r --arg name "$name" 'select(.reason == "compiler-artifact" and .target.name == $name) | .executable | select(. != null)'
     }
-    if grep -q 'TEST-ONLY' "$(bin)"; then echo "hsm-proxy holds TEST-ONLY material without the feature simulator" >&2; exit 1; fi
-    grep -q 'TEST-ONLY' "$(bin --features simulator)" || { echo "check is blind: no TEST-ONLY in hsm-proxy with simulator" >&2; exit 1; }
-    echo "no TEST-ONLY material in hsm-proxy without simulator"
+    for features in "" "--features simulator"; do
+        # shellcheck disable=SC2086
+        if grep -q 'TEST-ONLY' "$(bin hsm-proxy $features)"; then echo "hsm-proxy holds TEST-ONLY material ($features)" >&2; exit 1; fi
+    done
+    grep -q 'TEST-ONLY' "$(bin hsm-provision --features simulator)" || { echo "check is blind: no TEST-ONLY in hsm-provision" >&2; exit 1; }
+    echo "no TEST-ONLY material in hsm-proxy, with or without simulator"
 
 # Only the jwz crates: the loop while working on jwz; `check` stays the gate before a commit.
 # fmt, clippy, docs, tests, feature matrix, wasm32 and the guards for jwz and ti-jwz
@@ -855,13 +861,14 @@ konnektor-e2e:
 # about one in seven runs a key made while another session makes one (CKR_TEMPLATE_INCONSISTENT,
 # TASK-389). That suite proves one token's behaviour; concurrency is the grpc and recovery suites'.
 hsm-proxy-softhsm2:
-    @just _softhsm2 'cargo test -p ti-hsm-proxy --features conformance,simulator --test token_softhsm2 -- --ignored --test-threads 1 && cargo test -p ti-hsm-proxy --features conformance,simulator --test grpc_softhsm2 --test recovery_softhsm2 --test tcp_softhsm2 --test simulator_softhsm2 -- --ignored'
+    @just _softhsm2 'cargo test -p ti-hsm-proxy --features conformance,simulator --test token_pkcs11 -- --ignored --test-threads 1 && cargo test -p ti-hsm-proxy --features conformance,simulator --test grpc_pkcs11 --test recovery_pkcs11 --test tcp_pkcs11 --test provision_pkcs11 -- --ignored'
 
-# hsm-proxy in the simulator mode with one command, on a fresh SoftHSM2 token that goes when it
-# stops: the keys of ti-hsm-proxy/simulator/keys.json (or HSM_PROXY_KEYS_PATH), random or, with
-# HSM_PROXY_SIMULATOR_SEED_PATH, derived from that seed; the socket is printed at start.
+# hsm-proxy on a fresh SoftHSM2 token that goes when it stops, with one command: hsm-provision
+# puts the keys of ti-hsm-proxy/simulator/keys.json (or HSM_PROXY_KEYS_PATH) on it, random or,
+# with HSM_PROVISION_SEED_PATH, derived from that seed, and starts hsm-proxy in its place;
+# the socket is printed at start.
 hsm-proxy-simulator:
-    @just _softhsm2 'HSM_PROXY_SIMULATOR=true HSM_PROXY_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_PROXY_TOKEN_LABEL=hsm-proxy-simulator HSM_PROXY_KEYS_PATH="${HSM_PROXY_KEYS_PATH:-ti-hsm-proxy/simulator/keys.json}" HSM_PROXY_LISTEN_URL="${HSM_PROXY_LISTEN_URL:-unix://$SOFTHSM_DIR/hsm-proxy.sock}" cargo run -q -p ti-hsm-proxy --bin hsm-proxy --features simulator'
+    @just _softhsm2 'cargo build -q -p ti-hsm-proxy --bins --features simulator && HSM_PROXY_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_PROXY_TOKEN_LABEL=hsm-proxy-simulator HSM_PROXY_USER_PIN_PATH="$SOFTHSM_DIR/user-pin" HSM_PROXY_GCM_IV=random HSM_PROXY_KEYS_PATH="${HSM_PROXY_KEYS_PATH:-ti-hsm-proxy/simulator/keys.json}" HSM_PROXY_LISTEN_URL="${HSM_PROXY_LISTEN_URL:-unix://$SOFTHSM_DIR/hsm-proxy.sock}" target/debug/hsm-provision -- target/debug/hsm-proxy'
 
 # ti-hsm-proxy's gRPC code from its proto/ (tonic-prost-build on protox, no protoc); the
 # generated file is committed, so building the sidecar needs neither (TASK-389)

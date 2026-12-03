@@ -44,7 +44,8 @@ use proto::{
     HealthCheckRequest, SignRequest, SymmetricEncryptionAlgorithm,
 };
 use sha2::Digest as _;
-use ti_hsm_proxy::{HsmProxy, Iv, KeyKind, KeySpec, MissingKeys, Module};
+use ti_hsm_proxy::provision::{self, Make};
+use ti_hsm_proxy::{HsmProxy, Iv, KeyKind, KeySpec, Module, Pkcs11Backend};
 use tonic::Code;
 use tonic::transport::Channel;
 
@@ -72,11 +73,9 @@ fn started() -> &'static (tokio::runtime::Runtime, Channel, PathBuf, Module) {
             .expect(
                 "TI_HSM_PKCS11_MODULE_PATH: the PKCS#11 module to drive (just hsm-proxy-softhsm2)",
             );
-        let pin = AuthPin::from("user-pin-TEST-ONLY");
+        let pin = AuthPin::from(provision::USER_PIN);
         let module = Module::load(&path).expect("the module loads");
-        module
-            .provision(TOKEN, &AuthPin::from("so-pin-TEST-ONLY"), &pin)
-            .expect("the token is provisioned");
+        provision::token(&module, TOKEN).expect("the token is provisioned");
         let pool = module
             .pool(TOKEN, &pin, std::num::NonZeroUsize::new(4).unwrap())
             .expect("a pool");
@@ -89,15 +88,15 @@ fn started() -> &'static (tokio::runtime::Runtime, Channel, PathBuf, Module) {
             key_id: key_id.to_owned(),
             kind,
         });
-        let proxy = HsmProxy::start(
+        provision::keys(&module.open(TOKEN, &pin).unwrap(), &keys, Make::Random)
+            .expect("the keys are on the token");
+        let backend = Pkcs11Backend::new(
             pool,
-            &keys,
-            MissingKeys::Make,
             Duration::from_secs(5),
             Iv::Random,
             module.describe().unwrap(),
-        )
-        .expect("the keys are on the token");
+        );
+        let proxy = HsmProxy::start(backend, &keys).expect("the keys are on the token");
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()
@@ -437,17 +436,13 @@ fn servers_rules_27_29_the_socket_is_for_owner_and_group_and_a_live_one_is_kept(
     let pool = module
         .pool(
             TOKEN,
-            &AuthPin::from("user-pin-TEST-ONLY"),
+            &AuthPin::from(provision::USER_PIN),
             std::num::NonZeroUsize::new(1).unwrap(),
         )
         .unwrap();
     let second = HsmProxy::start(
-        pool,
+        Pkcs11Backend::new(pool, Duration::from_secs(1), Iv::Random, String::new()),
         &[],
-        MissingKeys::Refuse,
-        Duration::from_secs(1),
-        Iv::Random,
-        String::new(),
     )
     .unwrap();
     let refused = runtime

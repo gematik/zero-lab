@@ -7,12 +7,13 @@ the sidecar; the vendor's library is never in the workload's image
 ([servers](../../docs/design/servers.md), rule 6). A software token in development and a
 vendor's module in production get the same calls.
 
-Three layers in one crate, each usable without the next:
+The layers of one crate, each usable without the next:
 
 | Layer | What | Depends on |
 |---|---|---|
-| PKCS#11 adapter | `Module`, `Token`, `Pool`: load a module, log in, find or make keys by label, sign, encrypt, decrypt, a fixed pool of sessions | `cryptoki` |
-| Operations | `HsmProxy`: the six operations of the interface without a transport, the keys it was told to serve, refusals as `Failure` | the adapter, the PEM/DER/JWK encoders |
+| Core | `HsmProxy`: the six operations of the interface without a transport, the keys it was told to serve and their kinds, input limits, hashing a message and fitting the hash to the curve, the forms of a signature and a public key, refusals as `Failure`; it asks a `KeyBackend` for the private-key operation | the PEM/DER/JWK encoders, sha2; not cryptoki |
+| PKCS#11 backend | `Pkcs11Backend` on the adapter (`Module`, `Token`, `Pool`): load a module, log in, find keys by label and check them, `CKM_ECDSA` over a digest, `CKM_AES_GCM`, a fixed pool of sessions, recovery of lost ones. One generic way to a key for every vendor's module: no per-vendor code | `cryptoki` |
+| Provisioning | `provision` and the binary `hsm-provision`, behind `simulator`: a software token with TEST-ONLY PINs and the keys of the keys file, made at random or derived from a seed | the adapter, hmac, p256, p384 |
 | Transports | `transport`: the listener (Unix socket, TCP with own TLS or mTLS, TCP in plaintext the operator accepts) and its TLS; `transport::grpc`, behind the `grpc` feature (on by default): `HsmProxyService` and `grpc.health.v1`, the probe of `hsm-proxy health` | tokio, rustls; tonic, prost |
 
 The gRPC code is generated from `proto/` by `just hsm-proxy-codegen` and committed, so a
@@ -23,8 +24,8 @@ tests.
 ## Running
 
 ```console
-just hsm-proxy-simulator   # the sidecar in the simulator mode on a fresh SoftHSM2 token, one command
-just hsm-proxy-softhsm2    # the token and the gRPC suites against SoftHSM2 2.7, or TI_HSM_PKCS11_MODULE_PATH
+just hsm-proxy-simulator   # hsm-provision, then hsm-proxy, on a fresh SoftHSM2 token: one command
+just hsm-proxy-softhsm2    # the suites against a token: SoftHSM2 2.7, or TI_HSM_PKCS11_MODULE_PATH
 just hsm-proxy-codegen     # regenerate src/generated and tests/generated from proto/
 ```
 
@@ -34,11 +35,12 @@ Features:
 |---|---|---|---|
 | `transport` | with `grpc` | what every transport shares: the listener (Unix, TLS, plaintext) and the TLS on rustls | every build that serves |
 | `grpc` | on | the gRPC transport and `hsm-proxy health` | every build that serves |
-| `simulator` | off | `HSM_PROXY_SIMULATOR`: a software token provisioned with TEST-ONLY PINs, missing keys made | the development image only |
-| `conformance` | off | the probes the token suite asks a token with: a misuse it must refuse, a secret value it must not give out, a given GCM IV | the test suite only |
+| `simulator` | off | the module `provision` and the binary `hsm-provision`: a software token provisioned with TEST-ONLY PINs and its keys | the simulator image and the tests only |
+| `conformance` | off | the probes the token suite asks a token with: a misuse it must refuse, a secret value it must not give out, a given GCM IV; implies `simulator` | the test suite only |
 
-A production build has neither `simulator` nor `conformance` (servers.md rule 17); without
-`simulator`, `HSM_PROXY_SIMULATOR=true` stops the start.
+A production build has neither `simulator` nor `conformance` (servers.md rule 17). `hsm-proxy`
+has no simulator mode in any build: it finds the keys it is told to serve and makes none, and
+`just nonprod-absent` checks that it holds no TEST-ONLY material with or without `simulator`.
 
 The binary `hsm-proxy` is configured by its environment:
 
@@ -49,19 +51,34 @@ The binary `hsm-proxy` is configured by its environment:
 | `HSM_PROXY_LISTEN_TLS_CA_PATH`, `_PEER_NAME` | for mTLS: the client CA bundle, and the identities admitted, DNS names or URIs (SPIFFE IDs), comma-separated; one without the other stops the start |
 | `HSM_PROXY_LISTEN_PLAINTEXT_ACCEPTED` | for `http://` on an address other than loopback (refused on loopback, which accepts nothing): `true` is the operator's statement that the deployment protects the connection and decides who calls; the sidecar then neither encrypts nor checks the caller. Unset, plaintext stops the start; any other value too |
 | `HSM_PROXY_PKCS11_MODULE_PATH` | the PKCS#11 module |
-| `HSM_PROXY_PKCS11_MODULE_SHA256` | its SHA-256 in hex, checked before it is loaded (rule 7); required outside the simulator mode |
+| `HSM_PROXY_PKCS11_MODULE_SHA256` | its SHA-256 in hex, checked before it is loaded (rule 7) |
 | `HSM_PROXY_TOKEN_LABEL` | the token |
-| `HSM_PROXY_USER_PIN_PATH` | a file with the user PIN; required outside the simulator mode |
+| `HSM_PROXY_USER_PIN_PATH` | a file with the user PIN |
 | `HSM_PROXY_KEYS_PATH` | the keys to serve: `{"keys": [{"key_id": "…", "kind": "ecdsa-p256"}]}`, kinds `ecdsa-p256`, `ecdsa-p384`, `aes-256-gcm` |
-| `HSM_PROXY_GCM_IV` | `random` (C_GenerateRandom, which SoftHSM2 needs) or `token` (an HSM that makes the IV, as in FIPS mode); required outside the simulator mode |
+| `HSM_PROXY_GCM_IV` | `random` (C_GenerateRandom, which SoftHSM2 needs) or `token` (an HSM that makes the IV, as in FIPS mode) |
 | `HSM_PROXY_SESSIONS` | sessions on the token, default 4 |
 | `HSM_PROXY_SESSION_WAIT_MS` | how long a call waits for a free session before UNAVAILABLE, default 2000 |
 | `HSM_PROXY_HEALTH_INTERVAL_MS` | how often `grpc.health.v1` asks the token, default 5000 |
-| `HSM_PROXY_SIMULATOR_SEED_PATH` | in the simulator mode: a file of at least 16 bytes whose SHA-256 is the seed missing keys are derived from (HKDF-SHA256 over the seed, the kind and the `key_id`) and put on the token, so that every run and replica with the seed has the same keys; without it they are made at random. TEST-ONLY: a derived key is as secret as the seed |
-| `HSM_PROXY_SIMULATOR` | `true`, in a build with the feature `simulator`: the token is provisioned if it is not, with TEST-ONLY PINs, and missing keys are made. Each process gets a token directory of its own: two that start at once on one directory can each make a missing key, which leaves two keys under one label |
 
-Outside the simulator mode a key of the list that is not on the token stops the start; a
+A key of the list that is not on the token, or not fit for its kind (extractable, of another
+kind, without its one use), stops the start, as does a token that does not offer the mechanism
+the key's kind needs (`CKM_ECDSA`, `CKM_AES_GCM`). A message to sign is hashed by the sidecar,
+and the hash fitted to the curve as ECDSA does, so no token is asked for `CKM_ECDSA_SHA*`. A
 vendor's HSM is provisioned by its own tools.
+
+`hsm-provision` (feature `simulator`) prepares a software token before `hsm-proxy` starts. It
+reads `HSM_PROXY_PKCS11_MODULE_PATH`, `HSM_PROXY_TOKEN_LABEL` and `HSM_PROXY_KEYS_PATH` as
+`hsm-proxy` does, initialises the token with TEST-ONLY PINs if it is not, puts each listed key
+that is not there on it, writes the user PIN to `HSM_PROXY_USER_PIN_PATH` (mode 0600), and with
+`-- <command>` runs the command in its place, giving it `HSM_PROXY_PKCS11_MODULE_SHA256` of the
+module it provisioned unless set:
+
+| Variable | Meaning |
+|---|---|
+| `HSM_PROVISION_SEED_PATH` | a file of at least 16 bytes whose SHA-256 is the seed keys are derived from (HKDF-SHA256 over the seed, the kind and the `key_id`) and put on the token, so that every run and replica with the seed has the same keys; without it they are made at random. TEST-ONLY: a derived key is as secret as the seed |
+
+Each process gets a token directory of its own: two that provision one directory at once can
+each make a missing key, which leaves two keys under one label.
 
 ## Images
 
@@ -70,7 +87,7 @@ Two Dockerfiles, built from `rust/`, on base images pinned by digest:
 | File | What it holds | For |
 |---|---|---|
 | [`Dockerfile`](Dockerfile) | the binary on `gcr.io/distroless/cc` (glibc), no module, no simulator | production: the vendor's module is mounted read-only and named with its SHA-256 |
-| [`Dockerfile.simulator`](Dockerfile.simulator) | the binary with `simulator`, SoftHSM2 2.7.0 built from source, `HSM_PROXY_SIMULATOR=true` | development and tests only |
+| [`Dockerfile.simulator`](Dockerfile.simulator) | `hsm-proxy` and `hsm-provision`, SoftHSM2 2.7.0 built from source; the entrypoint provisions the token and runs `hsm-proxy` | development and tests only |
 
 ```console
 docker build -f ti-hsm-proxy/Dockerfile -t hsm-proxy .
@@ -155,17 +172,17 @@ or CC certificate it requires.
 
 ## Simulator token and ngx_pep's hsm_sim
 
-The simulator mode brings SoftHSM2 2.7.0, built from source (maintainer, 2026-11-20). Kryoptic
+The simulator image brings SoftHSM2 2.7.0, built from source (maintainer, 2026-11-20). Kryoptic
 was weighed and not taken: its token has no brainpool curves, macOS is untested upstream, its
 default build does not build on Debian bookworm, and fixes for sensitive keys were not yet in a
 release.
 
 ngx_pep's `hsm_sim` stays beside the sidecar; the choice is ngx_pep's. `hsm-proxy` in the
-simulator mode serves the same interface and can stand in for it, with these differences:
+simulator image serves the same interface and can stand in for it, with these differences:
 
-| | `hsm_sim` | `hsm-proxy`, simulator mode |
+| | `hsm_sim` | `hsm-proxy`, simulator image |
 |---|---|---|
-| Keys | derived from the `key_id` by HKDF, the curve from its suffix (`.p256`, …), so every replica has the same key | listed in `HSM_PROXY_KEYS_PATH` with their kind; made on the token at random, or derived from `HSM_PROXY_SIMULATOR_SEED_PATH` and put on it, the same in every replica |
+| Keys | derived from the `key_id` by HKDF, the curve from its suffix (`.p256`, …), so every replica has the same key | listed in `HSM_PROXY_KEYS_PATH` with their kind; made on the token at random by `hsm-provision`, or derived from `HSM_PROVISION_SEED_PATH` and put on it, the same in every replica; a key not listed is not found |
 | Way to the key | in process, OpenSSL | PKCS#11, as with a vendor's HSM |
 | Listener | TCP, TLS optional | Unix socket, or TCP with own TLS/mTLS or in plaintext the operator accepts |
 | Certificates | issued by a configured CA | the one the token keeps under the key's label, if any |
