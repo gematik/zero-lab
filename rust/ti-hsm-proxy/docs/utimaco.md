@@ -48,12 +48,24 @@ interface. Two findings changed the PKCS#11 backend for every token (below).
 | GCM IV | not made by the token: given the all-zero buffer it encrypts under it | the same | `HSM_PROXY_GCM_IV=random`; the adapter refuses a ciphertext under the zero IV |
 | Initialising a token | `C_InitToken` only with a CryptoServer administrator logged in, or one the library logs in by itself (`AD` in a `[Slot]` section of its configuration) | any caller | provisioning is the vendor's tools' or the harness's; the sidecar initialises nothing |
 
+## The simulator restarting under hsm-proxy (TASK-480)
+
+The simulator was killed (`SIGKILL`: it ignores `SIGTERM`) and started again under a running
+`hsm-proxy`, as an HSM that crashes and comes back. The library does not reconnect by itself:
+every call fails with `CKR_DEVICE_ERROR`, also in new processes, until the module is initialised
+again. `hsm-proxy` logs `the module lost the HSM, which is not back yet` once, keeps trying at
+most once a second, and once the simulator answers logs `… is initialised again`, finds its keys
+by label and reports SERVING again, in the same process.
+
+The simulator itself could not start again at first: its process for several connections binds
+port 3001 without `SO_REUSEADDR` and aborts with `Address already in use` while the connections
+of before are in `TIME_WAIT`, up to a minute on Linux (53 s here). The harness waits for that;
+an HSM appliance is not expected to share it.
+
 ## Not covered
 
 - A real CryptoServer and its certified firmware, FIPS mode, and what an operator's key
   ceremony sets.
 - Throughput: the simulator ran under full emulation (the token suite in 77 s against 2 s on
   SoftHSM2 natively); no number here says anything about an HSM.
-- A restart of the simulator under a running sidecar; the recovery path is the one a logout
-  takes.
 - P-521, which the simulator lists among its curves and the interface does not name.

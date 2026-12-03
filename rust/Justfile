@@ -919,6 +919,30 @@ hsm-proxy-test-hsm transport="unix":
     suite shared_pkcs11 -v "${project}_socket-a:/run/a" -v "${project}_socket-b:/run/b" \
         -v "$PWD/ti-hsm-proxy/simulator/keys.json:/etc/keys.json:ro" \
         -e HSM_PROXY_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_PROXY_KEYS_PATH=/etc/keys.json || status=1
+    # TASK-480: the HSM restarts under the running sidecars, which initialise their module again
+    # and serve again without being restarted themselves.
+    started() { docker inspect -f '{{{{.State.StartedAt}}' "$("${compose[@]}" ps -q sidecar-a)" "$("${compose[@]}" ps -q sidecar-b)"; }
+    before=$(started)
+    echo "==> the HSM restarts under the running sidecars"
+    "${compose[@]}" restart hsm >/dev/null
+    for _ in $(seq 1 30); do
+        if "${compose[@]}" exec -T sidecar-a /usr/local/bin/hsm-proxy health ready >/dev/null 2>&1 \
+            && "${compose[@]}" exec -T sidecar-b /usr/local/bin/hsm-proxy health ready >/dev/null 2>&1; then
+            break
+        fi
+        sleep 1
+    done
+    echo "==> shared_pkcs11 after the HSM restarted"
+    suite shared_pkcs11 -v "${project}_socket-a:/run/a" -v "${project}_socket-b:/run/b" \
+        -v "$PWD/ti-hsm-proxy/simulator/keys.json:/etc/keys.json:ro" \
+        -e HSM_PROXY_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_PROXY_KEYS_PATH=/etc/keys.json || status=1
+    if [ "$(started)" != "$before" ]; then echo "a sidecar was restarted" >&2; status=1; fi
+    for sidecar in sidecar-a sidecar-b; do
+        if ! "${compose[@]}" logs --no-log-prefix "$sidecar" 2>&1 | grep 'initialised again'; then
+            echo "$sidecar did not initialise its module again" >&2
+            status=1
+        fi
+    done
     # The token suite on one thread, as with SoftHSM2 in process; the others as they are. Not
     # provision_pkcs11: it initialises three tokens in one process, and p11-kit fixes a client's
     # slots at its C_Initialize, so the free slot SoftHSM2 adds after a C_InitToken is not seen
@@ -1009,8 +1033,31 @@ hsm-proxy-utimaco:
     docker --context "$run" logs "$name" 2>&1
     echo "network: $(docker --context "$run" inspect -f '{{{{.HostConfig.NetworkMode}}' "$name"), published ports: $(docker --context "$run" port "$name" | wc -l | tr -d ' ')"
     docker --context "$run" exec "$name" /opt/hsm/bin/hsm-proxy health ready && echo "hsm-proxy health ready: SERVING"
-    # The token suite on one thread, as with SoftHSM2; the others as they are.
     status=0
+    # TASK-480: the simulator restarts under hsm-proxy, which must serve again without a restart
+    # of its own: its library reconnects, or the sidecar initialises it again.
+    echo "==> the simulator restarts under hsm-proxy"
+    # SIGKILL, as a crash: bl_sim5 ignores SIGTERM.
+    docker --context "$run" exec "$name" sh -c 'for p in /proc/[0-9]*; do case "$(cat "$p/comm" 2>/dev/null)" in bl_sim5) kill -9 "${p#/proc/}";; esac; done'
+    # The simulator binds 3001 again only once the connections of before have left TIME_WAIT
+    # (it aborts with "Address already in use" otherwise), up to a minute.
+    for _ in $(seq 1 90); do
+        docker --context "$run" exec "$name" sh -c 'awk "NR>1 && (\$2 ~ /:0BB9$/ || \$3 ~ /:0BB9$/)" /proc/net/tcp' | grep -q . || break
+        sleep 1
+    done
+    docker --context "$run" exec -d -w /opt/utimaco/sim/bin "$name" sh -c './bl_sim5 -h -o >/tmp/simulator.log 2>&1'
+    # Health is kept by a check every 5 s (HSM_PROXY_HEALTH_INTERVAL_MS): past two of them it
+    # tells of the simulator after its restart, not before.
+    sleep 12
+    tries=0
+    until docker --context "$run" exec "$name" /opt/hsm/bin/hsm-proxy health ready >/dev/null 2>&1; do
+        tries=$((tries + 1))
+        if [ "$tries" -gt 120 ]; then echo "hsm-proxy did not serve again after the simulator restarted" >&2; status=1; break; fi
+        sleep 1
+    done
+    docker --context "$run" exec "$name" /opt/hsm/bin/hsm-proxy health ready && echo "hsm-proxy health ready again, the same process"
+    docker --context "$run" logs "$name" 2>&1 | grep -E 'initialised again|not back yet' || echo "(the library reconnected by itself)"
+    # The token suite on one thread, as with SoftHSM2; the others as they are.
     for suite in token_pkcs11 grpc_pkcs11 recovery_pkcs11 tcp_pkcs11 provision_pkcs11; do
         threads=(); [ "$suite" = token_pkcs11 ] && threads=(--test-threads 1)
         echo "==> $suite"

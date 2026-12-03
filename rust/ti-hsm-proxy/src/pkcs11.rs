@@ -111,6 +111,24 @@ impl Error {
                     | RvError::UserNotLoggedIn
                     | RvError::ObjectHandleInvalid
                     | RvError::KeyHandleInvalid
+                    | RvError::CryptokiNotInitialized
+            )
+        )
+    }
+
+    /// Whether the module lost its HSM, so that no session of it reaches the token until the
+    /// module is initialised again: what `p11-kit-client.so` answers once the p11-kit server
+    /// it connected to in `C_Initialize` is gone, and a module whose link to a network HSM
+    /// broke may answer. The pool then initialises the module again ([`crate::Pool`]).
+    #[must_use]
+    pub fn module_lost(&self) -> bool {
+        matches!(
+            self.return_code(),
+            Some(
+                RvError::DeviceError
+                    | RvError::DeviceRemoved
+                    | RvError::TokenNotPresent
+                    | RvError::CryptokiNotInitialized
             )
         )
     }
@@ -310,7 +328,7 @@ pub struct KeyFacts {
 
 /// A loaded and initialised PKCS#11 module.
 pub struct Module {
-    pkcs11: Pkcs11,
+    pub(crate) pkcs11: Pkcs11,
 }
 
 impl Module {
@@ -321,9 +339,7 @@ impl Module {
     /// [`Error::Module`] if it does not load or initialise.
     pub fn load(path: &Path) -> Result<Module, Error> {
         let pkcs11 = Pkcs11::new(path).map_err(module_error("load the module"))?;
-        pkcs11
-            .initialize(CInitializeArgs::new(CInitializeFlags::OS_LOCKING_OK))
-            .map_err(module_error("initialise the module"))?;
+        initialise(&pkcs11)?;
         Ok(Module { pkcs11 })
     }
 
@@ -414,25 +430,35 @@ impl Module {
     }
 
     fn slot(&self, label: &str) -> Result<Slot, Error> {
-        let slots = self
-            .pkcs11
-            .get_slots_with_initialized_token()
-            .map_err(module_error("list the slots"))?;
-        for slot in slots {
-            let info = self
-                .pkcs11
-                .get_token_info(slot)
-                .map_err(module_error("read a token's information"))?;
-            if info.label().trim_end() == label {
-                return Ok(slot);
-            }
-        }
-        Err(Error::NoToken(label.to_owned()))
+        slot_of(&self.pkcs11, label)
     }
 }
 
+/// The slot whose token has `label`.
+pub(crate) fn slot_of(pkcs11: &Pkcs11, label: &str) -> Result<Slot, Error> {
+    let slots = pkcs11
+        .get_slots_with_initialized_token()
+        .map_err(module_error("list the slots"))?;
+    for slot in slots {
+        let info = pkcs11
+            .get_token_info(slot)
+            .map_err(module_error("read a token's information"))?;
+        if info.label().trim_end() == label {
+            return Ok(slot);
+        }
+    }
+    Err(Error::NoToken(label.to_owned()))
+}
+
+/// Initialises the module for use from several threads.
+pub(crate) fn initialise(pkcs11: &Pkcs11) -> Result<(), Error> {
+    pkcs11
+        .initialize(CInitializeArgs::new(CInitializeFlags::OS_LOCKING_OK))
+        .map_err(module_error("initialise the module"))
+}
+
 /// A new session on `slot`, logged in as the user.
-fn open_on(pkcs11: &Pkcs11, slot: Slot, user_pin: &AuthPin) -> Result<Token, Error> {
+pub(crate) fn open_on(pkcs11: &Pkcs11, slot: Slot, user_pin: &AuthPin) -> Result<Token, Error> {
     let session = pkcs11
         .open_rw_session(slot)
         .map_err(module_error("open a session"))?;
@@ -447,6 +473,7 @@ fn open_on(pkcs11: &Pkcs11, slot: Slot, user_pin: &AuthPin) -> Result<Token, Err
         slot,
         session,
         unsettled: Cell::new(false),
+        generation: 0,
     })
 }
 
@@ -457,6 +484,7 @@ pub struct Token {
     slot: Slot,
     session: Session,
     unsettled: Cell<bool>,
+    pub(crate) generation: u64,
 }
 
 fn mismatch(label: &str, reason: &'static str) -> Error {
@@ -511,6 +539,15 @@ impl Token {
         self.unsettled.get()
     }
 
+    /// How often the module had been initialised again when this session was opened
+    /// ([`crate::Pool`]). An object handle found through a session of one generation names
+    /// nothing, or another object, in a session of the next: a module initialised again
+    /// numbers its objects anew.
+    #[must_use]
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
     /// Marks the session unsettled when `error` is made from a failure.
     fn unsettle<'a>(
         &'a self,
@@ -529,7 +566,9 @@ impl Token {
     ///
     /// [`Error::Module`] if the session or the login fails, as while the token is away.
     pub fn reopen(&self, user_pin: &AuthPin) -> Result<Token, Error> {
-        open_on(&self.pkcs11, self.slot, user_pin)
+        let mut token = open_on(&self.pkcs11, self.slot, user_pin)?;
+        token.generation = self.generation;
+        Ok(token)
     }
 
     /// Makes, under `label`, what a careless provisioning tool would: an AES key of 128 bits,

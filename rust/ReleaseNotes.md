@@ -65,6 +65,11 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   TASK-482): socat forwarders carry p11-kit's socket over TCP in plaintext the operator accepts
   (`TEST_HSM_PLAINTEXT_ACCEPTED=true`, servers.md rule 29), protected by a NetworkPolicy and the
   cluster's encryption; kustomize manifests for a GKE test namespace.
+- The sidecar recovers from an HSM that restarts or a link that drops (TASK-480): when no
+  session can be opened because the module lost its HSM, it initialises the module again, at
+  most once a second, without being restarted, and finds its keys again by label. A cached key
+  handle is used only with sessions of the module it was found in: after a module is
+  initialised again the same number can name another key.
 
 ### jwz
 

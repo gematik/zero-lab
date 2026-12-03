@@ -90,6 +90,16 @@ The keys are provisioned with the vendor's tools: the sidecar makes no key, and 
 start if a listed key is missing, of another kind, or extractable, or if the token does not
 offer `CKM_ECDSA` or `CKM_AES_GCM` for it. Those two mechanisms are all it asks of a token.
 
+## When the HSM goes away
+
+A session the HSM lost is opened again on the next call. When no session can be opened because
+the module lost its HSM (`CKR_DEVICE_ERROR`, `CKR_DEVICE_REMOVED`, `CKR_TOKEN_NOT_PRESENT`,
+`CKR_CRYPTOKI_NOT_INITIALIZED`), the sidecar initialises the module again, at most once a
+second, and finds its keys again by label; meanwhile health is NOT_SERVING and liveness stays
+green, so Kubernetes takes the pod out of the Service without restarting it, and puts it back
+once the HSM answers (TASK-480). A module that reconnects by itself never gets there. The log
+says `the module lost the HSM and is initialised again` or `… which is not back yet`.
+
 ## Test HSM, not for production
 
 For development and test operation there is a central test HSM, SoftHSM2 behind one p11-kit
