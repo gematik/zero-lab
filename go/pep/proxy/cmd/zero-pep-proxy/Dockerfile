@@ -1,4 +1,4 @@
-FROM golang:1.27 AS build
+FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 
 ARG VERSION=dev
 
@@ -11,16 +11,14 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 	-ldflags "-X github.com/gematik/zero-lab/go/pep.Version=${VERSION}" \
 	-o /out/zero-pep-proxy ./pep/proxy/cmd/zero-pep-proxy
 
-# A passwd entry so the scratch image can run as a non-root user.
-RUN echo 'pep:x:65532:65532::/app:/sbin/nologin' > /out/passwd
-
 # scratch — the lightest possible runtime (no distro, shell, or package manager).
 FROM scratch
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=build /out/passwd /etc/passwd
 COPY --from=build /out/zero-pep-proxy /app/zero-pep-proxy
 
-USER 65532:65532
+# Not root, and no passwd entry: the platform may assign any UID (OpenShift does), always with
+# group 0, so what the program reads or writes is the group 0's.
+USER 65532:0
 # Config + secrets dir (mount here). Separate from /app so it doesn't shadow the binary.
 WORKDIR /etc/pep
 ENTRYPOINT ["/app/zero-pep-proxy"]

@@ -43,7 +43,9 @@ everything outside the workload untrusted.
    - **One exception: the HSM proxy.** A PKCS#11 module is a shared library loaded with
      `dlopen`, which a static binary cannot do, so the key provider sidecar of rule 6
      (`hsm-proxy`) is linked dynamically and runs on a distroless image with the C runtime
-     (`gcr.io/distroless/cc`). Its image holds no module: the vendor's is mounted read-only
+     (`gcr.io/distroless/cc` of the current Debian stable, today `cc-debian13:nonroot`; its
+     build stages on the same release, so the binary asks for no newer C library than the
+     image holds). Its image holds no module: the vendor's is mounted read-only
      and loaded only by its SHA-256 (rule 7), and the software token of the simulator is in
      an image of its own, never in production. No other workload or sidecar loads native
      code.
@@ -81,7 +83,8 @@ everything outside the workload untrusted.
      and the sidecar's image does not either: the operator mounts the module read-only and
      the sidecar loads it only if its SHA-256 is the configured one (rules 4 and 7).
 7. **Attestation friendly, signed workloads.** Builds are reproducible (pinned toolchain,
-   base images by digest, `-trimpath`, no build-time network for code), images are
+   base images by digest, kept current: `just images-current` in each workspace names a pin
+   whose tag has moved, `-trimpath`, no build-time network for code), images are
    signed with provenance and an SBOM, a vulnerability scan of the image is a CI gate, and
    the measured image contains everything that runs: no code or plugins loaded at runtime,
    except the HSM's PKCS#11 module of rule 4, loaded only from a read-only mount and only if

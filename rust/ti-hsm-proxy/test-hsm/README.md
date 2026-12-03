@@ -21,7 +21,7 @@ hsm (one container)                          provision (once)          sidecar-a
   the HSM.
 - **Everything may be redistributed** (SoftHSM2 BSD-2-Clause, p11-kit BSD-3-Clause), so this
   can run in a shared test environment and in public CI, unlike a vendor's simulator.
-- Both images are distroless on bookworm (about 10 MB each); `p11-kit-client.so` is built on the
+- Both images are distroless on trixie (about 10 MB each); `p11-kit-client.so` is built on the
   production image's base and can be mounted into it as well.
 
 ## Running

@@ -262,8 +262,10 @@ The [server rules](../../docs/design/servers.md), in Go terms:
   use when a replacement does not verify. The signing key is a `crypto.Signer` backed by
   a KMS API or the key provider sidecar, and a missing key fails start-up (rules 6
   and 17).
-- Images are `scratch` with a static `CGO_ENABLED=0 -trimpath` binary, `USER 65532`,
-  base images pinned by digest, signed with provenance and an SBOM. Test-only code sits
+- Images are `scratch` with a static `CGO_ENABLED=0 -trimpath` binary, `USER 65532:0` and
+  every path written at run time the group 0's (servers.md rule 27), build stages on the
+  current Debian stable (`golang:1.27-trixie`), base images pinned as tag and digest and
+  kept current (`just images-current`), signed with provenance and an SBOM. Test-only code sits
   behind build tags and is not in production builds, apart from the TEST-ONLY trust
   anchors, which the environment selects (decision-11).
 

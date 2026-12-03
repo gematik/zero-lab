@@ -3,8 +3,7 @@
 # and the generator's own Cargo.lock, so the same bindings come out on every machine.
 # `just generate-connector` builds and runs it; nothing of it ships.
 
-# rust:1.99.0-bookworm, the toolchain the workspace is checked with.
-FROM rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
+FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
 ARG WSDL2OPENAPI_TAG=v0.1.0
 ARG WSDL2OPENAPI_COMMIT=a80adefc6bf62d7ee1ee87f24d285cc0c276e3af
 # A tag can be moved; the commit cannot.
