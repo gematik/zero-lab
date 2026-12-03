@@ -1,10 +1,10 @@
 ---
 id: TASK-485
 title: 'kv/postgres: no second key index where the keys already sort by bytes'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-03 18:40'
-updated_date: '2026-12-03 19:31'
+updated_date: '2026-12-03 19:32'
 labels:
   - kv
   - go
@@ -50,3 +50,9 @@ Done:
 
 Verified 2026-12-03 on the final code: just kv-postgres-test and just kv-mariadb-test (with Galera) pass; just kv-e2e-test passed before the last lint-only test changes; just check-changed 0 issues. Task485 tests ran on collation C, the image's and ICU de-DE, none skipped. A Galera run once lost a login in kvtest.Logins (transaction path, untouched here): TASK-487. Generic-plan and empty-prefix gaps: TASK-486.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Step 5 of kv/postgres puts the key column of kv and kv_cache in the collation C and drops idx_kv_key_c and idx_kv_cache_key_c: the primary key is the one index over the keys and serves prefixes and walks in order without a sort on databases of collation C, the image's and ICU de-DE (TestPostgres_Task485OneIndexOverTheKeysServesPrefixAndOrder). The step bounds its lock wait (lock_timeout 5s) and analyzes both tables again. An expand step by the maintainer's word: no release before it runs in production. kv/mariadb's binary primary key already is the one index (TestMariaDB_Task485OneIndexOverTheKeysServesPrefixAndOrder). Reviewed by a second agent; its findings applied or filed as TASK-486. Galera lost-login flake filed as TASK-487. Verified: just kv-postgres-test, just kv-mariadb-test, just kv-e2e-test, just check-changed.
+<!-- SECTION:FINAL_SUMMARY:END -->
