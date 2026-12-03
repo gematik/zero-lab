@@ -57,8 +57,10 @@ func OpenSteps(ctx context.Context, dsn, user, password string, steps []Step, op
 
 // The statements that read by prefix, for tests that ask the database for their plan.
 var (
-	KeysSQL        = strings.ReplaceAll(keysSQL, "@kv", "kv")
-	MarkedOtherSQL = strings.ReplaceAll(markedOtherSQL, "@kv", "kv")
+	KeysSQL             = strings.ReplaceAll(keysSQL, "@kv", "kv")
+	MarkedOtherSQL      = strings.ReplaceAll(markedOtherSQL, "@kv", "kv")
+	CacheKeysSQL        = strings.ReplaceAll(keysSQL, "@kv", "kv_cache")
+	CacheMarkedOtherSQL = strings.ReplaceAll(markedOtherSQL, "@kv", "kv_cache")
 )
 
 // CommitOfWrites is the synchronous_commit setting a write of the store runs under: the write path is asked

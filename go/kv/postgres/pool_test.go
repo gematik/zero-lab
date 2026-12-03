@@ -26,6 +26,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -162,7 +163,7 @@ func TestPostgres_Task430KeysAndMarksByPrefixReadARangeOfAnIndex(t *testing.T) {
 		}
 	}
 
-	if _, err := postgres.Migrate(ctx, db); err != nil {
+	if _, err := postgres.Migrate(ctx, db, postgres.To(4)); err != nil {
 		t.Fatal(err)
 	}
 	for query, args := range statements {
@@ -171,6 +172,113 @@ func TestPostgres_Task430KeysAndMarksByPrefixReadARangeOfAnIndex(t *testing.T) {
 			t.Errorf("the prefix does not bound a range of the keys' index:\n%s", got)
 		}
 	}
+}
+
+// keyIndexes are the indexes of a table that begin with its key.
+func keyIndexes(t *testing.T, db *sql.DB, table string) []string {
+	t.Helper()
+	rows, err := db.Query(`SELECT indexname FROM pg_indexes WHERE tablename = $1 AND indexdef LIKE '%(key%' ORDER BY indexname`, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// After step 5 the primary key is the one index over the keys of kv and of kv_cache, on a database of the
+// collation C and on ones of others: a prefix is a range of it, a walk in order reads it in order, with no
+// sort of the prefix, and the keys come in the order of their bytes also where the database's collation
+// orders them otherwise (ICU's de-DE puts "other" before "SESSION", and "ß" among the s). Dropping the second index without the column's collation would keep the range on
+// a C database but sort every page of a walk; the records are many enough that the planner walks an index
+// where it can.
+func TestPostgres_Task485OneIndexOverTheKeysServesPrefixAndOrder(t *testing.T) {
+	for name, clauses := range map[string]string{
+		"collation C":           `TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C'`,
+		"the image's collation": ``,
+		"ICU de-DE":             `TEMPLATE template0 LOCALE_PROVIDER icu ICU_LOCALE 'de-DE' LOCALE 'C.UTF-8'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			db := adminOf(t, freshDatabaseWith(t, clauses))
+			if _, err := postgres.Migrate(ctx, db); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range []struct {
+				table, insertOne, insertMany, keys, markedOther string
+			}{
+				{
+					"kv", `INSERT INTO kv(key, value) VALUES ($1, 'v')`,
+					`INSERT INTO kv(key, value) SELECT p || i, 'v' FROM unnest(ARRAY['session:', 'other:']) AS p, generate_series(1, 20000) AS i; ANALYZE kv`,
+					postgres.KeysSQL, postgres.MarkedOtherSQL,
+				},
+				{
+					"kv_cache", `INSERT INTO kv_cache(key, value) VALUES ($1, 'v')`,
+					`INSERT INTO kv_cache(key, value) SELECT p || i, 'v' FROM unnest(ARRAY['session:', 'other:']) AS p, generate_series(1, 20000) AS i; ANALYZE kv_cache`,
+					postgres.CacheKeysSQL, postgres.CacheMarkedOtherSQL,
+				},
+			} {
+				table := c.table
+				statements := map[string][]any{
+					c.keys:        {"session:", postgres.LikePrefix("session:")},
+					c.markedOther: {"session:", postgres.LikePrefix("session:"), "mark", "session:m", 200},
+				}
+				if got := keyIndexes(t, db, table); len(got) != 1 || got[0] != table+"_pkey" {
+					t.Errorf("%s: the indexes over the key are %v, want only %s_pkey", table, got, table)
+				}
+				mixed := []string{"o:ß", "o:session", "o:SESSION", "o:other", "o:Session"}
+				for _, key := range mixed {
+					if _, err := db.Exec(c.insertOne, key); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got, err := keysOf(db, c.keys, "o:", postgres.LikePrefix("o:"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				slices.Sort(mixed)
+				if !slices.Equal(got, mixed) {
+					t.Errorf("%s: the keys come as %q, want the order of their bytes %q", table, got, mixed)
+				}
+				if _, err := db.Exec(c.insertMany); err != nil {
+					t.Fatal(err)
+				}
+				for query, args := range statements {
+					got := plan(t, db, query, args...)
+					if !keyRange(got) || !strings.Contains(got, table+"_pkey") || strings.Contains(got, "Seq Scan") {
+						t.Errorf("%s: the prefix does not bound a range of the primary key:\n%s", table, got)
+					}
+					if strings.Contains(query, "LIMIT") && strings.Contains(got, "Sort") {
+						t.Errorf("%s: a page of the walk sorts the prefix instead of reading the primary key in order:\n%s", table, got)
+					}
+				}
+			}
+		})
+	}
+}
+
+func keysOf(db *sql.DB, query string, args ...any) ([]string, error) {
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
 }
 
 // expire writes n records under a prefix that are expired when it returns.
