@@ -637,9 +637,17 @@ func (s *store) keys(ctx context.Context, op, query string, args ...any) ([]stri
 	return out, nil
 }
 
+// keysSQL lists the keys under a prefix; a statement of its own so that a test can ask for its plan. The key
+// is binary, so its primary key is in the order of the keys' bytes and serves a prefix and its order alone;
+// the empty prefix bounds no range.
+const keysSQL = "SELECT `key` FROM @kv WHERE " + live + " AND `key` LIKE ? ESCAPE '!' ORDER BY `key`"
+
+// markedOtherSQL lists the keys under a prefix whose mark is another one, after a key.
+const markedOtherSQL = "SELECT `key` FROM @kv WHERE " + live + " AND `key` LIKE ? ESCAPE '!' AND " + markedOther +
+	" AND `key` > ? ORDER BY `key` LIMIT ?"
+
 func (s *store) Keys(ctx context.Context, prefix string) ([]string, error) {
-	return s.keys(ctx, "keys",
-		"SELECT `key` FROM @kv WHERE "+live+" AND `key` LIKE ? ESCAPE '!' ORDER BY `key`", likePrefix(prefix))
+	return s.keys(ctx, "keys", keysSQL, likePrefix(prefix))
 }
 
 func (s *store) Cleanup(ctx context.Context) (int, error) {
@@ -672,9 +680,7 @@ func (s *store) MarkedOther(ctx context.Context, prefix, mark, after string, lim
 	if s.mark == nil {
 		return nil, kv.ErrNotMarker
 	}
-	return s.keys(ctx, "marked other",
-		"SELECT `key` FROM @kv WHERE "+live+" AND `key` LIKE ? ESCAPE '!' AND "+markedOther+
-			" AND `key` > ? ORDER BY `key` LIMIT ?", likePrefix(prefix), []byte(mark), []byte(after), limit)
+	return s.keys(ctx, "marked other", markedOtherSQL, likePrefix(prefix), []byte(mark), []byte(after), limit)
 }
 
 // CountMarkedOther implements kv.Marker.

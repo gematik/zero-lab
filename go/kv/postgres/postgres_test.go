@@ -650,6 +650,12 @@ func TestPostgres_ResealMarksWhatHadNoMark(t *testing.T) {
 // its DSN: the schema is created once per database, so a test of its creation needs one of its own.
 func freshDatabase(t *testing.T) string {
 	t.Helper()
+	return freshDatabaseWith(t, "")
+}
+
+// freshDatabaseWith is freshDatabase with clauses of CREATE DATABASE, as a collation of its own.
+func freshDatabaseWith(t *testing.T, clauses string) string {
+	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
@@ -663,7 +669,7 @@ func freshDatabase(t *testing.T) string {
 		t.Fatalf("open: %v", err)
 	}
 	name := fmt.Sprintf("kv_fresh_%d", time.Now().UnixNano())
-	if _, err := admin.Exec(`CREATE DATABASE ` + name); err != nil {
+	if _, err := admin.Exec(`CREATE DATABASE ` + name + ` ` + clauses); err != nil {
 		t.Fatalf("create database: %v", err)
 	}
 	t.Cleanup(func() {

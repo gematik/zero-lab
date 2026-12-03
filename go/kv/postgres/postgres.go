@@ -73,8 +73,33 @@ ALTER TABLE kv ADD COLUMN IF NOT EXISTS marked_at timestamptz;
 // that it is a range of the index: before it, each Keys and each walk of the marks read the whole table.
 // The index is built in the step's transaction, which keeps writers out of the table while it is built: a
 // moment for the tables kv holds; a table of many millions of records wants the index built beforehand
-// with CREATE INDEX CONCURRENTLY under this name, which the step then finds.
+// with CREATE INDEX CONCURRENTLY under this name, which the step then finds. Step 5 replaces it by the
+// primary key itself.
 const keyIndexSQL = `CREATE INDEX IF NOT EXISTS idx_kv_key_c ON kv (key COLLATE "C")`
+
+// keyColumnSQL is step 5: the key column takes the collation "C", so that the primary key is in the order of
+// the keys' bytes and serves every prefix and every walk in order, on a database of any collation, and the
+// second index of step 2 (and of step 4 for kv_cache) goes. Where the database's own collation is already C
+// the primary key serves the prefix but not the order: the planner tells orderings apart by their
+// collation, not by how they sort, so dropping the second index alone would sort a whole prefix on every
+// page of a walk.
+//
+// The step changes the type of the column: a statement that returns the key, prepared by a replica of a
+// release before 5, fails after it ("cached plan must not change result type"; pgx prepares it again after
+// the error). It is an expand step all the same, by the maintainer's word: no deployment of such a release
+// is in production. The tables are not rewritten, but their primary keys are built again under a lock that
+// holds readers out as well as writers, for a moment on the tables kv holds; lock_timeout bounds how long
+// the step waits behind an open transaction, which would otherwise hold every reader queued behind the
+// step. The change of type drops the planner's statistics of the column, which ANALYZE takes again.
+const keyColumnSQL = `
+SET LOCAL lock_timeout = '5s';
+DROP INDEX IF EXISTS idx_kv_key_c;
+ALTER TABLE kv ALTER COLUMN key TYPE text COLLATE "C";
+DROP INDEX IF EXISTS idx_kv_cache_key_c;
+ALTER TABLE kv_cache ALTER COLUMN key TYPE text COLLATE "C";
+ANALYZE kv;
+ANALYZE kv_cache;
+`
 
 // The mark of a record (kv.Marker) is two columns, both added without rewriting the table: mark, and
 // marked_at, which every write of this version sets to the same now() as created_at. A replica of a version

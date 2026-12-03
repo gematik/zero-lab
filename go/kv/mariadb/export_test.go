@@ -39,6 +39,16 @@ func NewStep(version int, name string, contract bool, sql string) Step {
 // ReleasedSteps are the steps of this release.
 func ReleasedSteps() []Step { return steps }
 
+// The statements that list keys, for their plans, on each table.
+var (
+	KeysSQL             = forTable(keysSQL, "kv")
+	MarkedOtherSQL      = forTable(markedOtherSQL, "kv")
+	CacheKeysSQL        = forTable(keysSQL, "kv_cache")
+	CacheMarkedOtherSQL = forTable(markedOtherSQL, "kv_cache")
+)
+
+func LikePrefix(prefix string) []byte { return likePrefix(prefix) }
+
 // StepSQL is the statement of a step.
 func StepSQL(s Step) string { return s.sql }
 

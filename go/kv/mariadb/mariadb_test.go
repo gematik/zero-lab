@@ -745,3 +745,98 @@ func TestMariaDB_Rule5TheDatabaseHoldsNoRecordAndNoEventInTheClear(t *testing.T)
 		}
 	}
 }
+
+// explain is the plan MariaDB gives for query with args, each row as its columns joined by spaces.
+func explain(t *testing.T, db *sql.DB, query string, args ...any) string {
+	t.Helper()
+	rows, err := db.Query("EXPLAIN "+query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for rows.Next() {
+		cells := make([]sql.NullString, len(columns))
+		dest := make([]any, len(cells))
+		for i := range cells {
+			dest[i] = &cells[i]
+		}
+		if err := rows.Scan(dest...); err != nil {
+			t.Fatal(err)
+		}
+		var line []string
+		for i, c := range cells {
+			line = append(line, columns[i]+"="+c.String)
+		}
+		lines = append(lines, strings.Join(line, " "))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// The binary key's primary key is the one index over the keys of kv and of kv_cache: a prefix is a range of
+// it, and a walk in order reads it in order, with no sort. The records are many enough that the optimizer
+// reads an index where it can.
+func TestMariaDB_Task485OneIndexOverTheKeysServesPrefixAndOrder(t *testing.T) {
+	ctx := context.Background()
+	dsn := freshDatabase(t, testDSN(t))
+	db := adminOf(t, dsn)
+	if _, err := mariadb.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	const many = "(`key`, value, created_at)" + `
+		SELECT CONCAT(p.p, s.seq), 'v', NOW(6) FROM (SELECT 'session:' AS p UNION ALL SELECT 'other:') AS p,
+		seq_1_to_20000 AS s`
+	for _, c := range []struct {
+		table, insertMany, analyze, keys, markedOther string
+	}{
+		{"kv", "INSERT INTO kv" + many, "ANALYZE TABLE kv", mariadb.KeysSQL, mariadb.MarkedOtherSQL},
+		{"kv_cache", "INSERT INTO kv_cache" + many, "ANALYZE TABLE kv_cache", mariadb.CacheKeysSQL, mariadb.CacheMarkedOtherSQL},
+	} {
+		table := c.table
+		statements := map[string][]any{
+			c.keys:        {mariadb.LikePrefix("session:")},
+			c.markedOther: {mariadb.LikePrefix("session:"), []byte("mark"), []byte("session:m"), 200},
+		}
+		var indexes []string
+		rows, err := db.Query(`SELECT DISTINCT index_name FROM information_schema.statistics
+			WHERE table_schema = DATABASE() AND table_name = ? AND column_name = 'key'`, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			indexes = append(indexes, name)
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(indexes, []string{"PRIMARY"}) {
+			t.Errorf("%s: the indexes over the key are %v, want only PRIMARY", table, indexes)
+		}
+		if _, err := db.Exec(c.insertMany); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(c.analyze); err != nil {
+			t.Fatal(err)
+		}
+		for query, args := range statements {
+			got := explain(t, db, query, args...)
+			if !strings.Contains(got, "type=range") || !strings.Contains(got, "key=PRIMARY") {
+				t.Errorf("%s: the prefix does not bound a range of the primary key:\n%s", table, got)
+			}
+			if strings.Contains(got, "filesort") {
+				t.Errorf("%s: the walk sorts instead of reading the primary key in order:\n%s", table, got)
+			}
+		}
+	}
+}
