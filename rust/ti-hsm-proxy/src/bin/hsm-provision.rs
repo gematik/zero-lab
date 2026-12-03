@@ -42,7 +42,7 @@ use std::process::ExitCode;
 use cryptoki::types::AuthPin;
 use sha2::Digest as _;
 use ti_hsm_proxy::provision::{self, Make};
-use ti_hsm_proxy::{Module, parse_keys};
+use ti_hsm_proxy::{Module, log, parse_keys};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -61,7 +61,7 @@ fn main() -> ExitCode {
     match run(command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("hsm-provision: {e}");
+            log::error("provisioning failed", &[("error", e.into())]);
             ExitCode::FAILURE
         }
     }
@@ -91,13 +91,20 @@ fn run(command: Option<&[String]>) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     provision::keys(&token, &keys, make).map_err(|e| e.to_string())?;
     write_pin(&pin_path)?;
-    eprintln!(
-        "hsm-provision: token {label} with TEST-ONLY PINs, {} keys {}",
-        keys.len(),
-        match make {
-            Make::Random => "made at random".to_owned(),
-            Make::Derived(_) => "derived from HSM_PROVISION_SEED_PATH".to_owned(),
-        }
+    log::info(
+        "token provisioned with TEST-ONLY PINs",
+        &[
+            ("token", (&label).into()),
+            ("keys", keys.len().into()),
+            (
+                "made",
+                match make {
+                    Make::Random => "at random",
+                    Make::Derived(_) => "derived from HSM_PROVISION_SEED_PATH",
+                }
+                .into(),
+            ),
+        ],
     );
     drop(token);
     // As in hsm-proxy: SoftHSM2 crashes in its exit handlers once unloaded after a logout.
