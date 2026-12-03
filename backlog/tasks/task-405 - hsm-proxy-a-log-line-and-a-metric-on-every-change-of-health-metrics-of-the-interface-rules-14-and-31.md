@@ -3,7 +3,7 @@ id: TASK-405
 title: >-
   hsm-proxy: a log line and a metric on every change of health, metrics of the
   interface (rules 14 and 31)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-20 16:05'
 updated_date: '2026-12-03 18:36'
@@ -61,3 +61,9 @@ Blocked on the detailed observability specification (maintainer, 2026-11-20); th
 
 2026-12-03, rebased onto TASK-484 and the remote TASK-480: the line goes through ti_hsm_proxy::log (slog's JSONHandler shape), WARN when it turns NOT_SERVING, INFO otherwise; the own formatter is gone. The pool's re-initialisation logs its own line (TASK-480).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Each change of health (first state, SERVING <-> NOT_SERVING, ending) is handed by the transport to a callback, and hsm-proxy logs it through ti_hsm_proxy::log (TASK-484, slog's JSONHandler shape): 'health changed' with from, to and the backend's reason, which names the operation and the PKCS#11 code, never data; WARN when it turns NOT_SERVING. No metrics, by the maintainer's decision: the calling workload counts what it used; the metrics criteria were removed with the reason in the notes. servers.md rules 14 and 31 still ask a sidecar for a metric, which is the maintainer's text to change. Verified: the line in a unit test, the changes through the transport (store lost and back, ending). README and ReleaseNotes updated; TASK-394 notes point here.
+<!-- SECTION:FINAL_SUMMARY:END -->
