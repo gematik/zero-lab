@@ -83,6 +83,13 @@ start = "2026-04-10"
 end = "2027-11-05"
 notes = "RustCrypto project: published from RustCrypto's own repository by crates.io trusted publishing; the authoritative maintainers of this crate."
 
+[[trusted.anyhow]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-10-05"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
+
 [[trusted.base16ct]]
 criteria = "safe-to-deploy"
 user-id = 267 # Tony Arcieri (tarcieri)
@@ -159,6 +166,13 @@ user-id = 267 # Tony Arcieri (tarcieri)
 start = "2020-08-04"
 end = "2027-11-05"
 notes = "Tony Arcieri, RustCrypto lead maintainer and author of the RustCrypto formats crates."
+
+[[trusted.const-oid]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:RustCrypto/formats"
+start = "2026-11-10"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
 
 [[trusted.cpubits]]
 criteria = "safe-to-deploy"
@@ -279,6 +293,13 @@ start = "2019-10-08"
 end = "2027-11-05"
 notes = "Sean Bowe, author and maintainer of the zkcrypto ff and group traits."
 
+[[trusted.find-msvc-tools]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:rust-lang/cc-rs"
+start = "2025-09-05"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
+
 [[trusted.getrandom]]
 criteria = "safe-to-deploy"
 user-id = 5059 # Artyom Pavlov (newpavlov)
@@ -306,6 +327,20 @@ trusted-publisher = "github:RustCrypto/hybrid-array"
 start = "2026-03-08"
 end = "2027-11-05"
 notes = "RustCrypto project: published from RustCrypto's own repository by crates.io trusted publishing; the authoritative maintainers of this crate."
+
+[[trusted.inout]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:RustCrypto/utils"
+start = "2026-10-14"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
+
+[[trusted.itoa]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-05-02"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
 
 [[trusted.libc]]
 criteria = "safe-to-deploy"
@@ -414,6 +449,13 @@ notes = "RustCrypto project: published from RustCrypto's own repository by crate
 
 [[trusted.rustls]]
 criteria = "safe-to-deploy"
+user-id = 4556 # Dirkjan Ochtman (djc)
+start = "2022-05-18"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
+
+[[trusted.rustls]]
+criteria = "safe-to-deploy"
 user-id = 209038 # Daniel McCarney (cpu)
 start = "2023-07-05"
 end = "2027-11-05"
@@ -425,6 +467,13 @@ user-id = 4556 # Dirkjan Ochtman (djc)
 start = "2023-06-14"
 end = "2027-11-05"
 notes = "Dirkjan Ochtman, rustls core maintainer; the crate lives in the rustls organisation."
+
+[[trusted.rustls-pki-types]]
+criteria = "safe-to-deploy"
+user-id = 2751 # Joe Birr-Pixton (ctz)
+start = "2023-09-07"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
 
 [[trusted.rustls-pki-types]]
 criteria = "safe-to-deploy"
@@ -446,6 +495,13 @@ user-id = 2751 # Joe Birr-Pixton (ctz)
 start = "2023-01-09"
 end = "2027-11-05"
 notes = "Joseph Birr-Pixton, rustls author and maintainer."
+
+[[trusted.rustls-webpki]]
+criteria = "safe-to-deploy"
+user-id = 209038 # Daniel McCarney (cpu)
+start = "2023-07-04"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
 
 [[trusted.sec1]]
 criteria = "safe-to-deploy"
@@ -517,12 +573,47 @@ start = "2026-04-04"
 end = "2027-11-05"
 notes = "RustCrypto project: published from RustCrypto's own repository by crates.io trusted publishing; the authoritative maintainers of this crate."
 
+[[trusted.syn]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-03-01"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
+
+[[trusted.thiserror]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-10-09"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
+
+[[trusted.thiserror-impl]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2019-10-09"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
+
+[[trusted.unicode-ident]]
+criteria = "safe-to-deploy"
+user-id = 3618 # David Tolnay (dtolnay)
+start = "2021-10-02"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
+
 [[trusted.universal-hash]]
 criteria = "safe-to-deploy"
 trusted-publisher = "github:RustCrypto/traits"
 start = "2026-02-27"
 end = "2027-11-05"
 notes = "RustCrypto project: published from RustCrypto's own repository by crates.io trusted publishing; the authoritative maintainers of this crate."
+
+[[trusted.webpki-root-certs]]
+criteria = "safe-to-deploy"
+user-id = 2751 # Joe Birr-Pixton (ctz)
+start = "2024-11-21"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"
 
 [[trusted.webpki-root-certs]]
 criteria = "safe-to-deploy"
@@ -544,3 +635,10 @@ trusted-publisher = "github:RustCrypto/formats"
 start = "2026-07-09"
 end = "2027-11-05"
 notes = "RustCrypto project: published from RustCrypto's own repository by crates.io trusted publishing; the authoritative maintainers of this crate."
+
+[[trusted.zeroize]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:RustCrypto/utils"
+start = "2026-06-12"
+end = "2027-12-03"
+notes = "Same publisher the project trusts for a sibling crate (TASK-459, maintainer 2026-12-03)"

@@ -62,7 +62,7 @@ anstyle = "1.0.14"
 # Local time zone for timestamps in text output (system zone, DST-correct, Windows too).
 # ti-cli only; std has no time zones, and UTC is not what a user compares a card's or a
 # certificate's time with (TASK-58).
-jiff = "0.2.37"
+jiff = "1.1.0"
 sha2 = "0.11"
 # OCSP CertIDs only: TI responders expect SHA-1 there (RFC 5019); never for integrity.
 sha1 = { version = "0.11", default-features = false }

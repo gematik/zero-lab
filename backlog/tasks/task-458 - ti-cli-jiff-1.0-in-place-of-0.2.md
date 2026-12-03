@@ -1,9 +1,10 @@
 ---
 id: TASK-458
 title: 'ti-cli: jiff 1.0 in place of 0.2'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-30T21:06:00Z'
+updated_date: '2026-12-03 07:48'
 labels:
   - rust
   - ti-cli
@@ -20,7 +21,13 @@ The workspace requires jiff 0.2.37 (rust/Cargo.toml), used only by ti-cli; jiff 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 jiff 1.x in the workspace, ti-cli's output and parsing unchanged (its tests and schemas pass)
-- [ ] #2 The transitive changes reviewed; no new crate without the maintainer's approval
-- [ ] #3 rust just check green; a ti-cli release note entry
+- [x] #1 jiff 1.x in the workspace, ti-cli's output and parsing unchanged (its tests and schemas pass)
+- [x] #2 The transitive changes reviewed; no new crate without the maintainer's approval
+- [x] #3 rust just check green; a ti-cli release note entry
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+jiff 1.1.0 (with jiff-core 1.1.0, jiff-static 1.1.0, jiff-tzdb and jiff-tzdb-platform 1.0.0; no crate added or dropped, MSRV 1.85 below the workspace's 1.96). The only break ti-cli met is Timestamp::to_zoned renamed to to_zoned_datetime; its tests and schemas pass unchanged. ti-cli's fuzz lock follows, the jiff exemptions of cargo vet raised (maintainer 2026-12-03, TASK-459), a ti-cli entry under Unreleased. just check-changed green.
+<!-- SECTION:FINAL_SUMMARY:END -->

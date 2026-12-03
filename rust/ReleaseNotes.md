@@ -13,6 +13,13 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   directory and nothing is written to disk; OCSP goes only to the responders of a chain that
   has verified. The production build holds no TEST-ONLY anchors.
 
+### ti-cli
+
+#### changed
+- jiff 1.1 (was 0.2), the time zone handling of every local time `ti` shows and of the
+  Konnektor's `xsd:dateTime`; the output is unchanged (TASK-458). The Rust dependencies at
+  their latest compatible versions, their `unsafe` reviewed and cargo vet green (TASK-459).
+
 ### ti-hsm-proxy
 
 #### added

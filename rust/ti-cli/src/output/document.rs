@@ -302,7 +302,11 @@ fn local(at: Timestamp, zone: &TimeZone, format: &str) -> String {
         .and_then(|secs| jiff::Timestamp::from_second(secs).ok())
         .map_or_else(
             || at.to_string(),
-            |ts| ts.to_zoned(zone.clone()).strftime(format).to_string(),
+            |ts| {
+                ts.to_zoned_datetime(zone.clone())
+                    .strftime(format)
+                    .to_string()
+            },
         )
 }
 
