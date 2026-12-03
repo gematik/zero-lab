@@ -1,9 +1,10 @@
 ---
 id: TASK-487
 title: 'kv/mariadb: a login lost through Galera writing nodes in kvtest.Logins'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-03 19:22'
+updated_date: '2026-12-03 19:51'
 labels:
   - kv
   - mariadb
@@ -21,7 +22,21 @@ Seen 2026-12-03 on feat/kv-postgres-one-key-index (TASK-485) in just kv-mariadb-
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The cause of the lost login is found and written down, with a reproduction
-- [ ] #2 A record read and written in one Tx through different Galera writing nodes is never updated twice from the same value (test with -count high enough to have reproduced the failure)
-- [ ] #3 TestGalera_Pods/Rule11LoginsOfOneUserThroughSeveralPods passes repeatedly
+- [x] #1 The cause of the lost login is found and written down, with a reproduction
+- [x] #2 A record read and written in one Tx through different Galera writing nodes is never updated twice from the same value (test with -count high enough to have reproduced the failure)
+- [x] #3 TestGalera_Pods/Rule11LoginsOfOneUserThroughSeveralPods passes repeatedly
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-03, reproduced and narrowed (MariaDB 12.3, 11.4, 10.11 Galera, three writing nodes):
+- Backend level, no sealing: 9 workers x 20 Tx through three nodes, each reading a counter and a second record FOR UPDATE and writing both: about half of the runs lose 1 to 9 increments, every Tx reports success; the only errors retried are 1213 (statement and commit). One record alone never loses.
+- Raw database/sql, same pattern: SELECT ... FOR UPDATE sent as a prepared statement (binary protocol, a parameter) loses updates, with wsrep_sync_wait 7 or 0; the same read as a literal (text protocol) never did (8 of 8 runs clean on each version). Table shape (key length, LONGBLOB, secondary index) does not matter; writes as prepared statements are fine.
+- Fixed in a trial by the driver's InterpolateParams (every statement as text): 20 of 20 runs clean vs 10 of 20 lossy.
+Reading (not proven): an applier of another node's write set takes a row over from a lock that a prepared locking read holds without aborting the local transaction, which then writes from the stale value with a last-seen seqno past the other's, and passes certification. Not a regression; an upstream report belongs with it.
+Reproduction scripts kept outside the repository during the investigation.
+
+Fix (maintainer's choice of three: hex literals; not the driver's interpolateParams, not both): the two locking reads, Tx.Get and Swap, are lockingRead(key): the key as X'<hex>' in the statement's text, no parameter. Swap locks by key alone and compares the value in Go, so no value goes into SQL text. Every other statement keeps server-side parameters.
+Tests: TestGalera_Task487ARecordReadAndWrittenInATxIsNeverWrittenFromAStaleRead (10 rounds of 9 workers x 20 Tx, counter and a second record; with the fix 3 of 3 runs pass, with Tx.Get reverted to the prepared read 3 of 3 fail in round 0); TestMariaDB_Task487ALockingReadTakesNoParameter (reads the package's sources: any call with a FOR UPDATE statement and parameters fails; fails on the old feed.go:98; a hostile key ends up as hex digits only). kvtest.Logins through Galera: 40 of 40 pass (2 of 40 failed before). Upstream report: TASK-488.
+<!-- SECTION:NOTES:END -->

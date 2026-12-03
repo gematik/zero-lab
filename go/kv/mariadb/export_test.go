@@ -49,6 +49,8 @@ var (
 
 func LikePrefix(prefix string) []byte { return likePrefix(prefix) }
 
+func LockingRead(key string) string { return lockingRead(key) }
+
 // StepSQL is the statement of a step.
 func StepSQL(s Step) string { return s.sql }
 

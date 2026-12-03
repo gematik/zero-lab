@@ -95,7 +95,7 @@ func (t *mariaTx) Get(ctx context.Context, key string) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 	var v []byte
-	err := t.tx.QueryRowContext(ctx, "SELECT value FROM @kv WHERE `key`=? AND "+live+" FOR UPDATE", []byte(key)).Scan(&v)
+	err := t.tx.QueryRowContext(ctx, lockingRead(key)).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false, nil
 	}

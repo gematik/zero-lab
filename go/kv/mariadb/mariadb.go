@@ -32,10 +32,12 @@
 package mariadb
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -445,6 +447,16 @@ func (s *store) upsert(ctx context.Context, e execer, ent kv.Entry) error {
 	return err
 }
 
+// lockingRead is the statement that reads the value of a live record and locks it for the rest of the
+// transaction. A locking read sent as a prepared statement does not protect its record in a Galera cluster:
+// a write through another node takes the record over without ending the transaction that holds the lock,
+// which then writes from what it read and passes certification (seen on 10.11, 11.4 and 12.3; the same
+// read as text is protected). So the key is in the statement's text, as a hex literal: digits alone, which
+// no key can turn into SQL, and the read takes no parameter.
+func lockingRead(key string) string {
+	return "SELECT value FROM @kv WHERE `key`=X'" + hex.EncodeToString([]byte(key)) + "' AND " + live + " FOR UPDATE"
+}
+
 // nonNil is value as a parameter: a nil slice would be sent as NULL, which the column does not take.
 func nonNil(value []byte) []byte {
 	if value == nil {
@@ -536,14 +548,16 @@ func (s *store) Swap(ctx context.Context, key string, old, value []byte, ttl tim
 	var swapped bool
 	err = s.inTx(ctx, func(tx tabledTx) error {
 		swapped = false
-		var one int
-		err := tx.QueryRowContext(ctx, "SELECT 1 FROM @kv WHERE `key`=? AND value=? AND "+live+" FOR UPDATE",
-			[]byte(key), nonNil(old)).Scan(&one)
+		var found []byte
+		err := tx.QueryRowContext(ctx, lockingRead(key)).Scan(&found)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return err
+		}
+		if !bytes.Equal(found, old) {
+			return nil
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE @kv SET value=?, created_at=NOW(6), "+
 			"expires_at=NOW(6) + INTERVAL ? MICROSECOND, mark=?, marked_at=NOW(6) WHERE `key`=?",
