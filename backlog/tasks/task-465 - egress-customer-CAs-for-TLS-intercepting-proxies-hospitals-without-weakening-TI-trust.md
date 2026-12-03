@@ -6,10 +6,12 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-02 07:57'
+updated_date: '2026-12-02 20:56'
 labels:
   - egress
   - servers
   - security
+  - parked
 dependencies: []
 priority: medium
 ordinal: 471000
@@ -39,3 +41,9 @@ What has to hold, to be worked out in the task, not assumed:
 - [ ] #5 The behaviour of revocation and the web profile's other checks for intercepted certificates is decided and tested
 - [ ] #6 zero-epa, zero-pep-proxy, zero-pdp and zaddy document the setting (variable and mount), and a test runs a host through an intercepting proxy with the customer CA
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-02, maintainer: parked; needs a spike first, later.
+<!-- SECTION:NOTES:END -->
