@@ -870,6 +870,25 @@ hsm-proxy-softhsm2:
 hsm-proxy-simulator:
     @just _softhsm2 'cargo build -q -p ti-hsm-proxy --bins --features simulator && HSM_PROXY_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_PROXY_TOKEN_LABEL=hsm-proxy-simulator HSM_PROXY_USER_PIN_PATH="$SOFTHSM_DIR/user-pin" HSM_PROXY_GCM_IV=random HSM_PROXY_KEYS_PATH="${HSM_PROXY_KEYS_PATH:-ti-hsm-proxy/simulator/keys.json}" HSM_PROXY_LISTEN_URL="${HSM_PROXY_LISTEN_URL:-unix://$SOFTHSM_DIR/hsm-proxy.sock}" target/debug/hsm-provision -- target/debug/hsm-proxy'
 
+# Report every base image pinned in this workspace as tag@digest whose tag now names another digest
+# (needs the registries). A pin goes stale when the publisher rebuilds the tag, often for a
+# security fix; nothing else notices. Run before a release and update the pins it names.
+images-current:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    stale=0
+    for ref in $(git grep -hoE '[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' -- . | sort -u); do
+        image=${ref%@*} pinned=${ref#*@}
+        current=$(docker buildx imagetools inspect "$image" --format '{{{{.Manifest.Digest}}')
+        if [ "$current" = "$pinned" ]; then
+            echo "current  $image"
+        else
+            echo "STALE    $image: pinned $pinned, the tag is now $current"
+            stale=1
+        fi
+    done
+    exit $stale
+
 # The central test HSM (TASK-478): SoftHSM2 behind one p11-kit server, provisioned once, and two
 # hsm-proxy sidecars that only connect to it, from ti-hsm-proxy/test-hsm/compose.yaml on the
 # current Docker, natively (linux/arm64 or linux/amd64). Then: the two sidecars serve the same
@@ -886,7 +905,7 @@ hsm-proxy-test-hsm transport="unix":
         *) echo "transport: unix or tcp" >&2; exit 2 ;;
     esac
     compose=(docker compose -f "ti-hsm-proxy/test-hsm/$file")
-    rust=rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
+    rust=rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
     dir=$(mktemp -d)
     trap 'P11_KIT_CLIENT_SHA256=down "${compose[@]}" down -v >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
     echo "==> images hsm-proxy-test-hsm:local and hsm-proxy-connector:local"
@@ -979,8 +998,8 @@ hsm-proxy-utimaco:
     fi
     run="${UTIMACO_DOCKER_CONTEXT:-$(docker context show)}"
     build="${HSM_PROXY_AMD64_DOCKER_CONTEXT:-$run}"
-    rust=rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
-    debian=debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+    rust=rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
+    debian=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
     dir=$(mktemp -d)
     name="hsm-proxy-utimaco-$$"
     # The SDK's files are extracted read-only, so they are made writable before removal.

@@ -220,6 +220,12 @@ leaking, inside the workload's enclave. The helpers (TASK-120) and the producer 
 material for containers (TASK-173) are built on the loaders in
 [development.md](./development.md#trust-material-loading).
 
+Images follow servers.md rules 4 and 27: `scratch` for a static binary; distroless `cc` of the
+current Debian stable (`cc-debian13:nonroot`) only where a C runtime is needed, which today is
+`hsm-proxy` with its PKCS#11 module; build stages on the same release
+(`rust:<toolchain>-trixie`); `USER 65532:0`, every path written at run time the group 0's;
+base images pinned as tag and digest and kept current (`just images-current`).
+
 ## 11. Build and release
 
 Versions, tags (`rust/<crate>/vX.Y.Z`), release notes and `just release` / `just publish`

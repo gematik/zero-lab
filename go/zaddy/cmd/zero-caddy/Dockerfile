@@ -1,4 +1,4 @@
-FROM golang:1.27 AS builder
+FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS builder
 
 ARG VERSION=dev
 
@@ -12,55 +12,44 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
 	-ldflags "-X main.Version=${VERSION}" \
 	./zaddy/cmd/zero-caddy
 
-# based on https://github.com/caddyserver/caddy-docker/blob/master/2.11/alpine/Dockerfile
-FROM alpine:3.23
+# Directories Caddy writes (XDG config and data: autosaved configuration, certificates, locks;
+# /tmp for its temporary files),
+# writable by group 0 so that any UID the platform assigns can write them; /etc/caddy for the
+# Caddyfile, which the deployment mounts.
+RUN mkdir -p /out/config/caddy /out/data/caddy /out/etc/caddy /out/tmp
+
+# scratch: the binary, the CA certificates and the media types (for the content types of
+# file_server), nothing else; no shell and no package manager.
+FROM scratch
 
 ARG VERSION=dev
-
-RUN apk add --no-cache \
-	ca-certificates \
-	curl \
-	libcap \
-	mailcap
-
-RUN set -eux; \
-	mkdir -p \
-	/config/caddy \
-	/data/caddy \
-	/etc/caddy \
-	/usr/share/caddy \
-	; \
-	chmod 1777 /config/caddy /data/caddy; \
-	wget -O /etc/caddy/Caddyfile "https://github.com/caddyserver/dist/raw/33ae08ff08d168572df2956ed14fbc4949880d94/config/Caddyfile"; \
-	wget -O /usr/share/caddy/index.html "https://github.com/caddyserver/dist/raw/33ae08ff08d168572df2956ed14fbc4949880d94/welcome/index.html"
-
-# https://github.com/caddyserver/caddy/releases
 ARG CADDY_VERSION
 ENV CADDY_VERSION=v${CADDY_VERSION}
 
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder /etc/mime.types /etc/mime.types
 COPY --from=builder /src/zero-caddy /srv/zero-caddy
-RUN addgroup -g 1000 -S caddy
-RUN adduser -u 1000 -D -S -G caddy caddy
-RUN chown caddy /srv/zero-caddy
-RUN chmod 555 /srv/zero-caddy
-RUN chown -R caddy:caddy /config /data
-#RUN setcap 'cap_net_bind_service=+ep' /srv/zero-caddy
+COPY --from=builder --chown=65532:0 --chmod=0775 /out/config /config
+COPY --from=builder --chown=65532:0 --chmod=0775 /out/data /data
+COPY --from=builder --chown=65532:0 --chmod=0775 /out/tmp /tmp
+COPY --from=builder /out/etc/caddy /etc/caddy
 
-USER 1000
+# Not root, and no passwd entry: the platform may assign any UID (OpenShift does), always with
+# group 0, so what Caddy writes is the group 0's. No privilege for ports (servers.md rule 27):
+# the Caddyfile listens on 8080 and 8443, and a public 80 or 443 is the Service's mapping.
+USER 65532:0
 
-# See https://caddyserver.com/docs/conventions#file-locations for details
 ENV XDG_CONFIG_HOME=/config
 ENV XDG_DATA_HOME=/data
+ENV HOME=/data
 
 LABEL org.opencontainers.image.title=zero-caddy
 LABEL org.opencontainers.image.version=${VERSION}
 LABEL org.opencontainers.image.source="https://github.com/gematik/zero-lab"
-LABEL org.opencontainers.image.base.name="docker.io/library/alpine:3.23"
 
-EXPOSE 80
-EXPOSE 443
-EXPOSE 443/udp
-EXPOSE 2019
+EXPOSE 8080
+EXPOSE 8443
+EXPOSE 8443/udp
 
 WORKDIR /srv
 

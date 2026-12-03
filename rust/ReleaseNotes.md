@@ -82,6 +82,15 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 - Each change of health is one JSON line on stdout with the old and new state and the reason
   (rule 31, TASK-405). No metrics: the calling workload counts what it used.
 
+#### changed
+- The images are built on Debian 13 (`rust:1.99-trixie`) and run on `gcr.io/distroless/cc-debian13:nonroot`,
+  the test HSM's forwarder on `debian:trixie-slim`, all pinned as tag and digest; `just images-current` names a
+  pin whose tag has moved (TASK-479). Every image runs as `65532:0` and under any UID with group 0, as on
+  OpenShift (servers.md rule 27): the directories it writes are the group 0's, and it works in `/` instead of
+  distroless's `/home/nonroot`, which no other UID may enter. Shown by the test HSM's suites, and by the
+  simulator image and the test HSM run as UID 1000770000 with a read-only root filesystem. The Utimaco harness
+  on trixie is not yet shown (TASK-490).
+
 ### jwz
 
 #### breaking

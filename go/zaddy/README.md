@@ -13,6 +13,41 @@ curlie -k https://localhost:2019/public
 curlie -k https://localhost:2019/protected
 ```
 
+## The image
+
+`zaddy/cmd/zero-caddy/Dockerfile` builds `zero-caddy` on `scratch`: the binary, the CA certificates
+and `/etc/mime.types`, no shell and no package manager. It keeps Caddy's file locations
+(`XDG_CONFIG_HOME=/config`, `XDG_DATA_HOME=/data`, `/etc/caddy/Caddyfile`, `WORKDIR /srv`) and holds
+no Caddyfile of its own: the deployment mounts one at `/etc/caddy/Caddyfile`.
+
+It runs as `65532:0`, never as root, and under any UID the platform assigns (OpenShift), as
+[servers.md rule 27](../../docs/design/servers.md) has it: `/config` and `/data`, the only paths
+Caddy writes besides `/tmp`, are the group 0's and group-writable, as is `/tmp`. Mount an `emptyDir` or a volume over `/data` to
+keep certificates and locks across restarts.
+
+**High ports.** The process has no privilege to bind ports below 1024 (no `NET_BIND_SERVICE`, rule
+27), so the Caddyfile listens on high ports and the Service or Route maps the public 80 and 443 to
+them:
+
+```caddyfile
+{
+	http_port 8080
+	https_port 8443
+}
+
+:8443 {
+	# the site
+}
+```
+
+The image exposes 8080, 8443 and 8443/udp (HTTP/3). Caddy's admin endpoint stays on
+`localhost:2019` inside the container and is not exposed. Set `http_port` and `https_port`
+even for a site with an address of its own: automatic HTTPS otherwise listens on 80 for its
+redirects, which works only where the runtime lets any user bind low ports (Docker does, a
+platform need not). A site on Caddy's internal certificates (`localhost`, `tls internal`) also wants
+`skip_install_trust` in the global block: the image has no system trust store to install the
+local CA into.
+
 ## DPoP nonces
 
 `authorization_dpop nonce_required` in an `enforce_policy` block requires the server's nonce in every

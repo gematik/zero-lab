@@ -18,17 +18,16 @@
 # (TASK-482, forwarder.sh).
 #
 # SoftHSM2 2.7.0 and p11-kit 0.26.6, the latest releases, built from their pinned archives on
-# bookworm, the base of the production image (Dockerfile), so p11-kit-client.so can be mounted
+# trixie, the base of the production image (Dockerfile), so p11-kit-client.so can be mounted
 # into it as well. Everything here may be redistributed: SoftHSM2 BSD-2-Clause, p11-kit
 # BSD-3-Clause.
 
-# rust:1.99.0-bookworm, the toolchain the workspace is checked with.
-FROM rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS build
+FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
 WORKDIR /src
 COPY . ./
 RUN cargo build --release --locked -p ti-hsm-proxy --bins --features simulator
 
-FROM rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS native
+FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS native
 ARG SOFTHSM_VERSION=2.7.0
 # The tag archive of github.com/softhsm/SoftHSMv2, as Homebrew's formula pins it.
 ARG SOFTHSM_SHA256=be14a5820ec457eac5154462ffae51ba5d8a643f6760514d4b4b83a77be91573
@@ -63,26 +62,34 @@ RUN curl -fsSL -o p11-kit.tar.xz \
  && ln -s "/$(cd /out && ls -d usr/lib/*/pkcs11/p11-kit-client.so)" /out/usr/local/lib/p11-kit-client.so \
  && printf 'directories.tokendir = /var/lib/softhsm/tokens\nobjectstore.backend = file\nlog.level = ERROR\nslots.removable = false\n' > /out/softhsm2.conf
 
-# gcr.io/distroless/cc-debian12:nonroot: glibc, libgcc, libstdc++ and OpenSSL's libcrypto, no
-# shell, user 65532.
-FROM gcr.io/distroless/cc-debian12@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS hsm
+# distroless/cc: glibc, libgcc, libstdc++ and OpenSSL's libcrypto, no shell, user 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS hsm
 COPY --from=native /out/usr/ /usr/
 COPY --from=native /opt/softhsm/lib/softhsm/libsofthsm2.so /opt/softhsm/lib/libsofthsm2.so
 COPY --from=native /out/softhsm2.conf /etc/softhsm2.conf
-COPY --from=native --chown=65532:65532 /out/run/p11 /run/p11
-COPY --from=native --chown=65532:65532 /out/var/lib/softhsm/tokens /var/lib/softhsm/tokens
+COPY --from=native --chown=65532:0 --chmod=0775 /out/run/p11 /run/p11
+COPY --from=native --chown=65532:0 --chmod=0775 /out/var/lib/softhsm/tokens /var/lib/softhsm/tokens
 ENV SOFTHSM2_CONF=/etc/softhsm2.conf
 # The socket and the token directory are the paths it writes: a volume shared with the
-# connectors over /run/p11, a volume over /var/lib/softhsm/tokens that outlives a restart.
+# connectors over /run/p11, a volume over /var/lib/softhsm/tokens that outlives a restart. They
+# are the group 0's, so that any UID the platform assigns (OpenShift) can write them.
+USER 65532:0
+# distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
+# not start there.
+WORKDIR /
 ENTRYPOINT ["/usr/bin/p11-kit", "server", "--foreground", "--name", "/run/p11/hsm.sock", \
             "--provider", "/opt/softhsm/lib/libsofthsm2.so", "pkcs11:"]
 
-FROM gcr.io/distroless/cc-debian12@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f AS connector
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS connector
 COPY --from=native /out/usr/ /usr/
 COPY --from=build /src/target/release/hsm-proxy /src/target/release/hsm-provision /usr/local/bin/
-# The sidecar's socket and the provisioned PIN: a tmpfs or emptyDir each, owned by the user.
-COPY --from=native --chown=65532:65532 /out/run/hsm /run/hsm
-COPY --from=native --chown=65532:65532 /out/run/pin /run/pin
+# The sidecar's socket and the provisioned PIN: a tmpfs or emptyDir each, the group 0's.
+USER 65532:0
+# distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
+# not start there.
+WORKDIR /
+COPY --from=native --chown=65532:0 --chmod=0775 /out/run/hsm /run/hsm
+COPY --from=native --chown=65532:0 --chmod=0775 /out/run/pin /run/pin
 ENV HSM_PROXY_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
     P11_KIT_SERVER_ADDRESS=unix:path=/run/p11/hsm.sock \
     HSM_PROXY_GCM_IV=random
@@ -90,13 +97,13 @@ ENTRYPOINT ["/usr/local/bin/hsm-proxy"]
 
 # socat (GPL-2.0, a tool beside the code, not linked) with forwarder.sh; a shell is needed for
 # the acceptance check, so this one is not distroless. Test-only, like everything here.
-# debian:bookworm-slim
-FROM debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS forwarder
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS forwarder
 RUN apt-get update \
  && apt-get install -y --no-install-recommends socat \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /run/p11 \
- && chown 65532:65532 /run/p11
+ && chown 65532:0 /run/p11 \
+ && chmod 0775 /run/p11
 COPY ti-hsm-proxy/test-hsm/forwarder.sh /usr/local/bin/forwarder
-USER 65532:65532
+USER 65532:0
 ENTRYPOINT ["/usr/local/bin/forwarder"]

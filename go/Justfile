@@ -337,6 +337,25 @@ _modver mod:
     v=$(git describe --tags --match "go/{{mod}}/v*" 2>/dev/null | sed 's|.*/v||; s/-[0-9]\{1,\}-g[0-9a-f]\{1,\}$//')
     echo "${v:-dev}"
 
+# Report every base image pinned in this workspace as tag@digest whose tag now names another digest
+# (needs the registries). A pin goes stale when the publisher rebuilds the tag, often for a
+# security fix; nothing else notices. Run before a release and update the pins it names.
+images-current:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    stale=0
+    for ref in $(git grep -hoE '[a-z0-9][a-z0-9./_-]*:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' -- . | sort -u); do
+        image=${ref%@*} pinned=${ref#*@}
+        current=$(docker buildx imagetools inspect "$image" --format '{{{{.Manifest.Digest}}')
+        if [ "$current" = "$pinned" ]; then
+            echo "current  $image"
+        else
+            echo "STALE    $image: pinned $pinned, the tag is now $current"
+            stale=1
+        fi
+    done
+    exit $stale
+
 # Build an image, tagged with its version and latest
 docker-build name:
     #!/usr/bin/env bash

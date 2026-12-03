@@ -9,14 +9,18 @@
 # read-only and named by HSM_PROXY_PKCS11_MODULE_PATH and HSM_PROXY_PKCS11_MODULE_SHA256
 # (rule 7). The simulator for development and tests is Dockerfile.simulator.
 
-# rust:1.99.0-bookworm, the toolchain the workspace is checked with.
-FROM rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6 AS build
+FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
 WORKDIR /src
 COPY . ./
 RUN cargo build --release --locked -p ti-hsm-proxy --bin hsm-proxy
 
-# gcr.io/distroless/cc-debian12:nonroot: glibc, libgcc and libstdc++, no shell, user 65532.
-FROM gcr.io/distroless/cc-debian12@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
+# distroless/cc: glibc, libgcc and libstdc++, no shell, user 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
+# Not root; the platform may assign any UID (OpenShift does), always with group 0.
+USER 65532:0
+# distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
+# not start there.
+WORKDIR /
 COPY --from=build /src/target/release/hsm-proxy /hsm-proxy
 # Docker and compose ask the same as a Kubernetes exec probe, without a shell in the image
 # (servers.md rule 31); the probe reads the kept state and answers within its own 3 s.
