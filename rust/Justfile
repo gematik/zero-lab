@@ -870,6 +870,60 @@ hsm-proxy-softhsm2:
 hsm-proxy-simulator:
     @just _softhsm2 'cargo build -q -p ti-hsm-proxy --bins --features simulator && HSM_PROXY_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_PROXY_TOKEN_LABEL=hsm-proxy-simulator HSM_PROXY_USER_PIN_PATH="$SOFTHSM_DIR/user-pin" HSM_PROXY_GCM_IV=random HSM_PROXY_KEYS_PATH="${HSM_PROXY_KEYS_PATH:-ti-hsm-proxy/simulator/keys.json}" HSM_PROXY_LISTEN_URL="${HSM_PROXY_LISTEN_URL:-unix://$SOFTHSM_DIR/hsm-proxy.sock}" target/debug/hsm-provision -- target/debug/hsm-proxy'
 
+# The central test HSM (TASK-478): SoftHSM2 behind one p11-kit server, provisioned once, and two
+# hsm-proxy sidecars that only connect to it, from ti-hsm-proxy/test-hsm/compose.yaml on the
+# current Docker, natively (linux/arm64 or linux/amd64). Then: the two sidecars serve the same
+# keys (shared_pkcs11), and the suites against a token pass through p11-kit-client.so. All goes
+# at the end; `docker compose -f ti-hsm-proxy/test-hsm/compose.yaml up` keeps it running.
+hsm-proxy-test-hsm:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    compose=(docker compose -f ti-hsm-proxy/test-hsm/compose.yaml)
+    rust=rust@sha256:114c7a4425406451c2866b6aafe69fe29b1b298832db1277d411ac73c82d04d6
+    dir=$(mktemp -d)
+    trap 'P11_KIT_CLIENT_SHA256=down "${compose[@]}" down -v >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
+    echo "==> images hsm-proxy-test-hsm:local and hsm-proxy-connector:local"
+    P11_KIT_CLIENT_SHA256=build "${compose[@]}" build -q
+    id=$(docker create hsm-proxy-connector:local)
+    docker cp -L "$id:/usr/local/lib/p11-kit-client.so" "$dir/p11-kit-client.so" >/dev/null
+    docker rm "$id" >/dev/null
+    P11_KIT_CLIENT_SHA256=$( (sha256sum "$dir/p11-kit-client.so" 2>/dev/null || shasum -a 256 "$dir/p11-kit-client.so") | cut -d' ' -f1)
+    export P11_KIT_CLIENT_SHA256
+    echo "==> hsm, provision once, sidecar-a and sidecar-b (p11-kit-client.so $P11_KIT_CLIENT_SHA256)"
+    "${compose[@]}" up -d --wait --quiet-pull
+    "${compose[@]}" logs --no-log-prefix provision sidecar-a sidecar-b
+    echo "==> the suites, built for this Docker's platform"
+    docker run --rm -v "$PWD":/src:ro -v hsm-proxy-native-target:/target \
+        -v hsm-proxy-native-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target -w /src "$rust" \
+        cargo test --locked -p ti-hsm-proxy --features conformance,simulator --no-run \
+        --message-format=json 2>/dev/null \
+        | jq -r 'select(.reason == "compiler-artifact" and .target.kind == ["test"] and (.target.name | endswith("_pkcs11"))) | "\(.target.name) \(.executable)"' \
+        > "$dir/suites"
+    # suite <name> <docker options>… [-- <test arguments>…]
+    suite() {
+        local name=$1 options=(); shift
+        while [ $# -gt 0 ] && [ "$1" != -- ]; do options+=("$1"); shift; done
+        [ $# -gt 0 ] && shift
+        docker run --rm --network none --read-only --entrypoint "$(awk -v n="$name" '$1 == n {print $2}' "$dir/suites")" \
+            -v hsm-proxy-native-target:/target:ro --tmpfs /tmp -w /tmp "${options[@]}" hsm-proxy-connector:local --ignored "$@"
+    }
+    status=0
+    echo "==> shared_pkcs11: what one sidecar signs or encrypts, the other verifies or decrypts"
+    suite shared_pkcs11 -v hsm-proxy-test-hsm_socket-a:/run/a -v hsm-proxy-test-hsm_socket-b:/run/b \
+        -v "$PWD/ti-hsm-proxy/simulator/keys.json:/etc/keys.json:ro" \
+        -e HSM_PROXY_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_PROXY_KEYS_PATH=/etc/keys.json || status=1
+    # The token suite on one thread, as with SoftHSM2 in process; the others as they are. Not
+    # provision_pkcs11: it initialises three tokens in one process, and p11-kit fixes a client's
+    # slots at its C_Initialize, so the free slot SoftHSM2 adds after a C_InitToken is not seen
+    # (test-hsm/README.md); provisioning once through p11-kit is the compose service provision.
+    for name in token_pkcs11 grpc_pkcs11 recovery_pkcs11 tcp_pkcs11; do
+        echo "==> $name through p11-kit-client.so"
+        threads=(); [ "$name" = token_pkcs11 ] && threads=(--test-threads 1)
+        suite "$name" -v hsm-proxy-test-hsm_p11:/run/p11 -e TI_HSM_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
+            -- ${threads[@]+"${threads[@]}"} || status=1
+    done
+    exit "$status"
+
 # hsm-proxy and ti-hsm-proxy's suites against Utimaco's CryptoServer simulator (TASK-389 #2, #8),
 # on a private machine only: UTIMACO_SDK_ZIP names the SDK archive of a registered download (its
 # EULA allows test and evaluation, no redistribution), checked by its SHA-256. The simulator and

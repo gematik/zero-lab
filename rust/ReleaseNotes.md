@@ -57,6 +57,10 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   (Utimaco says `CKR_SIGNATURE_INVALID`; it was INTERNAL), and a session an operation failed on
   is replaced, since Utimaco keeps a failed decryption open and refused every later one on that
   session. Findings in `docs/utimaco.md`.
+- A central test HSM for development and test operation (`just hsm-proxy-test-hsm`,
+  `test-hsm/`; TASK-478): SoftHSM2 2.7.0 held by one p11-kit server 0.26.6, provisioned once,
+  and sidecars that load `p11-kit-client.so` and only connect, as to a vendor's network HSM; two
+  sidecars serve the same keys. All of it may be redistributed. Not production.
 
 ### jwz
 
