@@ -3,6 +3,7 @@
 #
 #   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target hsm -t hsm-proxy-test-hsm .
 #   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target connector -t hsm-proxy-connector .
+#   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target forwarder -t hsm-proxy-forwarder .
 #
 # hsm: SoftHSM2, held by one p11-kit server process that serves it on the Unix socket
 # /run/p11/hsm.sock. One process holds the token, so every connector sees the same keys and
@@ -13,7 +14,8 @@
 #
 # p11-kit forwards a module to trusted processes on one host; its RPC has no authentication, so
 # who reaches the socket uses the token. That fits a socket shared on one host (compose, one
-# pod); across hosts it would need a protected leg of its own (TASK-478 stage 2).
+# pod). Across pods, forwarder carries the socket over TCP in plaintext the operator accepts
+# (TASK-482, forwarder.sh).
 #
 # SoftHSM2 2.7.0 and p11-kit 0.26.6, the latest releases, built from their pinned archives on
 # bookworm, the base of the production image (Dockerfile), so p11-kit-client.so can be mounted
@@ -85,3 +87,16 @@ ENV HSM_PROXY_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
     P11_KIT_SERVER_ADDRESS=unix:path=/run/p11/hsm.sock \
     HSM_PROXY_GCM_IV=random
 ENTRYPOINT ["/usr/local/bin/hsm-proxy"]
+
+# socat (GPL-2.0, a tool beside the code, not linked) with forwarder.sh; a shell is needed for
+# the acceptance check, so this one is not distroless. Test-only, like everything here.
+# debian:bookworm-slim
+FROM debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS forwarder
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends socat \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /run/p11 \
+ && chown 65532:65532 /run/p11
+COPY ti-hsm-proxy/test-hsm/forwarder.sh /usr/local/bin/forwarder
+USER 65532:65532
+ENTRYPOINT ["/usr/local/bin/forwarder"]

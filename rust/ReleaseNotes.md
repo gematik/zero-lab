@@ -61,6 +61,10 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   `test-hsm/`; TASK-478): SoftHSM2 2.7.0 held by one p11-kit server 0.26.6, provisioned once,
   and sidecars that load `p11-kit-client.so` and only connect, as to a vendor's network HSM; two
   sidecars serve the same keys. All of it may be redistributed. Not production.
+- The test HSM across pods and nodes (`just hsm-proxy-test-hsm tcp`, `test-hsm/kubernetes`;
+  TASK-482): socat forwarders carry p11-kit's socket over TCP in plaintext the operator accepts
+  (`TEST_HSM_PLAINTEXT_ACCEPTED=true`, servers.md rule 29), protected by a NetworkPolicy and the
+  cluster's encryption; kustomize manifests for a GKE test namespace.
 
 ### jwz
 

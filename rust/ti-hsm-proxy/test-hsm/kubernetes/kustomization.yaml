@@ -1,0 +1,47 @@
+# The test HSM across pods in a Kubernetes test namespace (TASK-482), e.g. on GKE. Test keys
+# only, never production. Set the namespace, the registry the three images were pushed to, and
+# the SHA-256 of p11-kit-client.so in hsm-proxy-connector (README), then:
+#
+#   kubectl --context <test cluster> apply -k ti-hsm-proxy/test-hsm/kubernetes
+
+namespace: hsm-proxy-test
+
+resources:
+  - hsm.yaml
+  - provision.yaml
+  - sidecar-example.yaml
+  - networkpolicy.yaml
+
+images:
+  - name: hsm-proxy-test-hsm
+    newName: REGISTRY/hsm-proxy-test-hsm
+    newTag: TAG
+  - name: hsm-proxy-connector
+    newName: REGISTRY/hsm-proxy-connector
+    newTag: TAG
+  - name: hsm-proxy-forwarder
+    newName: REGISTRY/hsm-proxy-forwarder
+    newTag: TAG
+
+configMapGenerator:
+  # The keys provisioned once and served by every sidecar; the same as simulator/keys.json.
+  - name: test-hsm-keys
+    files:
+      - keys.json
+  - name: test-hsm-module
+    literals:
+      - p11-kit-client-sha256=SHA256_OF_P11_KIT_CLIENT_SO
+  # servers.md rule 29: the operator's acceptance of the plaintext leg to the HSM, which this
+  # namespace protects with networkpolicy.yaml and the cluster's encryption between nodes.
+  - name: test-hsm-plaintext
+    literals:
+      - TEST_HSM_PLAINTEXT_ACCEPTED=true
+
+secretGenerator:
+  # The user PIN hsm-provision sets on the test token. TEST-ONLY: the token protects nothing.
+  - name: test-hsm-pin
+    literals:
+      - user-pin=user-pin-TEST-ONLY
+
+generatorOptions:
+  disableNameSuffixHash: true
