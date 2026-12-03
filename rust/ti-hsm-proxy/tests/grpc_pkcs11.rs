@@ -109,6 +109,7 @@ fn started() -> &'static (tokio::runtime::Runtime, Channel, PathBuf, Module) {
                 Arc::new(proxy),
                 ti_hsm_proxy::transport::Listener::Unix(serving),
                 Duration::from_millis(200),
+                |_: &ti_hsm_proxy::Change| {},
                 std::future::pending(),
             )
             .await
@@ -450,6 +451,7 @@ fn servers_rules_27_29_the_socket_is_for_owner_and_group_and_a_live_one_is_kept(
             Arc::new(second),
             ti_hsm_proxy::transport::Listener::Unix(socket.clone()),
             Duration::from_secs(5),
+            |_: &ti_hsm_proxy::Change| {},
             std::future::pending(),
         ))
         .unwrap_err();

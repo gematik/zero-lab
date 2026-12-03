@@ -199,6 +199,10 @@ fn run(config: &Config) -> Result<(), String> {
             Arc::new(proxy),
             listener,
             config.health_interval,
+            |change: &ti_hsm_proxy::Change| {
+                let (level, attrs) = health_changed(change);
+                log::log(level, "health changed", &attrs);
+            },
             shutdown(),
         ))
         .map_err(|e| e.to_string())
@@ -280,6 +284,28 @@ fn listener(
     })
 }
 
+/// A change of health as a log line's level and attributes (servers.md rules 14 and 31): the
+/// old state, `STARTING` for the first, the new one and the reason, which is the backend's and
+/// names the operation, the key and the PKCS#11 return code, never data, a PIN or key
+/// material. Not serving is a warning: the workload cannot sign meanwhile.
+#[cfg(feature = "grpc")]
+fn health_changed(change: &ti_hsm_proxy::Change) -> (log::Level, [(&'static str, log::Value); 3]) {
+    let word = |serving: bool| if serving { "SERVING" } else { "NOT_SERVING" };
+    let level = if change.to {
+        log::Level::Info
+    } else {
+        log::Level::Warn
+    };
+    (
+        level,
+        [
+            ("from", change.from.map_or("STARTING", word).into()),
+            ("to", word(change.to).into()),
+            ("reason", (&change.reason).into()),
+        ],
+    )
+}
+
 #[cfg(feature = "grpc")]
 async fn shutdown() {
     use tokio::signal::unix::{SignalKind, signal};
@@ -295,5 +321,50 @@ async fn shutdown() {
         }
         // Without signal handlers the sidecar runs until it is killed.
         _ => std::future::pending().await,
+    }
+}
+
+#[cfg(all(test, feature = "grpc"))]
+mod tests {
+    use ti_hsm_proxy::Change;
+    use ti_hsm_proxy::log;
+
+    use super::health_changed;
+
+    fn line(change: &Change) -> serde_json::Value {
+        let (level, attrs) = health_changed(change);
+        let line = log::line(jiff::Timestamp::UNIX_EPOCH, level, "health changed", &attrs);
+        assert!(!line.contains('\n'), "{line}");
+        serde_json::from_str(&line).unwrap()
+    }
+
+    /// servers.md rules 14 and 31, TASK-405 #1: a change of health is one JSON line with the
+    /// old state, the new state and the reason; the first state comes from STARTING, and not
+    /// serving is a warning.
+    #[test]
+    fn task_405_1_a_change_of_health_is_one_json_line() {
+        let lost = line(&Change {
+            from: Some(true),
+            to: false,
+            reason: "read the session's state: PKCS#11 DeviceError \"quoted\"\n".to_owned(),
+        });
+        assert_eq!(lost["level"], "WARN");
+        assert_eq!(lost["msg"], "health changed");
+        assert_eq!(lost["from"], "SERVING");
+        assert_eq!(lost["to"], "NOT_SERVING");
+        assert_eq!(
+            lost["reason"],
+            "read the session's state: PKCS#11 DeviceError \"quoted\"\n"
+        );
+        let first = line(&Change {
+            from: None,
+            to: true,
+            reason: "the token answers".to_owned(),
+        });
+        assert_eq!(first["level"], "INFO");
+        assert_eq!(
+            (&first["from"], &first["to"]),
+            (&"STARTING".into(), &"SERVING".into())
+        );
     }
 }

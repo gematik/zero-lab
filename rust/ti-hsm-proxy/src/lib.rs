@@ -49,6 +49,7 @@
 //! behind the feature `simulator`, and the binary `hsm-provision`'s (servers.md rule 17).
 
 mod backend;
+mod health;
 mod keys_file;
 pub mod log;
 mod pkcs11;
@@ -61,6 +62,7 @@ pub mod transport;
 
 pub use backend::pkcs11::Pkcs11Backend;
 pub use backend::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
+pub use health::{Change, HealthState, Outcome};
 pub use keys_file::{KeysFileError, parse_keys};
 #[cfg(feature = "conformance")]
 pub use pkcs11::KeyFacts;

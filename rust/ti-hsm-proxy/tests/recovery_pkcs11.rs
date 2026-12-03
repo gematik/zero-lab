@@ -91,7 +91,7 @@ fn task_389_the_sidecar_recovers_from_a_token_that_logs_it_out() {
     assert!(proxy.public_key("sig").is_ok());
 
     log_out();
-    let after: Vec<bool> = (0..3).map(|_| proxy.health().serving).collect();
+    let after: Vec<bool> = (0..3).map(|_| proxy.check().serving).collect();
     assert_eq!(after, [false, true, true]);
     // Kept to the end of the process, as the sidecar keeps it: SoftHSM2 crashes in its exit
     // handlers once it was unloaded after a logout.

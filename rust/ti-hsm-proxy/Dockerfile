@@ -18,4 +18,8 @@ RUN cargo build --release --locked -p ti-hsm-proxy --bin hsm-proxy
 # gcr.io/distroless/cc-debian12:nonroot: glibc, libgcc and libstdc++, no shell, user 65532.
 FROM gcr.io/distroless/cc-debian12@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=build /src/target/release/hsm-proxy /hsm-proxy
+# Docker and compose ask the same as a Kubernetes exec probe, without a shell in the image
+# (servers.md rule 31); the probe reads the kept state and answers within its own 3 s.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/hsm-proxy", "health", "ready"]
 ENTRYPOINT ["/hsm-proxy"]
