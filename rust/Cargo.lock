@@ -2060,6 +2060,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hmac",
  "hyper-util",
+ "jiff",
  "p256",
  "p384",
  "pem-rfc7468",

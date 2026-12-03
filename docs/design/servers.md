@@ -206,6 +206,11 @@ everything outside the workload untrusted.
     choice at the edge (the command), and the exporter's library falls under the dependency rules. A
     scrape endpoint is on the admin listener, restricted by NetworkPolicy and
     authentication, never on the public port.
+    - A log line is one JSON object in the shape of Go's `slog` JSONHandler, whatever the
+      language: `time` (RFC 3339), `level` (`DEBUG`, `INFO`, `WARN`, `ERROR`), `msg`, then
+      the attributes. Values are attributes, not formatted into the message, so that every
+      server feeds one schema (maintainer, 2026-12-03). An answer to a person or a probe (a
+      health subcommand, usage) is not a log line and stays plain text on stderr.
     - Rate, errors and duration per endpoint and per dependency (store, key service, helper
       sidecar, upstream IdPs), saturation per replica; SLOs per service with
       alerts on the error budget.

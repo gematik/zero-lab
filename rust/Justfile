@@ -899,8 +899,11 @@ hsm-proxy-test-hsm transport="unix":
     echo "==> {{transport}}: hsm, provision once, sidecar-a and sidecar-b (p11-kit-client.so $P11_KIT_CLIENT_SHA256)"
     "${compose[@]}" up -d --wait --quiet-pull
     "${compose[@]}" logs --no-log-prefix provision sidecar-a sidecar-b
-    echo "==> the suites, built for this Docker's platform"
-    docker run --rm -v "$PWD":/src:ro -v hsm-proxy-native-target:/target \
+    # The platform stated, not left to the local copy of the image: a copy pulled for
+    # another platform (the Utimaco harness pulls linux/amd64) would be taken otherwise.
+    platform=$(docker version -f '{{{{.Server.Os}}/{{{{.Server.Arch}}')
+    echo "==> the suites, built for this Docker's platform ($platform)"
+    docker run --rm --platform "$platform" -v "$PWD":/src:ro -v hsm-proxy-native-target:/target \
         -v hsm-proxy-native-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target -w /src "$rust" \
         cargo test --locked -p ti-hsm-proxy --features conformance,simulator --no-run \
         --message-format=json 2>/dev/null \

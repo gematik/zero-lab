@@ -207,15 +207,24 @@ impl Pool {
                 idle.extend(tokens);
                 self.lost.store(false, Ordering::Release);
                 self.returned.notify_all();
-                eprintln!(
-                    "hsm-proxy: the module lost the HSM and is initialised again: {} sessions on token {}",
-                    self.size, self.label
+                crate::log::info(
+                    "the module lost the HSM and is initialised again",
+                    &[
+                        ("token", (&self.label).into()),
+                        ("sessions", self.size.into()),
+                    ],
                 );
             }
             Err(e) => {
                 // Said once, when the HSM goes away, not with every attempt while it is away.
                 if !self.lost.swap(true, Ordering::AcqRel) {
-                    eprintln!("hsm-proxy: the module lost the HSM, which is not back yet: {e}");
+                    crate::log::warn(
+                        "the module lost the HSM, which is not back yet",
+                        &[
+                            ("token", (&self.label).into()),
+                            ("error", e.to_string().into()),
+                        ],
+                    );
                 }
             }
         }

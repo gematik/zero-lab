@@ -64,6 +64,8 @@ pem-rfc7468 = { workspace = true, features = ["alloc"] }
 base64ct.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The log lines' time, RFC 3339 with nanoseconds (src/log.rs).
+jiff.workspace = true
 # The client half (`channel`) is for `hsm-proxy health`, the probe of the own socket.
 tonic = { workspace = true, optional = true, features = ["channel"] }
 tonic-prost = { workspace = true, optional = true }

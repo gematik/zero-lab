@@ -51,6 +51,11 @@ conditional requests (`ETag`, `If-Modified-Since`) and posts OCSP.
   global the host cannot replace.
 - The core does not log; it returns outcomes (`ReloadOutcome`, warnings in results) and
   the host decides what to log.
+- A server host logs JSON lines in the shape of servers.md rule 14 through
+  `ti_hsm_proxy::log`, a small logger on `serde_json` and `jiff`, which moves into a crate of
+  its own once a second server needs it. `tracing` with `tracing-subscriber` stays the option
+  for when the observability specification asks for spans and trace correlation; a formatter
+  would keep the same shape (TASK-484).
 
 The offline loaders of `ti_pki::load` (`StaticLoader`, `Bundle`, `FileTransport`,
 `FallbackLoader`, `Reloader`) implement [offline operation](../../docs/architecture.md#offline-and-air-gapped-operation);

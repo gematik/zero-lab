@@ -30,6 +30,7 @@ mod config;
 use std::process::ExitCode;
 
 use config::Config;
+use ti_hsm_proxy::log;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -56,14 +57,17 @@ fn serve() -> ExitCode {
     ) {
         Ok(config) => config,
         Err(e) => {
-            eprintln!("hsm-proxy: {e}");
+            log::error(
+                "the configuration is refused",
+                &[("error", e.to_string().into())],
+            );
             return ExitCode::FAILURE;
         }
     };
     match run(&config) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("hsm-proxy: {e}");
+            log::error("hsm-proxy stopped", &[("error", e.into())]);
             ExitCode::FAILURE
         }
     }
@@ -153,7 +157,7 @@ fn run(config: &Config) -> Result<(), String> {
     let pinned = config
         .module_sha256
         .iter()
-        .fold(String::from("SHA-256 "), |mut hex, byte| {
+        .fold(String::with_capacity(64), |mut hex, byte| {
             use std::fmt::Write as _;
             let _ = write!(hex, "{byte:02x}");
             hex
@@ -177,13 +181,18 @@ fn run(config: &Config) -> Result<(), String> {
         .build()
         .map_err(|e| e.to_string())?;
     let (listener, mode) = listener(&config.listen)?;
-    eprintln!(
-        "hsm-proxy {}: {hsm_info} from {} ({pinned}), token {}, {} sessions, {} keys, {mode}",
-        env!("CARGO_PKG_VERSION"),
-        config.module.display(),
-        config.token,
-        config.sessions,
-        config.keys.len(),
+    log::info(
+        "hsm-proxy started",
+        &[
+            ("version", env!("CARGO_PKG_VERSION").into()),
+            ("module", config.module.display().to_string().into()),
+            ("module_sha256", pinned.into()),
+            ("module_info", hsm_info.into()),
+            ("token", (&config.token).into()),
+            ("sessions", config.sessions.get().into()),
+            ("keys", config.keys.len().into()),
+            ("listener", mode.into()),
+        ],
     );
     runtime
         .block_on(ti_hsm_proxy::transport::grpc::serve(

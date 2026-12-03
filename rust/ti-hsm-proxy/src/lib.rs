@@ -50,6 +50,7 @@
 
 mod backend;
 mod keys_file;
+pub mod log;
 mod pkcs11;
 mod pool;
 #[cfg(feature = "simulator")]

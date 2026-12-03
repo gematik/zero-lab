@@ -70,6 +70,10 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   most once a second, without being restarted, and finds its keys again by label. A cached key
   handle is used only with sessions of the module it was found in: after a module is
   initialised again the same number can name another key.
+- hsm-proxy and hsm-provision log JSON lines on stdout in the shape of Go's `slog`
+  JSONHandler (`time`, `level`, `msg`, then the attributes), the values as attributes:
+  `ti_hsm_proxy::log`, on serde_json and jiff, no new crate (TASK-484). `hsm-proxy health`
+  and usage stay plain text on stderr.
 
 ### jwz
 
