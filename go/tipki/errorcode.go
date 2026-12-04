@@ -90,6 +90,9 @@ const (
 	// CodeCAExpired is a warning: a CA of the chain has expired while the certificate below it is still valid,
 	// which the Kompromissmodell accepts, as the CA was valid when it issued it (gemKPT_PKI_TIP 2.4.2, Tab_PKI_271).
 	CodeCAExpired ErrorCode = "ca_expired"
+	// CodeOCSPResponseOld is a warning: the end entity's OCSP response was accepted although its producedAt
+	// was more than GS-A_5215's 37.5 s old when it was fetched, under A_23225 or a maximum age the call raised.
+	CodeOCSPResponseOld ErrorCode = "ocsp_response_old"
 )
 
 // ErrorCodes returns every code, in ti-pki's order.
@@ -101,5 +104,6 @@ func ErrorCodes() []ErrorCode {
 		CodeKeyUsageMismatch, CodeKeyNotAdmissible, CodeKeyPhasedOut, CodeProfileNotDetected,
 		CodeProfileAmbiguous, CodeProfileTypeMismatch, CodeCertTypeCANotAuthorized, CodeCARevokedInTSL,
 		CodeCANotInTSL, CodeIssuedBeforeCARevocation, CodeRevokedAfterReferenceTime, CodeCAExpired,
+		CodeOCSPResponseOld,
 	}
 }

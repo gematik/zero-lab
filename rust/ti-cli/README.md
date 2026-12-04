@@ -154,9 +154,12 @@ signed it. Where they came from does not matter, so the cache is as untrusted as
 network. The revocation line reports the end entity's outcome (`not revoked`,
 `revoked`, `unknown`, `failed`); `revocation_mode` in JSON names the
 policy. `--ocsp-responder URL` sends the OCSP request to one responder,
-e.g. a relay where the TI responders are not reachable, and `--ocsp-max-age DURATION`
-(`500ms`, `30s`, `5m`, `1h`) accepts responses older than the default 37.5 s, for
-responders that answer from a cache; the TSL signer's check keeps the defaults.
+e.g. a relay where the TI responders are not reachable. A response is judged by the
+profile's time rule: A_23225 for a nonQES certificate, `producedAt` up to an hour old,
+and GS-A_5215 for `C.CH.QES` and `C.HP.QES`, 37.5 s. `--ocsp-time-rule gs-a-5215|a-23225`
+names the rule instead, and `--ocsp-max-age DURATION` (`500ms`, `30s`, `5m`, `1h`) sets how
+old a response may be under it. A response older than 37.5 s that is accepted leaves the
+warning `ocsp_response_old`. The TSL signer's check keeps GS-A_5215.
 
 `--ocsp MODE` sets TUC_PKI_018's revocation parameters, over the profile and in
 production too, as the caller's choice. `check`, the default, is the profile's

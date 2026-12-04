@@ -30,7 +30,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
-use ti_pki::ocsp::{DEFAULT_MAX_RESPONSE_AGE, OcspChecker};
+use ti_pki::ocsp::{OcspChecker, TimeRule};
 use ti_pki::profile::{self, SelectReason};
 use ti_pki::revocation::{ResponderAuthorization, RevocationMode, RevocationResult, Unchecked};
 use ti_pki::trustdomain::detect_trust_domain;
@@ -80,8 +80,10 @@ pub struct Request {
     pub expected_fqdn: Option<String>,
     /// Where every OCSP request of the chain goes instead of each certificate's responder.
     pub ocsp_responder: Option<String>,
-    /// How old an OCSP response may be; ti-pki's default when `None`.
+    /// How old an OCSP response may be; the rule's default when `None`.
     pub ocsp_max_age: Option<Duration>,
+    /// The rule OCSP responses are judged by; the profile's when `None` (OCSP-006).
+    pub ocsp_time_rule: Option<TimeRule>,
     /// TUC_PKI_018's revocation parameters as the caller sets them.
     pub ocsp_check: OcspCheck,
 }
@@ -193,6 +195,8 @@ pub struct ProfileInfo {
 pub struct OcspSettings {
     /// Where every request of the chain went; absent: each certificate's own responder.
     pub responder_url: Option<String>,
+    /// The rule responses were judged by: `GS-A_5215` or `A_23225`.
+    pub time_rule: &'static str,
     /// How old a response may be.
     pub max_response_age_ms: u64,
 }
@@ -318,6 +322,9 @@ pub fn verify(
             if let Some(age) = request.ocsp_max_age {
                 checker = checker.with_max_response_age(age);
             }
+            if let Some(rule) = request.ocsp_time_rule {
+                checker = checker.with_time_rule(rule);
+            }
             // TUC_PKI_018's parameters are the caller's, set after the profile: a
             // profile only tightens the configured mode, the call may loosen it, and the
             // result states the mode it ran under.
@@ -369,7 +376,7 @@ pub fn verify(
         revocation_checked: !request.offline && validator.revocation != RevocationMode::Disabled,
         revocation_mode: mode_name(validator.revocation),
         insecure_transport: session.insecure,
-        ocsp: ocsp_settings(request),
+        ocsp: ocsp_settings(request, validator.ocsp_time_rule),
         chain: chain(&result),
         errors: result
             .errors
@@ -425,7 +432,7 @@ fn outside_ti(request: &Request, at: Timestamp) -> Verification {
         revocation_checked: false,
         revocation_mode: mode_name(RevocationMode::Disabled),
         insecure_transport: false,
-        ocsp: ocsp_settings(request),
+        ocsp: ocsp_settings(request, None),
         chain: chain(&result),
         errors: vec![Finding {
             code: OUTSIDE_TI.into(),
@@ -453,14 +460,20 @@ fn reference(request: &Request) -> Reference {
     }
 }
 
-/// The OCSP settings `request` gives; none with the defaults.
-fn ocsp_settings(request: &Request) -> Option<OcspSettings> {
-    (request.ocsp_responder.is_some() || request.ocsp_max_age.is_some()).then(|| OcspSettings {
+/// The OCSP settings `request` gives, with the rule they came to under the profile's;
+/// none with the defaults.
+fn ocsp_settings(request: &Request, profile_rule: Option<TimeRule>) -> Option<OcspSettings> {
+    let given = request.ocsp_responder.is_some()
+        || request.ocsp_max_age.is_some()
+        || request.ocsp_time_rule.is_some();
+    let rule = request.ocsp_time_rule.or(profile_rule).unwrap_or_default();
+    given.then(|| OcspSettings {
         responder_url: request.ocsp_responder.clone(),
+        time_rule: rule.as_str(),
         max_response_age_ms: u64::try_from(
             request
                 .ocsp_max_age
-                .unwrap_or(DEFAULT_MAX_RESPONSE_AGE)
+                .unwrap_or(rule.default_max_age())
                 .as_millis(),
         )
         .unwrap_or(u64::MAX),

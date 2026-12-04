@@ -128,6 +128,9 @@ type Validator struct {
 	// AcceptedTypes are the types a certificate may have, from its profile. One the certificate does not
 	// show is an error, and so is showing none. Empty requires nothing.
 	AcceptedTypes []CertificateType
+	// OCSPTimeRule is the time rule of the end entity's fetched OCSP response, from its profile; a rule the
+	// checker was given wins, and without either GS-A_5215 applies (OCSP-006).
+	OCSPTimeRule TimeRule
 }
 
 // NewValidator requires nothing of the end entity beyond RFC 5280, and checks revocation strictly.
@@ -160,7 +163,17 @@ func (p *Profile) Validator(store *TrustStore, t CertificateType, configured Rev
 	validator.RequiredRoleOIDs = p.EffectiveRoleOIDs(t)
 	validator.Revocation = p.RevocationMode(configured)
 	validator.AcceptedTypes = p.AcceptsTypes
+	validator.OCSPTimeRule = OCSPTimeRule(t)
 	return validator
+}
+
+// OCSPTimeRule is the time rule of a fetched OCSP response for a certificate of type t under a profile:
+// A_23225 for nonQES certificates, GS-A_5215 for C.CH.QES and C.HP.QES, which A_23225 does not cover.
+func OCSPTimeRule(t CertificateType) TimeRule {
+	if t == CertChQes || t == CertHpQes {
+		return TimeRuleGSA5215
+	}
+	return TimeRuleA23225
 }
 
 func (v *Validator) endEntityChecks(cert *x509.Certificate) []Finding {
@@ -399,7 +412,9 @@ func (v *Validator) checkRevocation(ctx context.Context, chain []*x509.Certifica
 	cert, issuer := chain[0], chain[1]
 	var outcome *RevocationResult
 	failure := error(errors.New("no revocation checker configured"))
-	if checker != nil {
+	if profiled, ok := checker.(ProfileRevocationChecker); ok {
+		outcome, failure = profiled.CheckFor(ctx, cert, issuer, v.Store, v.OCSPTimeRule)
+	} else if checker != nil {
 		outcome, failure = checker.Check(ctx, cert, issuer, v.Store)
 	}
 	if failure == nil {
@@ -408,6 +423,15 @@ func (v *Validator) checkRevocation(ctx context.Context, chain []*x509.Certifica
 				CodeOCSPResponderNotRFC6960, cert.Subject.CommonName,
 				fmt.Sprintf("OCSP responder %q is not RFC 6960 conform for the issuing CA %q; accepted as the verified TSL lists it as an OCSP service of %q (TUC_PKI_006)",
 					outcome.ResponderName, issuer.Subject.CommonName, outcome.Authorization.TSP),
+			})
+		}
+		if outcome.Aged && outcome.Status != RevocationUnknown {
+			// VALID-010.
+			result.Warnings = append(result.Warnings, Finding{
+				CodeOCSPResponseOld, cert.Subject.CommonName,
+				fmt.Sprintf("OCSP response produced at %s was %d s old when it was fetched at %s, more than the 37.5 s of GS-A_5215; accepted under a wider window",
+					outcome.ProducedAt.UTC().Format(time.RFC3339), int64(outcome.CheckedAt.Sub(outcome.ProducedAt)/time.Second),
+					outcome.CheckedAt.UTC().Format(time.RFC3339)),
 			})
 		}
 		result.CertResults[0].Revocation = outcome

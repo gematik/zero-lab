@@ -15,6 +15,12 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 
 ### ti-cli
 
+#### added
+- `ti pki verify --ocsp-time-rule gs-a-5215|a-23225` judges OCSP responses by the named rule
+  instead of the profile's, A_23225 for nonQES certificates and GS-A_5215 for QES (TASK-460).
+  `--ocsp-max-age` sets the maximum age under that rule. The OCSP line and `ocsp.time_rule` in
+  JSON name the rule; `ocsp_response_old` is a warning code of the schema.
+
 #### changed
 - jiff 1.1 (was 0.2), the time zone handling of every local time `ti` shows and of the
   Konnektor's `xsd:dateTime`; the output is unchanged (TASK-458). The Rust dependencies at
@@ -265,6 +271,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   instead of `change: bool`; `Prompt::UnblockPin` tells the front end that the terminal asks
   for the PUK. `ti connector unblock pin CARD [PIN] [--new-pin]` unblocks a blocked PIN with
   its PUK, exit 0 only when the Konnektor answers OK (TASK-453).
+- `pki::verify::Request` has `ocsp_time_rule`, the rule OCSP responses are judged by instead
+  of the profile's, and `OcspSettings` reports it as `time_rule`; without `--ocsp-max-age` its
+  `max_response_age_ms` is the rule's default (TASK-460).
 
 ### ti-tls
 
@@ -537,11 +546,20 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   certificate and its corpus entries only.
 
 #### changed
-- Every fetched OCSP response is judged by GS-A_5215 again, 37.5 s on every side, as before
-  TASK-448, until gematik's PKI team says whether A_23225's hour also covers a freshly fetched
-  response (TASK-461, TASK-462). `DEFAULT_MAX_RESPONSE_AGE` is 37.5 s, `TimeRule` and
-  `RESPONSE_FUTURE_TOLERANCE` are gone, and `OcspChecker` caches as before (an hour at most,
-  to `nextUpdate` at most).
+- A fetched OCSP response is judged by one of two time rules (TASK-460, spec/pki-path OCSP-006):
+  GS-A_5215, 37.5 s on every side, or A_23225, `producedAt` at most an hour old and five minutes
+  ahead, with `thisUpdate` and `nextUpdate` not read. gematik's PKI team confirmed that A_23225's
+  hour covers a fetched response as well as a cached one (TASK-461). A profile's validator
+  judges nonQES certificates by A_23225 and `C.CH.QES` and `C.HP.QES` by GS-A_5215
+  (`Profile::ocsp_time_rule`, `Validator::ocsp_time_rule`); `OcspChecker::with_time_rule`
+  overrides the profile, and without either GS-A_5215 applies, as for the TSL signer's status
+  and a TLS server's. `OcspChecker::with_max_response_age` raises the maximum age of either
+  rule. Under A_23225 a result is reused until `producedAt` plus the maximum age at most,
+  besides the hour and `nextUpdate`. `RevocationChecker::check_for` takes the profile's rule;
+  its default ignores it.
+- A response accepted although its `producedAt` was more than 37.5 s old when it was fetched
+  is marked `RevocationResult::aged`, kept when the result is reused, and the validator reports
+  it with the new warning `ocsp_response_old` (VALID-010). `ErrorCode::ALL` lists it last.
 - `RevocationMode::SoftFail` is TUC_PKI_018's TOLERATE_OCSP_FAILURE: only a check that could
   not be carried out (`ocsp_unavailable`) becomes a warning; an answer of `unknown` now refuses
   in every mode (TUC_PKI_018 step 7) (TASK-462).

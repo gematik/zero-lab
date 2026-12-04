@@ -48,7 +48,7 @@ Each rule has one identifier, and tests cite them. MUST and MUST NOT are used as
 ## OCSP
 
 - **OCSP-001** A response counts only if a single response carries the certificate's CertID, an authorized
-  responder signed it, its certHash hashes this very certificate, and it lies within the TUC_PKI_006 window;
+  responder signed it, its certHash hashes this very certificate, and it lies within its time window (OCSP-006);
   outside that the status is `unknown`. The errors are `ocsp_unavailable`, `ocsp_response_invalid` and
   `ocsp_responder_untrusted`. Authorized are, in this order:
   1. the issuing CA, or a delegate it certified directly with id-kp-OCSPSigning that is valid now within the clock
@@ -69,7 +69,17 @@ Each rule has one identifier, and tests cite them. MUST and MUST NOT are used as
   may differ.
 - **OCSP-003** A request is one SHA-1 CertID, unsigned and without a nonce, the same bytes in both.
 - **OCSP-005** A status error is repeated three times, then the responder rests for five minutes. Good and revoked
-  results are reused for an hour at most, and to nextUpdate at most; unknown and errors never are.
+  results are reused for an hour at most, to nextUpdate at most, and under A_23225 (OCSP-006) to `producedAt` plus D
+  at most; unknown and errors never are.
+- **OCSP-006** A fetched response is judged by one of two rules. GS-A_5215: `producedAt` within 37.5 s on either side,
+  `thisUpdate` at most 37.5 s in the future, `nextUpdate` at most 37.5 s in the past. A_23225: `producedAt` at most D in
+  the past, one hour by default, and at most five minutes in the future; `thisUpdate` and `nextUpdate` are not read.
+  The rule a caller names wins; otherwise a profile's applies, which is A_23225 for nonQES certificates and GS-A_5215
+  for `C.CH.QES` and `C.HP.QES`, which A_23225 does not cover; without either it is GS-A_5215. A caller may raise the
+  maximum age of either rule. A response accepted although its `producedAt` was more than 37.5 s old when it was
+  fetched is marked aged, and stays so when the result is reused (OCSP-005). A refusal under A_23225 names the rule.
+  Neither rule applies to a response supplied with the object: it is valid while the reference time lies between its
+  `thisUpdate` and `nextUpdate` (A_30046 (7)), and it is never aged.
 
 OCSP is not air-gapped: the bundle makes the chain independent of the network, and revocation is asked online through
 the caller's transport. Without a route to the responder there is no verification.
@@ -103,6 +113,8 @@ the caller's transport. Without a route to the responder there is no verificatio
   of `unknown`, `revoked` before the reference time, an untrusted responder and an invalid response refuse in both
   (step 7). Disabled is the offline mode (6a): no status is asked. A profile only tightens the configured mode; a
   caller that names the parameter for one check may loosen it, and the result names the mode.
+- **VALID-010** An end entity whose response was accepted aged (OCSP-006) is valid with the warning
+  `ocsp_response_old`, which names `producedAt` and the age.
 - **VALID-007** With a verified list, a certificate's type must be among those the list states for its issuing CA, or it
   is `cert_type_ca_not_authorized` (TUC_PKI_007 step 9a). That is what makes a CA one for components, SMC-B, eGK or HBA:
   a certificate of a type its CA is not for fails, whatever its policies claim. A CA with no types stated may issue none.
@@ -172,7 +184,9 @@ Every verdict records whom the responder was asked about.
 
 [`testdata/ocsp.json`](testdata/ocsp.json) holds every response fixture against four certificates, at eight times, online
 and stapled, with three stores: none, the list's CAs, and the same with three responders listed (one another CA
-certified, one without id-kp-OCSPSigning, one expired); a good response with each byte flipped; requests; and two real responses.
+certified, one without id-kp-OCSPSigning, one expired); a good response with each byte flipped; requests; two real
+responses; and a good response, by a delegate and by the CA itself, at fourteen times around the limits of both time
+rules (OCSP-006), with whether it was aged.
 
 [`testdata/roots.json`](testdata/roots.json) holds crafted documents, gematik's real roots.json files from their
 anchors, and every cross certificate against every root by the step that fails.
@@ -189,6 +203,8 @@ anchors, and every cross certificate against every root by the step that fails.
 | ROOTS-004 | | `TestROOTS004ABundleForAnotherAnchorIsRefused` |
 | OCSP-001 to 003 | `ocsp_001_the_corpus_is_what_ti_pki_says`, `ocsp_001_a_responder_the_tsl_lists_is_authorized_by_the_listing`, `ocsp_001_a_listed_responder_needs_ocsp_signing_and_validity`, `ocsp_002_what_no_signature_covers_is_read_strictly` | `TestOCSP001EveryResponseIsJudgedAsInTiPki`, `TestOCSP002AFlippedByteIsJudgedAsInTiPki`, `TestOCSP003ARequestIsThatOfTiPki`, `TestOCSP004RealResponsesAreJudgedAsInTiPki`, `FuzzVerifyResponse` |
 | OCSP-005 | unit tests in `ocsp.rs` | `TestOCSPStatusErrorsAreRepeatedThenTheResponderRests`, `TestOCSPResultsAreCachedWithinTheirBounds` |
+| OCSP-006 | `ocsp_001_the_corpus_is_what_ti_pki_says`, `ocsp_006_the_call_before_the_profile_before_gs_a_5215`, `a_23225_every_profile_for_nonqes_gs_a_5215_for_qes`, unit tests in `ocsp.rs` named after A_23225 and GS-A_5215 | `TestOCSP006BothTimeRulesAreJudgedAsInTiPki`, `TestOCSP006TheCallBeforeTheProfileBeforeGSA5215`, `TestA23225EveryProfileForNonQESGSA5215ForQES`, `TestA23225ACachedResponseIsReusedUntilProducedAtPlusD` |
+| VALID-010 | `valid_010_a_response_older_than_gs_a_5215_is_valid_with_a_warning` | `TestVALID010AResponseOlderThanGSA5215IsValidWithAWarning` |
 | VALID-001 to 003 | `valid_001_the_corpus_is_what_ti_pki_says` | `TestVALID001EveryVerdictIsThatOfTiPki` |
 | VALID-009 | `valid_009_tolerate_ocsp_failure_tolerates_no_answer_never_unknown`, `valid_001_the_corpus_is_what_ti_pki_says` | `TestVALID009TolerateOCSPFailureToleratesNoAnswerNeverUnknown`, `TestVALID001EveryVerdictIsThatOfTiPki` |
 | VALID-008 | `valid_001_the_corpus_is_what_ti_pki_says`, `valid_008_ocsp_for_the_end_entity_alone` | `TestVALID001EveryVerdictIsThatOfTiPki`, `TestVALID008ACAExpiredUnderTheKompromissmodellIsNotAsked` |

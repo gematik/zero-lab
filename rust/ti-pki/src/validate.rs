@@ -40,10 +40,11 @@ use crate::cert_type::CertificateType;
 use crate::checks::{self, CertificateCheck};
 use crate::error::{ErrorCode, ValidationError, ValidationWarning};
 use crate::key::{KeyStatus, classify_key};
+use crate::ocsp::TimeRule;
 use crate::path::{PathOptions, ValidityModel, validate_path};
 use crate::revocation::{
     ResponderAuthorization, RevocationChecker, RevocationFinding, RevocationMode, RevocationResult,
-    apply_revocation,
+    RevocationStatus, apply_revocation,
 };
 use crate::time::Timestamp;
 use crate::{Certificate, Error, TrustConfig, TrustStore, build_chain};
@@ -171,6 +172,9 @@ pub struct Validator {
     /// The types a certificate may have, from its profile: one the certificate does not show is an
     /// error, and so is showing none. Empty requires nothing.
     pub accepted_types: Vec<CertificateType>,
+    /// The time rule of the end entity's fetched OCSP response, from its profile; a rule the
+    /// revocation checker was given wins, and without either GS-A_5215 applies (OCSP-006).
+    pub ocsp_time_rule: Option<TimeRule>,
 }
 
 impl Validator {
@@ -190,6 +194,7 @@ impl Validator {
             expected_fqdn: None,
             cert_type: None,
             accepted_types: Vec::new(),
+            ocsp_time_rule: None,
         }
     }
 
@@ -337,9 +342,14 @@ impl Validator {
         }
         // VALID-008: the end entity alone; the TSL has spoken for its CAs.
         let (cert, issuer) = (&chain[0], &chain[1]);
-        let outcome = checker.check(cert, issuer, &self.store).await;
+        let outcome = checker
+            .check_for(cert, issuer, &self.store, self.ocsp_time_rule)
+            .await;
         if let Ok(revocation) = &outcome {
             if let Some(warning) = not_rfc6960(revocation, cert, issuer) {
+                result.warnings.push(warning);
+            }
+            if let Some(warning) = old_response(revocation, cert) {
                 result.warnings.push(warning);
             }
             result.cert_results[0].revocation = Some(revocation.clone());
@@ -487,6 +497,27 @@ fn not_rfc6960(
                  as the verified TSL lists it as an OCSP service of {tsp:?} (TUC_PKI_006)",
                 revocation.responder_name,
                 issuer.subject_cn()
+            ),
+        )
+        .with_subject(cert.subject_cn()),
+    )
+}
+
+/// The warning for a response accepted although it was older than GS-A_5215's 37.5 s when
+/// it was fetched (VALID-010), also when it is reused from a cache.
+fn old_response(revocation: &RevocationResult, cert: &Certificate) -> Option<ValidationWarning> {
+    if !revocation.aged || revocation.status == RevocationStatus::Unknown {
+        return None;
+    }
+    let produced = revocation.produced_at?;
+    Some(
+        ValidationWarning::new(
+            ErrorCode::OcspResponseOld,
+            format!(
+                "OCSP response produced at {produced} was {} s old when it was fetched at {}, \
+                 more than the 37.5 s of GS-A_5215; accepted under a wider window",
+                revocation.checked_at.0.saturating_sub(produced.0),
+                revocation.checked_at
             ),
         )
         .with_subject(cert.subject_cn()),
@@ -668,6 +699,60 @@ mod tests {
                     ..RevocationResult::unknown(self.0, "")
                 })
             }
+        }
+
+        /// Answers good with a response its checker accepted aged, as under A_23225 50 s
+        /// after producedAt, and keeps the rule the validator handed it.
+        #[derive(Default)]
+        struct Aged(std::sync::Mutex<Vec<Option<TimeRule>>>);
+
+        impl RevocationChecker for Aged {
+            async fn check(
+                &self,
+                cert: &Certificate,
+                issuer: &Certificate,
+                store: &TrustStore,
+            ) -> Result<RevocationResult, ValidationError> {
+                self.check_for(cert, issuer, store, None).await
+            }
+
+            async fn check_for(
+                &self,
+                _: &Certificate,
+                _: &Certificate,
+                _: &TrustStore,
+                rule: Option<TimeRule>,
+            ) -> Result<RevocationResult, ValidationError> {
+                self.0.lock().unwrap().push(rule);
+                Ok(RevocationResult {
+                    status: crate::revocation::RevocationStatus::Good,
+                    produced_at: Some(Timestamp(TestPki::NOW.0 - 50)),
+                    aged: true,
+                    ..RevocationResult::unknown(TestPki::NOW, "")
+                })
+            }
+        }
+
+        /// VALID-010, OCSP-006: the validator hands its profile's rule to the checker, and a
+        /// response accepted although older than GS-A_5215's 37.5 s leaves the certificate
+        /// valid with the warning `ocsp_response_old`.
+        #[test]
+        fn valid_010_a_response_older_than_gs_a_5215_is_valid_with_a_warning() {
+            let pki = TestPki::new();
+            let chain = [pki.ee_arzt.clone(), pki.sub_ca_hba.clone()];
+            let v = Validator {
+                ocsp_time_rule: Some(TimeRule::A23225),
+                ..validator(&pki, RevocationMode::HardFail)
+            };
+            let checker = Aged::default();
+            let result = block_on(v.validate(&chain, TestPki::NOW, &checker)).unwrap();
+            assert!(result.valid, "{:?}", result.errors);
+            assert!(
+                result.has_warning(ErrorCode::OcspResponseOld),
+                "{:?}",
+                result.warnings
+            );
+            assert_eq!(*checker.0.lock().unwrap(), [Some(TimeRule::A23225)]);
         }
 
         /// TUC_PKI_006 8a and 8b through the validator: a chain validated for a time

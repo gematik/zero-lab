@@ -149,6 +149,10 @@ pub struct RevocationResult {
     /// The response was not asked for now but taken from a cache (the checker's memory
     /// or a persistent store); `checked_at` is when it was.
     pub from_cache: bool,
+    /// The response was accepted although `producedAt` was more than GS-A_5215's 37.5 s
+    /// before `checked_at`, under A_23225 or a maximum age the call raised; the verdict
+    /// reports it (`ocsp_response_old`). Never set for a stapled response.
+    pub aged: bool,
 }
 
 impl RevocationResult {
@@ -169,6 +173,7 @@ impl RevocationResult {
             authorization: None,
             raw_response: Vec::new(),
             from_cache: false,
+            aged: false,
         }
     }
 }
@@ -199,6 +204,19 @@ pub trait RevocationChecker {
         issuer: &Certificate,
         store: &TrustStore,
     ) -> Result<RevocationResult, ValidationError>;
+
+    /// [`check`](Self::check) for a validator whose profile names the time rule of fetched
+    /// OCSP responses (OCSP-006). A checker that fetches none ignores it.
+    async fn check_for(
+        &self,
+        cert: &Certificate,
+        issuer: &Certificate,
+        store: &TrustStore,
+        profile_rule: Option<crate::ocsp::TimeRule>,
+    ) -> Result<RevocationResult, ValidationError> {
+        let _ = profile_rule;
+        self.check(cert, issuer, store).await
+    }
 }
 
 /// The checker for a validator that has no revocation source: every check fails with

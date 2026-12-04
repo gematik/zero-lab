@@ -39,7 +39,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use ti_pki::Certificate;
-use ti_pki::ocsp::{ResponseCheck, request, verify_response};
+use ti_pki::ocsp::{ResponseCheck, TimeRule, request, verify_response};
 use ti_pki::revocation::ResponderAuthorization;
 use ti_pki::tsl::Intermediate;
 use ti_pki::{Timestamp, TrustStore, algorithms};
@@ -116,6 +116,7 @@ fn outcome(
             "this_update": r.this_update.map(|t| t.0),
             "next_update": r.next_update.map(|t| t.0),
             "revoked_at": r.revoked_at.map(|t| t.0),
+            "aged": r.aged,
         }),
     }
 }
@@ -172,6 +173,40 @@ fn matrix() -> Vec<Value> {
         }
     }
     cases
+}
+
+/// OCSP-006: a good response at offsets around both rules' limits, under each rule with its
+/// default maximum age. An answer the CA signed itself shows the window ahead of `NOW`, where
+/// the delegate's own certificate is not valid yet.
+fn windows() -> Vec<Value> {
+    let cases = [
+        ("good", "ee-arzt.pem", "sub-ca-hba.pem"),
+        ("issuer-signed", "sub-ca-hba.pem", "rca1.pem"),
+    ];
+    let offsets: [i64; 14] = [
+        0, 37, 38, 50, 3540, 3600, 3601, 90_038, -37, -38, -240, -300, -301, -360,
+    ];
+    let mut out = Vec::new();
+    for (response, leaf, issuer) in cases {
+        let der = std::fs::read(pki().join(format!("ocsp/{response}.der"))).unwrap();
+        let (leaf_cert, issuer_cert) = (cert(leaf), cert(issuer));
+        for offset in offsets {
+            let now = NOW.checked_add_signed(offset).unwrap();
+            for rule in [TimeRule::GsA5215, TimeRule::A23225] {
+                let check = ResponseCheck {
+                    rule,
+                    max_response_age: rule.default_max_age(),
+                    ..check_at(now, false, None)
+                };
+                out.push(json!({
+                    "response": response, "cert": leaf, "issuer": issuer, "now": now,
+                    "rule": rule.as_str(),
+                    "outcome": outcome(&der, &leaf_cert, &issuer_cert, &check),
+                }));
+            }
+        }
+    }
+    out
 }
 
 /// Every byte of a good response flipped, one at a time: same verdict or same refusal on both sides.
@@ -289,8 +324,8 @@ fn path_007_a_compressed_key_does_not_parse() {
     assert!(ti_pki::parse_pem_certificates(&pem).is_err());
 }
 
-/// OCSP-001, OCSP-002 and OCSP-003: the corpus is what this crate says, a responder the TSL
-/// lists included.
+/// OCSP-001, OCSP-002, OCSP-003 and OCSP-006: the corpus is what this crate says, a responder
+/// the TSL lists and both time rules included.
 #[test]
 fn ocsp_001_the_corpus_is_what_ti_pki_says() {
     let matrix = matrix();
@@ -326,8 +361,26 @@ fn ocsp_001_the_corpus_is_what_ti_pki_says() {
             "{response}"
         );
     }
-    let corpus =
-        json!({ "matrix": matrix, "mutated": mutated(), "requests": requests(), "real": real() });
+    let windows = windows();
+    let window = |offset: i64, rule: &str| {
+        windows
+            .iter()
+            .find(|c| {
+                c["response"] == "good"
+                    && c["now"] == NOW.checked_add_signed(offset).unwrap()
+                    && c["rule"] == rule
+            })
+            .unwrap()["outcome"]
+            .clone()
+    };
+    assert_eq!(window(38, "GS-A_5215")["status"], "unknown");
+    assert_eq!(window(50, "A_23225")["status"], "good");
+    assert_eq!(window(50, "A_23225")["aged"], true);
+    assert_eq!(window(3601, "A_23225")["status"], "unknown");
+    let corpus = json!({
+        "matrix": matrix, "mutated": mutated(), "requests": requests(), "real": real(),
+        "windows": windows,
+    });
     let written = serde_json::to_string(&corpus).unwrap() + "\n";
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/pki-path/testdata/ocsp.json");
     if std::env::var_os("TI_PKI_BLESS").is_some() {

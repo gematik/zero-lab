@@ -141,6 +141,10 @@ pub enum ErrorCode {
     /// accepts, as the CA was valid when it issued it (gemKPT_PKI_TIP 2.4.2, gemSpec_PKI
     /// Tab_PKI_271).
     CaExpired,
+    /// Warning only: the end entity's OCSP response was accepted although its `producedAt`
+    /// was more than GS-A_5215's 37.5 s old when it was fetched, under A_23225 or a maximum
+    /// age the call raised. `ti-pki`'s own code.
+    OcspResponseOld,
 }
 
 impl ErrorCode {
@@ -171,6 +175,7 @@ impl ErrorCode {
         ErrorCode::IssuedBeforeCaRevocation,
         ErrorCode::RevokedAfterReferenceTime,
         ErrorCode::CaExpired,
+        ErrorCode::OcspResponseOld,
     ];
 
     /// The stable string form, as used in logs and by the Go implementation.
@@ -201,6 +206,7 @@ impl ErrorCode {
             ErrorCode::IssuedBeforeCaRevocation => "issued_before_ca_revocation",
             ErrorCode::RevokedAfterReferenceTime => "revoked_after_reference_time",
             ErrorCode::CaExpired => "ca_expired",
+            ErrorCode::OcspResponseOld => "ocsp_response_old",
         }
     }
 }
@@ -343,8 +349,9 @@ mod tests {
             ErrorCode::IssuedBeforeCaRevocation => 22,
             ErrorCode::RevokedAfterReferenceTime => 23,
             ErrorCode::CaExpired => 24,
+            ErrorCode::OcspResponseOld => 25,
         };
-        assert_eq!(ErrorCode::ALL.len(), 25);
+        assert_eq!(ErrorCode::ALL.len(), 26);
         for (i, code) in ErrorCode::ALL.iter().enumerate() {
             assert_eq!(place(*code), i, "{code}");
         }

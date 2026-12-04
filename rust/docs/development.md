@@ -212,7 +212,8 @@ The RFC 6960 structures are the crate's own `der` derives rather than `x509-ocsp
 0.2 release sits on the previous RustCrypto stack: the signature must be checked over
 the received bytes anyway, and the dozen structures are smaller than the glue between
 two `der` versions. A response is accepted only with a matching CertID, an authorized
-responder, a certHash over the certificate and within the TUC_PKI_006 window (37.5 s);
+responder, a certHash over the certificate and within its time window (GS-A_5215 or
+A_23225, spec/pki-path OCSP-006);
 `revocation::apply_revocation` holds `gempki`'s table of what each outcome means under
 HardFail and SoftFail, with a revocation judged at the reference time (TUC_PKI_006 8a
 and 8b). The test PKI script produces fixed-time responses (good, revoked,
