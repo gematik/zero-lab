@@ -337,8 +337,8 @@ _modver mod:
     v=$(git describe --tags --match "go/{{mod}}/v*" 2>/dev/null | sed 's|.*/v||; s/-[0-9]\{1,\}-g[0-9a-f]\{1,\}$//')
     echo "${v:-dev}"
 
-# Report every base image pinned in this workspace as tag@digest whose tag now names another digest
-# (needs the registries). A pin goes stale when the publisher rebuilds the tag, often for a
+# Report every base image pinned in this workspace as tag@digest whose tag now names another digest,
+# and a distroless digest without its publisher's signature (needs the registries and cosign). A pin goes stale when the publisher rebuilds the tag, often for a
 # security fix; nothing else notices. Run before a release and update the pins it names.
 images-current:
     #!/usr/bin/env bash
@@ -353,8 +353,38 @@ images-current:
             echo "STALE    $image: pinned $pinned, the tag is now $current"
             stale=1
         fi
+        # A signed publisher's digest, pinned or the one to move to, verifies (TASK-489).
+        case "$image" in
+            gcr.io/distroless/*)
+                for digest in $(printf '%s\n' "$pinned" "$current" | sort -u); do
+                    if [ "$(just _signed "${image%:*}@$digest" "{{distroless_identity}}")" != signed ]; then
+                        echo "UNSIGNED ${image%:*}@$digest: no signature of {{distroless_identity}}"
+                        stale=1
+                    fi
+                done ;;
+        esac
     done
     exit $stale
+
+# The keyless identity that signs the distroless images, as their README names it.
+distroless_identity := "keyless@distroless.iam.gserviceaccount.com"
+
+# `signed` if ref carries a cosign signature of identity, issued by Google's OIDC, else `unsigned`
+# (needs cosign and the registry).
+_signed ref identity:
+    @cosign verify --certificate-identity "{{identity}}" --certificate-oidc-issuer https://accounts.google.com "{{ref}}" >/dev/null 2>&1 && echo signed || echo unsigned
+
+# TASK-489: a distroless digest verifies under its publisher's identity and not under another, so
+# images-current cannot pass a pin moved to a digest that someone else signed.
+images-signature-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    ref=gcr.io/distroless/static-debian13@$(docker buildx imagetools inspect gcr.io/distroless/static-debian13:nonroot --format '{{{{.Manifest.Digest}}')
+    [ "$(just _signed "$ref" "{{distroless_identity}}")" = signed ] || { echo "$ref does not verify under {{distroless_identity}}" >&2; exit 1; }
+    if [ "$(just _signed "$ref" someone-else@example.invalid)" != unsigned ]; then
+        echo "$ref verified under a wrong identity" >&2; exit 1
+    fi
+    echo "signature verified for its publisher, refused for another"
 
 # Build an image, tagged with its version and latest
 docker-build name:

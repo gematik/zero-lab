@@ -84,7 +84,9 @@ everything outside the workload untrusted.
      the sidecar loads it only if its SHA-256 is the configured one (rules 4 and 7).
 7. **Attestation friendly, signed workloads.** Builds are reproducible (pinned toolchain,
    base images by digest, kept current: `just images-current` in each workspace names a pin
-   whose tag has moved, `-trimpath`, no build-time network for code), images are
+   whose tag has moved and, for a publisher that signs its images (distroless, with cosign),
+   a pinned or new digest whose signature does not verify; the others rest on the reviewed
+   update of the pin (TASK-489), `-trimpath`, no build-time network for code), images are
    signed with provenance and an SBOM, a vulnerability scan of the image is a CI gate, and
    the measured image contains everything that runs: no code or plugins loaded at runtime,
    except the HSM's PKCS#11 module of rule 4, loaded only from a read-only mount and only if
