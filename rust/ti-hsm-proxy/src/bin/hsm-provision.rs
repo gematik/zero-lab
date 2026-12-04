@@ -31,7 +31,9 @@
 //! `HSM_PROXY_PKCS11_MODULE_PATH`, `HSM_PROXY_TOKEN_LABEL`, `HSM_PROXY_KEYS_PATH` and
 //! `HSM_PROXY_USER_PIN_PATH`; and `HSM_PROVISION_SEED_PATH`, a file whose SHA-256 the keys
 //! are derived from, so that every run with it has the same keys (without it they are made
-//! at random). The command gets `HSM_PROXY_PKCS11_MODULE_SHA256` of the module provisioned,
+//! at random); and `HSM_PROVISION_IMPORT_DIR`, a directory of `<key_id>.key.pem` (a PKCS#8
+//! private key imported instead of one made or derived) and `<key_id>.crt.pem` (its
+//! certificate, put beside the key for `GetCertificate`), for signing keys. The command gets `HSM_PROXY_PKCS11_MODULE_SHA256` of the module provisioned,
 //! unless it is set.
 
 use std::os::unix::fs::OpenOptionsExt as _;
@@ -41,7 +43,7 @@ use std::process::ExitCode;
 
 use cryptoki::types::AuthPin;
 use sha2::Digest as _;
-use ti_hsm_proxy::provision::{self, Make};
+use ti_hsm_proxy::provision::{self, Imports, Make};
 use ti_hsm_proxy::{Module, log, parse_keys};
 
 fn main() -> ExitCode {
@@ -79,6 +81,20 @@ fn run(command: Option<&[String]>) -> Result<(), String> {
     let keys = std::fs::read_to_string(&keys_path)
         .map_err(|e| format!("HSM_PROXY_KEYS_PATH {}: {e}", keys_path.display()))
         .and_then(|json| parse_keys(&json).map_err(|e| format!("HSM_PROXY_KEYS_PATH: {e}")))?;
+    let imports = match std::env::var_os("HSM_PROVISION_IMPORT_DIR") {
+        Some(dir) => {
+            let (imports, warnings) = Imports::read(Path::new(&dir), &keys)
+                .map_err(|e| format!("HSM_PROVISION_IMPORT_DIR: {e}"))?;
+            for warning in warnings {
+                log::warn(
+                    "others can read a secret file (servers.md rule 27)",
+                    &[("file", warning.into())],
+                );
+            }
+            imports
+        }
+        None => Imports::default(),
+    };
     let make = match std::env::var_os("HSM_PROVISION_SEED_PATH") {
         Some(path) => Make::Derived(seed(Path::new(&path))?),
         None => Make::Random,
@@ -88,13 +104,14 @@ fn run(command: Option<&[String]>) -> Result<(), String> {
     // call blocked in the module cannot be cancelled: the work on the token is bounded, and
     // past the bound the process ends and the Job starts it again.
     let (done, finished) = std::sync::mpsc::channel();
+    let imported = imports.len();
     let (path, token_label, key_list) = (module_path.clone(), label.clone(), keys.clone());
     std::thread::spawn(move || {
         let result = (|| {
             let module = Module::load(&path)?;
             provision::token(&module, &token_label)?;
             let token = module.open(&token_label, &AuthPin::from(provision::USER_PIN))?;
-            provision::keys(&token, &key_list, make)?;
+            provision::keys_with(&token, &key_list, make, &imports)?;
             drop(token);
             // As in hsm-proxy: SoftHSM2 crashes in its exit handlers once unloaded after a
             // logout.
@@ -120,6 +137,7 @@ fn run(command: Option<&[String]>) -> Result<(), String> {
         &[
             ("token", (&label).into()),
             ("keys", keys.len().into()),
+            ("imported", imported.into()),
             (
                 "made",
                 match make {

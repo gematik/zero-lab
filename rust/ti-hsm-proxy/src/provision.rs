@@ -27,13 +27,22 @@
 //! the token at random or derived from a seed. Never in a production build (feature
 //! `simulator`, servers.md rule 17): the sidecar itself finds keys and makes none.
 //!
+//! A key's private key and its certificate can also come from files, as a test of a client
+//! that asks for a certificate needs them ([`Imports`]): the key is imported rather than made,
+//! and the certificate is put beside it under its label, where `GetCertificate` finds it.
+//!
 //! Derived keys are what tests that compare output and several replicas of a development
 //! deployment need (TASK-389 #3): every run with the same seed has the same keys. A derived
 //! key is as secret as its seed. HKDF-SHA256 (RFC 5869) over the seed, with the kind and the
 //! `key_id` as info; an EC scalar that is zero or not below the order is derived again with
 //! a counter.
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use der::{Decode as _, Encode as _};
 use hmac::{Hmac, KeyInit as _, Mac as _};
+use p256::pkcs8::DecodePrivateKey as _;
 use sha2::Sha256;
 
 use cryptoki::types::AuthPin;
@@ -131,6 +140,167 @@ pub enum Make {
     Derived([u8; 32]),
 }
 
+/// What a directory brings for one key: the private key to import instead of making one, and
+/// the certificate to put beside the key.
+#[derive(Default)]
+struct Import {
+    /// The scalar and the uncompressed public point.
+    key: Option<(Vec<u8>, Vec<u8>)>,
+    /// The DER, its subject's DER, and the public point it certifies.
+    certificate: Option<(Vec<u8>, Vec<u8>, Vec<u8>)>,
+}
+
+/// The keys and certificates of a directory, by `key_id`: `<key_id>.key.pem`, a PKCS#8 private
+/// key (`PRIVATE KEY`) on the key's curve, and `<key_id>.crt.pem`, its X.509 certificate.
+/// Either may be absent; both are for signing keys only. A name starting with a dot is
+/// skipped, as Kubernetes' `..data` of a mounted Secret is.
+#[derive(Default)]
+pub struct Imports(BTreeMap<String, Import>);
+
+impl Imports {
+    /// How many keys the imports bring a key or a certificate for.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether the imports bring nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Reads the directory `dir` for `keys`, with servers.md rule 27's check on each key file.
+    /// Returns the imports and the warnings of the check, a key file others can read.
+    ///
+    /// # Errors
+    ///
+    /// A file that names no signing key of `keys` or is of neither kind, a key file group or
+    /// others can write, a key not on its key's curve, a certificate whose public key is not
+    /// the key file's: each named with its file, never with its content.
+    pub fn read(dir: &Path, keys: &[KeySpec]) -> Result<(Imports, Vec<String>), String> {
+        let mut imports = BTreeMap::<String, Import>::new();
+        let mut warnings = Vec::new();
+        let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|e| format!("{}: {e}", dir.display()))?;
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+        names.sort();
+        for name in names.into_iter().filter(|name| !name.starts_with('.')) {
+            let path = dir.join(&name);
+            let (key_id, is_key) =
+                match (name.strip_suffix(".key.pem"), name.strip_suffix(".crt.pem")) {
+                    (Some(key_id), _) => (key_id, true),
+                    (_, Some(key_id)) => (key_id, false),
+                    _ => {
+                        return Err(format!(
+                            "{}: neither <key_id>.key.pem nor <key_id>.crt.pem",
+                            path.display()
+                        ));
+                    }
+                };
+            let curve = match keys
+                .iter()
+                .find(|spec| spec.key_id == key_id)
+                .map(|spec| spec.kind)
+            {
+                Some(KeyKind::EcdsaP256) => Curve::P256,
+                Some(KeyKind::EcdsaP384) => Curve::P384,
+                Some(KeyKind::Aes256Gcm) => {
+                    return Err(format!("{}: {key_id} is not a signing key", path.display()));
+                }
+                None => {
+                    return Err(format!(
+                        "{}: the keys file has no key {key_id}",
+                        path.display()
+                    ));
+                }
+            };
+            let import = imports.entry(key_id.to_owned()).or_default();
+            if is_key {
+                use std::os::unix::fs::PermissionsExt as _;
+                let mode = std::fs::metadata(&path)
+                    .map_err(|e| format!("{}: {e}", path.display()))?
+                    .permissions()
+                    .mode();
+                if let Some(mode) = crate::secret_mode(&path, mode)? {
+                    warnings.push(format!(
+                        "{}: mode {mode} lets others read the key file",
+                        path.display()
+                    ));
+                }
+                import.key = Some(
+                    private_key(&read_pem(&path, "PRIVATE KEY")?, curve).ok_or_else(|| {
+                        format!(
+                            "{}: not a PKCS#8 key on the curve of {key_id}",
+                            path.display()
+                        )
+                    })?,
+                );
+            } else {
+                import.certificate = Some(
+                    certificate(&read_pem(&path, "CERTIFICATE")?)
+                        .ok_or_else(|| format!("{}: not an X.509 certificate", path.display()))?,
+                );
+            }
+        }
+        for (key_id, import) in &imports {
+            if let (Some((_, point)), Some((_, _, certified))) = (&import.key, &import.certificate)
+                && point != certified
+            {
+                return Err(format!(
+                    "{}: the certificate of {key_id} is not for the key of {key_id}.key.pem",
+                    dir.join(format!("{key_id}.crt.pem")).display()
+                ));
+            }
+        }
+        Ok((Imports(imports), warnings))
+    }
+}
+
+/// The DER of the one PEM block of `path`, which must carry `label`.
+fn read_pem(path: &Path, label: &str) -> Result<Vec<u8>, String> {
+    let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    match pem_rfc7468::decode_vec(&text) {
+        Ok((found, der)) if found == label => Ok(der),
+        _ => Err(format!("{}: not one PEM block {label}", path.display())),
+    }
+}
+
+/// The scalar and uncompressed public point of a PKCS#8 key on `curve`.
+fn private_key(der: &[u8], curve: Curve) -> Option<(Vec<u8>, Vec<u8>)> {
+    match curve {
+        Curve::P256 => p256::SecretKey::from_pkcs8_der(der).ok().map(|key| {
+            (
+                key.to_bytes().to_vec(),
+                key.public_key().to_sec1_bytes().to_vec(),
+            )
+        }),
+        Curve::P384 => p384::SecretKey::from_pkcs8_der(der).ok().map(|key| {
+            (
+                key.to_bytes().to_vec(),
+                key.public_key().to_sec1_bytes().to_vec(),
+            )
+        }),
+        _ => None,
+    }
+}
+
+/// The certificate's DER, its subject's DER, and the public key it certifies.
+fn certificate(der: &[u8]) -> Option<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+    let cert = x509_cert::Certificate::from_der(der).ok()?;
+    let tbs = cert.tbs_certificate();
+    let subject = tbs.subject().to_der().ok()?;
+    let point = tbs
+        .subject_public_key_info()
+        .subject_public_key
+        .raw_bytes()
+        .to_vec();
+    Some((der.to_vec(), subject, point))
+}
+
 /// Initialises the token `label` with the TEST-ONLY PINs, unless a token has that label.
 ///
 /// # Errors
@@ -148,6 +318,22 @@ pub fn token(module: &Module, label: &str) -> Result<(), Error> {
 /// [`Error::KeyMismatch`] for a key of the label that is not of its kind; [`Error::Key`] if
 /// the token refuses.
 pub fn keys(token: &Token, keys: &[KeySpec], make: Make) -> Result<(), Error> {
+    keys_with(token, keys, make, &Imports::default())
+}
+
+/// [`keys`], with the private keys of `imports` imported rather than made, and their
+/// certificates put beside the keys.
+///
+/// # Errors
+///
+/// As [`keys`]; [`Error::KeyMismatch`] also for a key or certificate on the token that is not
+/// the imported one, and for a certificate that does not certify its key.
+pub fn keys_with(
+    token: &Token,
+    keys: &[KeySpec],
+    make: Make,
+    imports: &Imports,
+) -> Result<(), Error> {
     for spec in keys {
         let id = spec.key_id.as_str();
         let curve = match spec.kind {
@@ -155,13 +341,47 @@ pub fn keys(token: &Token, keys: &[KeySpec], make: Make) -> Result<(), Error> {
             KeyKind::EcdsaP384 => Some(Curve::P384),
             KeyKind::Aes256Gcm => None,
         };
+        let import = imports.0.get(id);
+        let mismatch = |reason| Error::KeyMismatch {
+            key: id.to_owned(),
+            reason,
+        };
         match (curve, make) {
-            (Some(curve), Make::Random) => drop(token.signing_key(id, curve)?),
-            (Some(curve), Make::Derived(seed)) => {
-                if token.find_signing_key(id, curve)?.is_none() {
-                    let (scalar, point) = signing_key(&seed, id, curve)
-                        .ok_or(Error::Input("keys are derived on P-256 and P-384"))?;
-                    token.import_signing_key(id, curve, &scalar, &point)?;
+            (Some(curve), make) => {
+                let key = match (
+                    token.find_signing_key(id, curve)?,
+                    import.and_then(|i| i.key.as_ref()),
+                    make,
+                ) {
+                    (Some(key), Some((_, point)), _) => {
+                        if token.public_point(&key)? != *point {
+                            return Err(mismatch(
+                                "the token holds another key than the imported one",
+                            ));
+                        }
+                        key
+                    }
+                    (Some(key), None, _) => key,
+                    (None, Some((scalar, point)), _) => {
+                        token.import_signing_key(id, curve, scalar, point)?
+                    }
+                    (None, None, Make::Random) => token.signing_key(id, curve)?,
+                    (None, None, Make::Derived(seed)) => {
+                        let (scalar, point) = signing_key(&seed, id, curve)
+                            .ok_or(Error::Input("keys are derived on P-256 and P-384"))?;
+                        token.import_signing_key(id, curve, &scalar, &point)?
+                    }
+                };
+                if let Some((der, subject, certified)) = import.and_then(|i| i.certificate.as_ref())
+                {
+                    if token.public_point(&key)? != *certified {
+                        return Err(mismatch("the imported certificate is for another key"));
+                    }
+                    match token.certificate(id)? {
+                        Some(held) if held == *der => {}
+                        Some(_) => return Err(mismatch("the token holds another certificate")),
+                        None => token.import_certificate(id, der, subject)?,
+                    }
                 }
             }
             (None, Make::Random) => drop(token.key_encryption_key(id)?),

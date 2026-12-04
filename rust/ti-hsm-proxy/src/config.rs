@@ -29,6 +29,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub use ti_hsm_proxy::secret_mode;
 use ti_hsm_proxy::{Iv, KeySpec, parse_keys};
 
 const DEFAULT_SESSIONS: usize = 4;
@@ -327,25 +328,6 @@ impl Config {
             iv,
         })
     }
-}
-
-/// The start check of servers.md rule 27 for a secret file with permission bits `mode`:
-/// one that group or others can write is refused, as someone other than the platform could
-/// have replaced it; one that others can read is the warning returned, as Kubernetes' `0644`
-/// without `defaultMode` and a Compose file secret are. Neither says anything of the content.
-///
-/// # Errors
-///
-/// The refusal, naming the file and its mode.
-pub fn secret_mode(path: &Path, mode: u32) -> Result<Option<String>, String> {
-    let perm = mode & 0o777;
-    if perm & 0o022 != 0 {
-        return Err(format!(
-            "{}: mode {perm:#05o} lets group or others write the secret file (servers.md rule 27)",
-            path.display()
-        ));
-    }
-    Ok((perm & 0o004 != 0).then(|| format!("{perm:#05o}")))
 }
 
 #[cfg(test)]

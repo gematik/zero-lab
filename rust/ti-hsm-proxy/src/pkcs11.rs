@@ -29,6 +29,8 @@ use cryptoki::context::{CInitializeArgs, CInitializeFlags, Pkcs11};
 use cryptoki::error::{Error as Cryptoki, RvError};
 use cryptoki::mechanism::aead::GcmParams;
 use cryptoki::mechanism::{Mechanism, MechanismType};
+#[cfg(feature = "simulator")]
+use cryptoki::object::CertificateType;
 use cryptoki::object::{Attribute, AttributeType, KeyType, ObjectClass, ObjectHandle};
 use cryptoki::session::{Session, SessionState, UserType};
 use cryptoki::slot::Slot;
@@ -920,6 +922,31 @@ impl Token {
             label: label.to_owned(),
             handle,
         })
+    }
+
+    /// Puts the X.509 certificate `der`, whose subject is `subject` (DER), on the token
+    /// under `label`, the label of the key it certifies. For the simulator's certificates.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Input`] for a label outside its grammar; [`Error::Key`] if the token refuses.
+    #[cfg(feature = "simulator")]
+    pub fn import_certificate(&self, label: &str, der: &[u8], subject: &[u8]) -> Result<(), Error> {
+        check_label(label)?;
+        let id = label.as_bytes().to_vec();
+        self.session
+            .create_object(&[
+                Attribute::Class(ObjectClass::CERTIFICATE),
+                Attribute::CertificateType(CertificateType::X_509),
+                Attribute::Token(true),
+                Attribute::Private(false),
+                Attribute::Subject(subject.to_vec()),
+                Attribute::Value(der.to_vec()),
+                Attribute::Label(id.clone()),
+                Attribute::Id(id),
+            ])
+            .map_err(key_error("import the certificate", label))?;
+        Ok(())
     }
 
     /// The AES-256 key-encryption key `label`: the one on the token, or a new one made

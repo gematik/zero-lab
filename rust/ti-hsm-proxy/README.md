@@ -79,6 +79,7 @@ module it provisioned unless set:
 | Variable | Meaning |
 |---|---|
 | `HSM_PROVISION_SEED_PATH` | a file of at least 16 bytes whose SHA-256 is the seed keys are derived from (HKDF-SHA256 over the seed, the kind and the `key_id`) and put on the token, so that every run and replica with the seed has the same keys; without it they are made at random. TEST-ONLY: a derived key is as secret as the seed |
+| `HSM_PROVISION_IMPORT_DIR` | a directory of signing keys' files, as a mounted Secret: `<key_id>.key.pem`, a PKCS#8 key on the key's curve, imported instead of one made or derived; `<key_id>.crt.pem`, its certificate, put on the token under the key's label, where `GetCertificate` finds it, for a client that asks for one, as gematik's Java provider does. A certificate alone certifies the key made or derived. A name of neither kind, a key not listed or not signing, a key file group or others can write (rule 27), a certificate for another key stop the provisioning; names starting with a dot are skipped |
 
 Each process gets a token directory of its own: two that provision one directory at once can
 each make a missing key, which leaves two keys under one label.
@@ -219,7 +220,7 @@ simulator image serves the same interface and can stand in for it, with these di
 | Keys | derived from the `key_id` by HKDF, the curve from its suffix (`.p256`, …), so every replica has the same key | listed in `HSM_PROXY_KEYS_PATH` with their kind; made on the token at random by `hsm-provision`, or derived from `HSM_PROVISION_SEED_PATH` and put on it, the same in every replica; a key not listed is not found |
 | Way to the key | in process, OpenSSL | PKCS#11, as with a vendor's HSM |
 | Listener | TCP, TLS optional | Unix socket, or TCP with own TLS/mTLS or in plaintext the operator accepts |
-| Certificates | issued by a configured CA | the one the token keeps under the key's label, if any |
+| Certificates | issued by a configured CA | the one the token keeps under the key's label, if any; in the simulator image the one of `HSM_PROVISION_IMPORT_DIR` |
 
 How an operator brings a vendor's module into the pod, what the image holds and what was
 verified of each vendor's terms is in [docs/operating.md](docs/operating.md).
