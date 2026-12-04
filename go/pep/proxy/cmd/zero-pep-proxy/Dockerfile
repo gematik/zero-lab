@@ -19,6 +19,7 @@ COPY --from=build /out/zero-pep-proxy /app/zero-pep-proxy
 # Not root, and no passwd entry: the platform may assign any UID (OpenShift does), always with
 # group 0, so what the program reads or writes is the group 0's.
 USER 65532:0
-# Config + secrets dir (mount here). Separate from /app so it doesn't shadow the binary.
-WORKDIR /etc/pep
+# The configuration (a ConfigMap) is mounted here, the secrets apart under
+# /run/secrets/zero-pep-proxy/ (naming-and-config.md). Separate from /app so it doesn't shadow the binary.
+WORKDIR /etc/zero-pep-proxy
 ENTRYPOINT ["/app/zero-pep-proxy"]

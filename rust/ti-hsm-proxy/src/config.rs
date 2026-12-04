@@ -366,7 +366,7 @@ mod tests {
     }
 
     const VENDOR: &[(&str, &str)] = &[
-        ("HSM_PROXY_LISTEN_URL", "unix:///run/hsm/proxy.sock"),
+        ("HSM_PROXY_LISTEN_URL", "unix:///run/hsm-proxy/proxy.sock"),
         ("HSM_PROXY_PKCS11_MODULE_PATH", "/opt/vendor/libpkcs11.so"),
         ("HSM_PROXY_PKCS11_MODULE_SHA256", SHA),
         ("HSM_PROXY_TOKEN_LABEL", "zeta"),
@@ -382,7 +382,7 @@ mod tests {
         let config = config(VENDOR).unwrap();
         assert_eq!(
             config.listen,
-            Listen::Unix(PathBuf::from("/run/hsm/proxy.sock"))
+            Listen::Unix(PathBuf::from("/run/hsm-proxy/proxy.sock"))
         );
         assert_eq!(config.module_sha256[1], 0x11);
         assert_eq!(config.iv, Iv::FromToken);
@@ -531,7 +531,7 @@ mod tests {
         );
         assert_ne!(
             plaintext.probe_socket(),
-            PathBuf::from("/run/hsm/proxy.sock")
+            PathBuf::from("/run/hsm-proxy/proxy.sock")
         );
     }
 

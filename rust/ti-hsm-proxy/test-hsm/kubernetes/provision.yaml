@@ -37,7 +37,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
-            - {name: p11, mountPath: /run/p11}
+            - {name: p11, mountPath: /run/p11-kit}
       containers:
         - name: provision
           image: hsm-proxy-connector
@@ -45,11 +45,11 @@ spec:
           env:
             - {name: HSM_PROXY_TOKEN_LABEL, value: test-hsm}
             - {name: HSM_PROXY_KEYS_PATH, value: /etc/hsm-proxy/keys.json}
-            - {name: HSM_PROXY_USER_PIN_PATH, value: /run/pin/user-pin}
+            - {name: HSM_PROXY_USER_PIN_PATH, value: /run/secrets/hsm-proxy/pin/user-pin}
           securityContext: *restricted
           volumeMounts:
-            - {name: p11, mountPath: /run/p11}
-            - {name: pin, mountPath: /run/pin}
+            - {name: p11, mountPath: /run/p11-kit}
+            - {name: pin, mountPath: /run/secrets/hsm-proxy/pin}
             - {name: keys, mountPath: /etc/hsm-proxy, readOnly: true}
       volumes:
         - name: p11

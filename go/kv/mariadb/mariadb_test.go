@@ -798,15 +798,15 @@ func TestMariaDB_Task485OneIndexOverTheKeysServesPrefixAndOrder(t *testing.T) {
 		SELECT CONCAT(p.p, s.seq), 'v', NOW(6) FROM (SELECT 'session:' AS p UNION ALL SELECT 'other:') AS p,
 		seq_1_to_20000 AS s`
 	for _, c := range []struct {
-		table, insertMany, analyze, keys, markedOther string
+		table, insertMany, analyze, keys, markedOther, all string
 	}{
-		{"kv", "INSERT INTO kv" + many, "ANALYZE TABLE kv", mariadb.KeysSQL, mariadb.MarkedOtherSQL},
-		{"kv_cache", "INSERT INTO kv_cache" + many, "ANALYZE TABLE kv_cache", mariadb.CacheKeysSQL, mariadb.CacheMarkedOtherSQL},
+		{"kv", "INSERT INTO kv" + many, "ANALYZE TABLE kv", mariadb.KeysSQL, mariadb.MarkedOtherSQL, mariadb.AllKeysSQL},
+		{"kv_cache", "INSERT INTO kv_cache" + many, "ANALYZE TABLE kv_cache", mariadb.CacheKeysSQL, mariadb.CacheMarkedOtherSQL, mariadb.CacheAllKeysSQL},
 	} {
 		table := c.table
 		statements := map[string][]any{
-			c.keys:        {mariadb.LikePrefix("session:")},
-			c.markedOther: {mariadb.LikePrefix("session:"), []byte("mark"), []byte("session:m"), 200},
+			c.keys:        {[]byte("session:"), []byte("session;")},
+			c.markedOther: {[]byte("session:"), []byte("session;"), []byte("mark"), []byte("session:m"), 200},
 		}
 		var indexes []string
 		rows, err := db.Query(`SELECT DISTINCT index_name FROM information_schema.statistics
@@ -841,6 +841,31 @@ func TestMariaDB_Task485OneIndexOverTheKeysServesPrefixAndOrder(t *testing.T) {
 			if strings.Contains(got, "filesort") {
 				t.Errorf("%s: the walk sorts instead of reading the primary key in order:\n%s", table, got)
 			}
+		}
+		// TASK-486: the empty prefix reads the primary key in order, not the expiry's index and a sort.
+		if got := explain(t, db, c.all, []byte("")); !strings.Contains(got, "key=PRIMARY") || strings.Contains(got, "filesort") {
+			t.Errorf("%s: the empty prefix does not read the primary key in order:\n%s", table, got)
+		}
+	}
+}
+
+// TASK-486: the successor of a prefix is the first byte string after every key under it; the empty prefix
+// and one of 0xFF bytes alone have none.
+func TestMariaDB_Task486TheSuccessorOfAPrefix(t *testing.T) {
+	for prefix, want := range map[string]string{
+		"session:":   "session;",
+		"a\xff":      "b",
+		"a\xff\xff":  "b",
+		"\U0010ffff": "\xf4\x8f\xbf\xc0",
+		"\u007f":     "\x80",
+	} {
+		if got, ok := mariadb.Successor(prefix); !ok || string(got) != want {
+			t.Errorf("successor of %q: %q, %v; want %q", prefix, got, ok, want)
+		}
+	}
+	for _, prefix := range []string{"", "\xff", "\xff\xff"} {
+		if got, ok := mariadb.Successor(prefix); ok {
+			t.Errorf("successor of %q: %q, want none", prefix, got)
 		}
 	}
 }

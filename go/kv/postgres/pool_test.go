@@ -150,8 +150,8 @@ func TestPostgres_Task430KeysAndMarksByPrefixReadARangeOfAnIndex(t *testing.T) {
 	dsn := freshDatabase(t)
 	db := adminOf(t, dsn)
 	statements := map[string][]any{
-		postgres.KeysSQL:        {"session:", postgres.LikePrefix("session:")},
-		postgres.MarkedOtherSQL: {"session:", postgres.LikePrefix("session:"), "mark", "session:m", 200},
+		postgres.KeysSQL:        {"session:", "session;"},
+		postgres.MarkedOtherSQL: {"session:", "session;", "mark", "session:m", 200},
 	}
 
 	if _, err := postgres.Migrate(ctx, db, postgres.To(1)); err != nil {
@@ -227,8 +227,8 @@ func TestPostgres_Task485OneIndexOverTheKeysServesPrefixAndOrder(t *testing.T) {
 			} {
 				table := c.table
 				statements := map[string][]any{
-					c.keys:        {"session:", postgres.LikePrefix("session:")},
-					c.markedOther: {"session:", postgres.LikePrefix("session:"), "mark", "session:m", 200},
+					c.keys:        {"session:", "session;"},
+					c.markedOther: {"session:", "session;", "mark", "session:m", 200},
 				}
 				if got := keyIndexes(t, db, table); len(got) != 1 || got[0] != table+"_pkey" {
 					t.Errorf("%s: the indexes over the key are %v, want only %s_pkey", table, got, table)
@@ -239,7 +239,7 @@ func TestPostgres_Task485OneIndexOverTheKeysServesPrefixAndOrder(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				got, err := keysOf(db, c.keys, "o:", postgres.LikePrefix("o:"))
+				got, err := keysOf(db, c.keys, "o:", "o;")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -261,6 +261,84 @@ func TestPostgres_Task485OneIndexOverTheKeysServesPrefixAndOrder(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TASK-486: a walk reads only its prefix's range of the primary key also under a generic plan, which does
+// not see the values of the parameters: both bounds of the range are parameters of the index's condition.
+func TestPostgres_Task486AGenericPlanReadsOnlyThePrefixsRange(t *testing.T) {
+	ctx := context.Background()
+	db := adminOf(t, freshDatabase(t))
+	if _, err := postgres.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO kv(key, value) SELECT p || i, 'v' FROM unnest(ARRAY['a:', 'session:', 'z:']) AS p, generate_series(1, 20000) AS i; ANALYZE kv`); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	for name, statement := range map[string]string{
+		"keys(text, text)":                       postgres.KeysSQL,
+		"marked(text, text, text, text, bigint)": postgres.MarkedOtherSQL,
+	} {
+		name, args, _ := strings.Cut(name, "(")
+		if _, err := conn.ExecContext(ctx, `SET plan_cache_mode = force_generic_plan; PREPARE `+name+`(`+args+` AS `+statement); err != nil {
+			t.Fatal(err)
+		}
+		values := "'session:', 'session;'"
+		if name == "marked" {
+			values += ", 'mark', 'session:m', 200"
+		}
+		rows, err := conn.QueryContext(ctx, `EXPLAIN EXECUTE `+name+`(`+values+`)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for rows.Next() {
+			var line string
+			if err := rows.Scan(&line); err != nil {
+				t.Fatal(err)
+			}
+			lines = append(lines, line)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Join(lines, "\n")
+		bounded := false
+		for _, line := range lines {
+			if strings.Contains(line, "Index Cond") && strings.Contains(line, ">= $1") && strings.Contains(line, "< $2") {
+				bounded = true
+			}
+		}
+		if !bounded || !strings.Contains(got, "kv_pkey") || strings.Contains(got, "Seq Scan") {
+			t.Errorf("%s: the generic plan does not bound the primary key by both parameters:\n%s", name, got)
+		}
+	}
+}
+
+// TASK-486: the successor of a prefix is the first string after every key under it, by code point as the
+// "C" collation orders UTF-8; a prefix of U+10FFFF alone, or the empty one, has none.
+func TestPostgres_Task486TheSuccessorOfAPrefix(t *testing.T) {
+	for prefix, want := range map[string]string{
+		"session:":              "session;",
+		"o:\u00ff":              "o:\u0100",
+		"a\ud7ff":               "a\ue000",
+		"a\U0010ffff":           "b",
+		"a\U0010ffff\U0010ffff": "b",
+		"\u007f":                "\u0080",
+	} {
+		if got, ok := postgres.Successor(prefix); !ok || got != want {
+			t.Errorf("successor of %q: %q, %v; want %q", prefix, got, ok, want)
+		}
+	}
+	for _, prefix := range []string{"", "\U0010ffff", "\U0010ffff\U0010ffff"} {
+		if got, ok := postgres.Successor(prefix); ok {
+			t.Errorf("successor of %q: %q, want none", prefix, got)
+		}
 	}
 }
 
@@ -293,7 +371,7 @@ func expire(t *testing.T, db *sql.DB, prefix string, n int) {
 func countUnder(t *testing.T, db *sql.DB, prefix string) int {
 	t.Helper()
 	var n int
-	if err := db.QueryRow(`SELECT count(*) FROM kv WHERE key LIKE $1`, postgres.LikePrefix(prefix)).Scan(&n); err != nil {
+	if err := db.QueryRow(`SELECT count(*) FROM kv WHERE starts_with(key, $1)`, prefix).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

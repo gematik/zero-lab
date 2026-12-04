@@ -30,7 +30,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
-            - {name: p11, mountPath: /run/p11}
+            - {name: p11, mountPath: /run/p11-kit}
             - {name: tokens, mountPath: /var/lib/softhsm/tokens}
           resources:
             requests: {cpu: 50m, memory: 32Mi}
@@ -47,7 +47,7 @@ spec:
             - {name: p11-kit, containerPort: 5541}
           securityContext: *restricted
           volumeMounts:
-            - {name: p11, mountPath: /run/p11}
+            - {name: p11, mountPath: /run/p11-kit}
           readinessProbe:
             tcpSocket: {port: p11-kit}
             periodSeconds: 5

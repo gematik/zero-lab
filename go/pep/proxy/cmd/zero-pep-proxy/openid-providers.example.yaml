@@ -41,9 +41,9 @@ oidf:
   # master_entity_statement_uri: https://app-ref.federationmaster.de/.well-known/openid-federation
   # A registered RP MUST pin the kids it registered at the fed master (else the OP can't match the signing
   # key). Omit kid only for a brand-new RP — it then defaults to the RFC 7638 thumbprint.
-  sign_key: { key_pem_path: ./secrets/sig_prk.pem, kid: <sig-kid> }
-  enc_key: { key_pem_path: ./secrets/enc_prk.pem, kid: <enc-kid> }
-  client_key: { key_pem_path: ./secrets/client_prk.pem, cert_pem_path: ./secrets/client_cert.pem, kid: <client-kid> }
+  sign_key: { key_pem_path: /run/secrets/zero-pep-proxy/oidf/sig_prk.pem, kid: <sig-kid> }
+  enc_key: { key_pem_path: /run/secrets/zero-pep-proxy/oidf/enc_prk.pem, kid: <enc-kid> }
+  client_key: { key_pem_path: /run/secrets/zero-pep-proxy/oidf/client_prk.pem, cert_pem_path: /run/secrets/zero-pep-proxy/oidf/client_cert.pem, kid: <client-kid> }
   relying_party:
     client_name: My Relying Party
     organization_name: My Organization

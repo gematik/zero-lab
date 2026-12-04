@@ -60,6 +60,13 @@ type Unwrapper interface {
 	Unwrap(ctx context.Context, kekID string, iv, ciphertext, tag, associatedData []byte) ([]byte, error)
 }
 
+// Wrapper is the key service that makes a [Keychain]'s entries: it encrypts under the key kekID with
+// AES-256-GCM, binding the associated data, and returns the IV it chose, the ciphertext and the tag. An HSM
+// chooses its IV itself; [LocalKEK] is one for development.
+type Wrapper interface {
+	Wrap(ctx context.Context, kekID string, plaintext, associatedData []byte) (iv, ciphertext, tag []byte, err error)
+}
+
 // NameKey is a key of a keychain for deriving names: pseudonyms of what must not stand in a database key in
 // the clear.
 type NameKey struct {
@@ -410,15 +417,34 @@ func (kek LocalKEK) Unwrap(_ context.Context, _ string, iv, ciphertext, tag, ass
 	return aead.Open(nil, iv, slices.Concat(ciphertext, tag), associatedData)
 }
 
-// Extend returns the keychain file with one entry more, of fresh keys wrapped under this key: the first
-// entry of a new file for the purpose when file is empty, else the next version of the file given. The
-// entry has the ID "v" and its version, is in force from activeFrom, and holds a key for sealing and, if
-// names is set or the entry is the first, one for names.
-func (kek LocalKEK) Extend(file []byte, purpose, kekID string, activeFrom time.Time, names bool) ([]byte, error) {
+// Wrap implements [Wrapper] with a random IV.
+func (kek LocalKEK) Wrap(_ context.Context, _ string, plaintext, associatedData []byte) (iv, ciphertext, tag []byte, err error) {
 	aead, err := kek.aead()
 	if err != nil {
+		return nil, nil, nil, err
+	}
+	iv = make([]byte, keychainIVSize)
+	if _, err := rand.Read(iv); err != nil {
+		return nil, nil, nil, err
+	}
+	sealed := aead.Seal(nil, iv, plaintext, associatedData)
+	return iv, sealed[:len(sealed)-keychainTagSize], sealed[len(sealed)-keychainTagSize:], nil
+}
+
+// Extend is [Extend] with this key as the wrapper.
+func (kek LocalKEK) Extend(file []byte, purpose, kekID string, activeFrom time.Time, names bool) ([]byte, error) {
+	if _, err := kek.aead(); err != nil {
 		return nil, err
 	}
+	return Extend(context.Background(), file, purpose, kekID, activeFrom, names, kek)
+}
+
+// Extend returns the keychain file with one entry more, of fresh keys wrapped by wrapper under kekID: the
+// first entry of a new file for the purpose when file is empty, else the next version of the file given. The
+// entry has the ID "v" and its version, is in force from activeFrom, and holds a key for sealing and, if
+// names is set or the entry is the first, one for names. The wrapper binds the entry's associated data, as
+// [ParseKeychain] checks it, and must return a 12-byte IV and a 16-byte tag.
+func Extend(ctx context.Context, file []byte, purpose, kekID string, activeFrom time.Time, names bool, wrapper Wrapper) ([]byte, error) {
 	chain := keychainFile{Purpose: purpose}
 	if len(bytes.TrimSpace(file)) > 0 {
 		decoder := json.NewDecoder(bytes.NewReader(file))
@@ -453,11 +479,15 @@ func (kek LocalKEK) Extend(file []byte, purpose, kekID string, activeFrom time.T
 		return nil, err
 	}
 	defer clear(plain)
-	iv := make([]byte, keychainIVSize)
-	if _, err := rand.Read(iv); err != nil {
-		return nil, err
+	iv, ciphertext, tag, err := wrapper.Wrap(ctx, kekID, plain, entry.associatedData(purpose))
+	if err != nil {
+		return nil, fmt.Errorf("kv: wrapping the entry's keys under %q: %w", kekID, err)
 	}
-	entry.Wrapped = base64.StdEncoding.EncodeToString(aead.Seal(slices.Clone(iv), iv, plain, entry.associatedData(purpose)))
+	if len(iv) != keychainIVSize || len(tag) != keychainTagSize || len(ciphertext) != len(plain) {
+		return nil, fmt.Errorf("kv: the wrapper returned an IV of %d, a ciphertext of %d and a tag of %d bytes; AES-256-GCM over %d bytes has %d, %d and %d",
+			len(iv), len(ciphertext), len(tag), len(plain), keychainIVSize, len(plain), keychainTagSize)
+	}
+	entry.Wrapped = base64.StdEncoding.EncodeToString(slices.Concat(iv, ciphertext, tag))
 	chain.Entries = append(chain.Entries, entry)
 	return json.MarshalIndent(chain, "", "  ")
 }

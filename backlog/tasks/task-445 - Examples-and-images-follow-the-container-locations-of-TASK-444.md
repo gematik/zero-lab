@@ -1,9 +1,10 @@
 ---
 id: TASK-445
 title: Examples and images follow the container locations of TASK-444
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-27T06:20:00Z'
+updated_date: '2026-12-04 13:58'
 labels: []
 dependencies: []
 ordinal: 454000
@@ -17,6 +18,12 @@ Compose files, .env.example, CONFIG.md, DOCKERHUB.md and e2e examples of zero-pe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every example outside go/pdp uses the defined locations
-- [ ] #2 Each image's list of written paths (rule 27) uses them
+- [x] #1 Every example outside go/pdp uses the defined locations
+- [x] #2 Each image's list of written paths (rule 27) uses them
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-04: most examples had moved with TASK-444. Moved now: hsm-proxy's test HSM harness (compose, compose.tcp, Dockerfile, kubernetes/, Justfile recipes incl. hsm-proxy-utimaco, hsm-forward's socket, operating.md): PIN /run/secrets/hsm-proxy/pin/user-pin, sidecar socket /run/hsm-proxy/proxy.sock, test HSM socket /run/p11-kit/hsm.sock; just hsm-proxy-test-hsm passes over unix and tcp. zero-pep-proxy: WORKDIR /etc/zero-pep-proxy (was /etc/pep), DOCKERHUB says secrets apart under /run/secrets/zero-pep-proxy/, the providers example's OIDF keys there, .env.example's database CA under /etc/zero-pep-proxy/ca/. Kept: zaddy's /config and /data (Caddy's, stated in its README), zero-pdp's /etc/pdp (frozen), hsm-proxy-simulator's PIN in its token tmpfs (one writable volume for a development image; its README lists it). The Utimaco recipe's new tmpfs paths are shown only by the TASK-490 run.
+<!-- SECTION:NOTES:END -->

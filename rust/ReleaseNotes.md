@@ -95,6 +95,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   (rule 31, TASK-405). No metrics: the calling workload counts what it used.
 
 #### changed
+- The examples and the test HSM's harness use the container paths of naming-and-config.md:
+  the PIN under `/run/secrets/hsm-proxy/pin/`, the sidecar's socket in `/run/hsm-proxy/`, the
+  test HSM's in `/run/p11-kit/` (`hsm-forward` follows), TASK-445.
 - The images are built on Debian 13 (`rust:1.99-trixie`) and run on `gcr.io/distroless/cc-debian13:nonroot`,
   all pinned as tag and digest; `just images-current` names a
   pin whose tag has moved (TASK-479). Every image runs as `65532:0` and under any UID with group 0, as on

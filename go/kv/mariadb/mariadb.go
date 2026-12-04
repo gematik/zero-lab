@@ -651,17 +651,51 @@ func (s *store) keys(ctx context.Context, op, query string, args ...any) ([]stri
 	return out, nil
 }
 
-// keysSQL lists the keys under a prefix; a statement of its own so that a test can ask for its plan. The key
-// is binary, so its primary key is in the order of the keys' bytes and serves a prefix and its order alone;
-// the empty prefix bounds no range.
-const keysSQL = "SELECT `key` FROM @kv WHERE " + live + " AND `key` LIKE ? ESCAPE '!' ORDER BY `key`"
+// underPrefix is the condition of the keys with a prefix: from the prefix to the first key after every key
+// under it. The key is binary, so its primary key is in the order of the keys' bytes and the two bounds are a
+// range of it, also for the empty prefix, which a LIKE '%' would leave to an index of the expiry and a sort.
+const underPrefix = "`key` >= ? AND `key` < ?"
+
+// fromPrefix is the condition for a prefix with no key after its keys, the empty one or one of 0xFF bytes
+// alone: every key from it on is under it.
+const fromPrefix = "`key` >= ?"
+
+// prefixRange is the condition of the keys under prefix and its arguments.
+func prefixRange(prefix string) (string, []any) {
+	if after, ok := successor(prefix); ok {
+		return underPrefix, []any{[]byte(prefix), after}
+	}
+	return fromPrefix, []any{[]byte(prefix)}
+}
+
+// successor is the first byte string after every one that starts with prefix: the prefix up to its last byte
+// below 0xFF, that byte grown by one. There is none for the empty prefix or one of 0xFF bytes alone.
+func successor(prefix string) ([]byte, bool) {
+	for i := len(prefix) - 1; i >= 0; i-- {
+		if prefix[i] != 0xff {
+			after := []byte(prefix[:i+1])
+			after[i]++
+			return after, true
+		}
+	}
+	return nil, false
+}
+
+// keysSQL lists the keys under a prefix, of the condition prefixRange gives; a statement of its own so that a
+// test can ask for its plan.
+func keysSQL(condition string) string {
+	return "SELECT `key` FROM @kv WHERE " + live + " AND " + condition + " ORDER BY `key`"
+}
 
 // markedOtherSQL lists the keys under a prefix whose mark is another one, after a key.
-const markedOtherSQL = "SELECT `key` FROM @kv WHERE " + live + " AND `key` LIKE ? ESCAPE '!' AND " + markedOther +
-	" AND `key` > ? ORDER BY `key` LIMIT ?"
+func markedOtherSQL(condition string) string {
+	return "SELECT `key` FROM @kv WHERE " + live + " AND " + condition + " AND " + markedOther +
+		" AND `key` > ? ORDER BY `key` LIMIT ?"
+}
 
 func (s *store) Keys(ctx context.Context, prefix string) ([]string, error) {
-	return s.keys(ctx, "keys", keysSQL, likePrefix(prefix))
+	condition, args := prefixRange(prefix)
+	return s.keys(ctx, "keys", keysSQL(condition), args...)
 }
 
 func (s *store) Cleanup(ctx context.Context) (int, error) {
@@ -694,7 +728,8 @@ func (s *store) MarkedOther(ctx context.Context, prefix, mark, after string, lim
 	if s.mark == nil {
 		return nil, kv.ErrNotMarker
 	}
-	return s.keys(ctx, "marked other", markedOtherSQL, likePrefix(prefix), []byte(mark), []byte(after), limit)
+	condition, args := prefixRange(prefix)
+	return s.keys(ctx, "marked other", markedOtherSQL(condition), append(args, []byte(mark), []byte(after), limit)...)
 }
 
 // CountMarkedOther implements kv.Marker.
@@ -703,10 +738,11 @@ func (s *store) CountMarkedOther(ctx context.Context, prefix, mark string) (int,
 		return 0, kv.ErrNotMarker
 	}
 	var n int
+	condition, args := prefixRange(prefix)
 	err := again(ctx, func() error {
 		return s.db.QueryRowContext(ctx,
-			"SELECT COUNT(*) FROM @kv WHERE "+live+" AND `key` LIKE ? ESCAPE '!' AND "+markedOther,
-			likePrefix(prefix), []byte(mark)).Scan(&n)
+			"SELECT COUNT(*) FROM @kv WHERE "+live+" AND "+condition+" AND "+markedOther,
+			append(args, []byte(mark))...).Scan(&n)
 	})
 	if err != nil {
 		return 0, fmt.Errorf("kv/mariadb: count marked other: %w", err)
@@ -720,11 +756,12 @@ func (s *store) Marks(ctx context.Context, prefix string) (map[string]int, error
 		return nil, kv.ErrNotMarker
 	}
 	marks := map[string]int{}
+	condition, args := prefixRange(prefix)
 	err := again(ctx, func() error {
 		clear(marks)
 		rows, err := s.db.QueryContext(ctx,
 			"SELECT CASE WHEN NOT (marked_at <=> created_at) THEN '' ELSE COALESCE(mark, '') END AS m, COUNT(*)"+
-				" FROM @kv WHERE "+live+" AND `key` LIKE ? ESCAPE '!' GROUP BY m", likePrefix(prefix))
+				" FROM @kv WHERE "+live+" AND "+condition+" GROUP BY m", args...)
 		if err != nil {
 			return err
 		}
@@ -743,10 +780,4 @@ func (s *store) Marks(ctx context.Context, prefix string) (map[string]int, error
 		return nil, fmt.Errorf("kv/mariadb: marks: %w", err)
 	}
 	return marks, nil
-}
-
-// likePrefix escapes the wildcards of LIKE in a literal prefix and appends '%'. The escape character is
-// named in every statement, so that the session's sql_mode (NO_BACKSLASH_ESCAPES) does not decide it.
-func likePrefix(prefix string) []byte {
-	return []byte(strings.NewReplacer(`!`, `!!`, `%`, `!%`, `_`, `!_`).Replace(prefix) + "%")
 }

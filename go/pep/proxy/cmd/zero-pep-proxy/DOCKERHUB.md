@@ -22,8 +22,9 @@ docker run -p 4180:4180 \
   spilikin/zero-pep-proxy:latest
 ```
 
-For several providers, mount your config dir at `/etc/pep` — `openid-providers.yaml` (with `oidc:` /
-`idpd:` / `oidf:`) and any secrets live there.
+For several providers, mount the configuration at `/etc/zero-pep-proxy`, the working directory, with
+`openid-providers.yaml` (`oidc:` / `idpd:` / `oidf:`). Its keys are secrets and are mounted apart, one
+directory per secret under `/run/secrets/zero-pep-proxy/`, and named there by absolute path.
 
 ## Configuration
 
