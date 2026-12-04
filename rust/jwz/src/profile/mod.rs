@@ -33,7 +33,7 @@
 //!
 //! A profile is the explicit lists its construction results in. [`Profile::new`] starts
 //! with none; [`Profile::with`] appends the lists of an [`Algorithms`] bundle, and the
-//! constants of this module ([`ECDSA_NIST`], [`EDDSA`], [`ECDH_ES_P256`], ...) are the
+//! constants of this module ([`ECDSA_NIST`], [`HMAC`], [`ECDH_ES_P256`], ...) are the
 //! bundles jwz offers; an extension crate offers its own beside them. What a profile
 //! accepts is read off its construction:
 //!
@@ -100,7 +100,7 @@ pub struct Policy {
     /// JWS `alg` values accepted.
     pub signature_algorithms: Vec<SignatureAlgorithm>,
     /// Curves a signing key may be on, for the algorithms whose key type has curves
-    /// (`EC`, `OKP`).
+    /// (`EC`).
     pub signing_curves: Vec<Curve>,
     /// JWE `alg` values accepted.
     pub key_encryption_algorithms: Vec<KeyEncryptionAlgorithm>,
@@ -159,7 +159,7 @@ pub const DEFAULT_MAX_TOKEN_LEN: usize = 256 * 1024;
 /// header is accepted so that verification needs neither the policy nor the registry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SigningKeyRule {
-    /// Whether the algorithm's key type has curves (`EC`, `OKP`). HMAC's `oct` keys have
+    /// Whether the algorithm's key type has curves (`EC`). HMAC's `oct` keys have
     /// none and are bound by their algorithm alone.
     curved: bool,
     /// The algorithm's registered curve: the curve of a key that states none.
@@ -180,8 +180,8 @@ impl SigningKeyRule {
                 ErrorCode::PolicyViolation,
                 "key curve not allowed",
             )),
-            // EdDSA's curve is the key's (RFC 8037 §3.1): a key that does not say which
-            // could be on any, and the curve is what the profile decides on.
+            // An algorithm registered without a curve takes the key's: a key that does not
+            // say which could be on any, and the curve is what the profile decides on.
             None => Err(Error::new(
                 ErrorCode::PolicyViolation,
                 "key states no curve",
@@ -229,7 +229,7 @@ impl Policy {
     /// RFC 8725 §3.1: the profile, not the key, decides which algorithms are used. A key's
     /// curve is the one it states ([`JwsKey::curve`](crate::keys::JwsKey::curve)) or
     /// else the algorithm's registered one (P-256 for ES256, RFC 7518 §3.4); for an
-    /// algorithm whose key type has curves (`EC`, `OKP`) it must be one of the policy's
+    /// algorithm whose key type has curves (`EC`) it must be one of the policy's
     /// `signing_curves`. HMAC keys have no curve and are bound by their algorithm alone.
     ///
     /// # Errors
@@ -267,7 +267,7 @@ impl Policy {
 
     fn signing_key_rule(&self, entry: &SignatureEntry) -> SigningKeyRule {
         SigningKeyRule {
-            curved: entry.key_type == KeyType::EC || entry.key_type == KeyType::OKP,
+            curved: entry.key_type == KeyType::EC,
             registered: entry.curve,
             allowed: self.signing_curves.clone(),
         }
@@ -527,23 +527,6 @@ pub const ECDSA_NIST: Algorithms<'static> = Algorithms {
     ..Algorithms::NONE
 };
 
-/// `Ed25519` (RFC 9864 §2.2): EdDSA whose algorithm names its curve, as every other
-/// signature algorithm does.
-pub const ED25519: Algorithms<'static> = Algorithms {
-    signatures: &[SignatureAlgorithm::ED25519],
-    signing_curves: &[Curve::ED25519],
-    ..Algorithms::NONE
-};
-
-/// The polymorphic `EdDSA` (RFC 8037 §3.1) with keys on Ed25519, the one curve jwz
-/// implements; the key, not the algorithm, names the curve. Deprecated by RFC 9864
-/// §4.1.2: for peers that still send it, never in [`Profile::strict`].
-pub const EDDSA: Algorithms<'static> = Algorithms {
-    signatures: &[SignatureAlgorithm::EDDSA],
-    signing_curves: &[Curve::ED25519],
-    ..Algorithms::NONE
-};
-
 /// HMAC with SHA-2 (RFC 7518 §3.2): `HS256`, `HS384`, `HS512`. Shared keys have no
 /// curve. They are available only with the `hmac` feature; without it the registry
 /// reports them as unsupported whatever a profile lists.
@@ -666,16 +649,13 @@ impl Profile {
         }
     }
 
-    /// The default: modern public-key algorithms only, ES256 on P-256 ([`ECDSA_NIST`])
-    /// and Ed25519 ([`ED25519`]); ECDH-ES on P-256 ([`ECDH_ES_P256`]) with A128GCM and
-    /// A256GCM; otherwise as [`new`](Self::new). The polymorphic `EdDSA`, deprecated by
-    /// RFC 9864, is not among them: the lists bind what a profile accepts and what it
-    /// signs alike, and a deprecated name is not signed anew. RFC 8725 §3.2: only current
-    /// algorithms, so no HMAC, which shares the verifier's key with every signer.
+    /// The default: modern public-key algorithms only, ES256 on P-256 ([`ECDSA_NIST`]);
+    /// ECDH-ES on P-256 ([`ECDH_ES_P256`]) with A128GCM and A256GCM; otherwise as
+    /// [`new`](Self::new). RFC 8725 §3.2: only current algorithms, so no HMAC, which
+    /// shares the verifier's key with every signer.
     pub fn strict() -> Profile {
-        Profile::new("strict", 2)
+        Profile::new("strict", 3)
             .with(&ECDSA_NIST)
-            .with(&ED25519)
             .with(&ECDH_ES_P256)
             .with(&AES_128_GCM)
             .with(&AES_256_GCM)
@@ -697,7 +677,7 @@ impl Profile {
             .curves()
             .iter()
             .filter(|e| available(e.support))
-            .filter(|e| e.key_type == KeyType::EC || e.key_type == KeyType::OKP)
+            .filter(|e| e.key_type == KeyType::EC)
             .map(|e| e.crv)
             .collect();
         let key_encryption: Vec<_> = registry
@@ -773,6 +753,7 @@ impl Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jwa::HashAlgorithm;
     use alloc::string::ToString;
     use serde_json::json;
 
@@ -988,16 +969,12 @@ mod tests {
             extended.policy.signature_algorithms,
             [
                 SignatureAlgorithm::ES256,
-                SignatureAlgorithm::ED25519,
                 SignatureAlgorithm::HS256,
                 SignatureAlgorithm::HS384,
                 SignatureAlgorithm::HS512,
             ]
         );
-        assert_eq!(
-            extended.policy.signing_curves,
-            [Curve::P256, Curve::ED25519]
-        );
+        assert_eq!(extended.policy.signing_curves, [Curve::P256]);
         assert_eq!(
             extended.policy.content_encryption_algorithms,
             [
@@ -1057,12 +1034,12 @@ mod tests {
     #[test]
     fn strict_is_its_constants_on_the_strict_defaults() {
         let strict = Profile::strict();
-        assert_eq!((strict.name.as_str(), strict.version), ("strict", 2));
+        assert_eq!((strict.name.as_str(), strict.version), ("strict", 3));
         assert_eq!(
             strict.policy.signature_algorithms,
-            [SignatureAlgorithm::ES256, SignatureAlgorithm::ED25519]
+            [SignatureAlgorithm::ES256]
         );
-        assert_eq!(strict.policy.signing_curves, [Curve::P256, Curve::ED25519]);
+        assert_eq!(strict.policy.signing_curves, [Curve::P256]);
         assert_eq!(
             strict.policy.key_encryption_algorithms,
             [
@@ -1079,7 +1056,7 @@ mod tests {
             ]
         );
         assert_eq!(strict.policy.key_agreement_curves, [Curve::P256]);
-        let defaults = Profile::new("strict", 2);
+        let defaults = Profile::new("strict", 3);
         assert_eq!(strict.claims, defaults.claims);
         assert_eq!(
             Policy {
@@ -1108,11 +1085,6 @@ mod tests {
                 .contains(&SignatureAlgorithm::ES256)
         );
         assert!(
-            policy
-                .signature_algorithms
-                .contains(&SignatureAlgorithm::EDDSA)
-        );
-        assert!(
             !policy
                 .signature_algorithms
                 .contains(&SignatureAlgorithm::ES384)
@@ -1123,7 +1095,7 @@ mod tests {
                 .contains(&SignatureAlgorithm::HS256),
             cfg!(feature = "hmac")
         );
-        assert_eq!(policy.signing_curves, [Curve::P256, Curve::ED25519]);
+        assert_eq!(policy.signing_curves, [Curve::P256]);
         assert_eq!(policy.key_agreement_curves, [Curve::P256]);
         assert!(
             policy
@@ -1155,46 +1127,21 @@ mod tests {
 
     /// RFC 8725 §3.1: the profile decides the algorithms, for signing as for
     /// verification; RFC 7518 §3.4: a key that states no curve is on its algorithm's
-    /// registered one; RFC 8037 §3.1: EdDSA's curve is the key's, so one that states none
-    /// is refused; RFC 9864 §2.2: Ed25519 names its curve, as ES256 does.
+    /// registered one, and with an algorithm registered without a curve a key that states
+    /// none is refused.
     #[test]
     fn rfc_8725_3_1_a_signing_key_is_bound_to_the_profiles_algorithms_and_curves() {
         let registry = Registry::standard();
         let strict = Profile::strict().policy;
-        assert_eq!(
-            strict
-                .check_signing_key(SignatureAlgorithm::EDDSA, Some(Curve::ED25519), &registry)
-                .map_err(|e| e.code()),
-            Err(ErrorCode::PolicyViolation),
-            "strict lists Ed25519, not the deprecated EdDSA"
-        );
-        let with_eddsa = Profile::strict().with(&EDDSA).policy;
         let check = |alg, curve| {
-            with_eddsa
+            strict
                 .check_signing_key(alg, curve, &registry)
                 .map_err(|e| e.code())
         };
-        assert_eq!(check(SignatureAlgorithm::ED25519, None), Ok(()));
-        assert_eq!(
-            check(SignatureAlgorithm::ED25519, Some(Curve::ED448)),
-            Err(ErrorCode::PolicyViolation)
-        );
         assert_eq!(check(SignatureAlgorithm::ES256, None), Ok(()));
         assert_eq!(check(SignatureAlgorithm::ES256, Some(Curve::P256)), Ok(()));
         assert_eq!(
             check(SignatureAlgorithm::ES256, Some(Curve::new("BP-256"))),
-            Err(ErrorCode::PolicyViolation)
-        );
-        assert_eq!(
-            check(SignatureAlgorithm::EDDSA, Some(Curve::ED25519)),
-            Ok(())
-        );
-        assert_eq!(
-            check(SignatureAlgorithm::EDDSA, Some(Curve::ED448)),
-            Err(ErrorCode::PolicyViolation)
-        );
-        assert_eq!(
-            check(SignatureAlgorithm::EDDSA, None),
             Err(ErrorCode::PolicyViolation)
         );
         assert_eq!(
@@ -1205,6 +1152,36 @@ mod tests {
             check(SignatureAlgorithm::PS256, None),
             Err(ErrorCode::UnsupportedAlgorithm)
         );
+
+        // An algorithm registered without a curve takes the key's, which must state one.
+        let mut extended = Registry::standard();
+        let any_curve = SignatureAlgorithm::new("ES-ANY");
+        extended
+            .register_signature(SignatureEntry {
+                alg: any_curve,
+                key_type: KeyType::EC,
+                curve: None,
+                hash: Some(HashAlgorithm::Sha256),
+                support: Support::Available,
+            })
+            .unwrap();
+        let any = Profile::strict()
+            .with(&Algorithms {
+                signatures: &[SignatureAlgorithm::new("ES-ANY")],
+                ..Algorithms::NONE
+            })
+            .policy;
+        for (curve, expected) in [
+            (Some(Curve::P256), Ok(())),
+            (Some(Curve::new("BP-256")), Err(ErrorCode::PolicyViolation)),
+            (None, Err(ErrorCode::PolicyViolation)),
+        ] {
+            assert_eq!(
+                any.check_signing_key(any_curve, curve, &extended)
+                    .map_err(|e| e.code()),
+                expected
+            );
+        }
 
         // No signing curve listed: the algorithm alone admits no key.
         let no_curves = Profile::new("no curves", 1)

@@ -216,20 +216,6 @@ start = "2026-10-25"
 end = "2027-11-05"
 notes = "RustCrypto project: published from RustCrypto's own repository by crates.io trusted publishing; the authoritative maintainers of this crate. Trusted like block-buffer and cpubits from the same repository; 0.4.6 was audited before (audits.ctutils)."
 
-[[trusted.curve25519-dalek]]
-criteria = "safe-to-deploy"
-user-id = 6979 # Michael Rosenberg (rozbb)
-start = "2022-12-13"
-end = "2027-11-05"
-notes = "Michael Rosenberg, maintainer of the dalek-cryptography crates."
-
-[[trusted.curve25519-dalek-derive]]
-criteria = "safe-to-deploy"
-user-id = 6979 # Michael Rosenberg (rozbb)
-start = "2023-06-24"
-end = "2027-11-05"
-notes = "Michael Rosenberg, maintainer of the dalek-cryptography crates."
-
 [[trusted.der]]
 criteria = "safe-to-deploy"
 trusted-publisher = "github:RustCrypto/formats"
@@ -264,20 +250,6 @@ trusted-publisher = "github:RustCrypto/signatures"
 start = "2026-04-15"
 end = "2027-11-05"
 notes = "RustCrypto project: published from RustCrypto's own repository by crates.io trusted publishing; the authoritative maintainers of this crate."
-
-[[trusted.ed25519]]
-criteria = "safe-to-deploy"
-trusted-publisher = "github:RustCrypto/signatures"
-start = "2026-05-03"
-end = "2027-11-05"
-notes = "RustCrypto project: published from RustCrypto's own repository by crates.io trusted publishing; the authoritative maintainers of this crate."
-
-[[trusted.ed25519-dalek]]
-criteria = "safe-to-deploy"
-user-id = 6979 # Michael Rosenberg (rozbb)
-start = "2023-02-04"
-end = "2027-11-05"
-notes = "Michael Rosenberg, maintainer of the dalek-cryptography crates."
 
 [[trusted.elliptic-curve]]
 criteria = "safe-to-deploy"

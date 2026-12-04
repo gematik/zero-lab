@@ -29,7 +29,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
-use super::{Aead, Backend, Ecdh, Ecdsa, EdDsa, Hash, KeyWrap, Mac, Rng};
+use super::{Aead, Backend, Ecdh, Ecdsa, Hash, KeyWrap, Mac, Rng};
 use crate::jwa::{ContentEncryptionAlgorithm, Curve, HashAlgorithm};
 
 /// `base` plus ECDSA and ECDH providers for further curves.
@@ -82,10 +82,6 @@ impl<B: Backend> Backend for Extended<B> {
             Some(provider) => Some(provider.as_ref()),
             None => self.base.ecdsa(curve),
         }
-    }
-
-    fn eddsa(&self, curve: Curve) -> Option<&dyn EdDsa> {
-        self.base.eddsa(curve)
     }
 
     fn ecdh(&self, curve: Curve) -> Option<&dyn Ecdh> {
@@ -167,10 +163,6 @@ mod tests {
             assert_eq!(
                 backend.mac(HashAlgorithm::Sha512).unwrap().hash(),
                 HashAlgorithm::Sha512
-            );
-            assert_eq!(
-                backend.eddsa(Curve::ED25519).unwrap().curve(),
-                Curve::ED25519
             );
             assert_eq!(
                 backend

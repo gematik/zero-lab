@@ -25,7 +25,7 @@
 //!
 //! Each primitive is one call into a RustCrypto crate; this module only converts between
 //! JOSE byte encodings and the crates' types and maps their errors to [`CryptoError`].
-//! It implements P-256 (ECDSA with SHA-256, ECDH), Ed25519, AES-GCM, AES Key Wrap,
+//! It implements P-256 (ECDSA with SHA-256, ECDH), AES-GCM, AES Key Wrap,
 //! SHA-2 and, with the `hmac` feature, HMAC.
 
 use alloc::boxed::Box;
@@ -39,8 +39,7 @@ use aes_kw::{KwAes128, KwAes192, KwAes256};
 use p256::ecdsa::signature::{Signer as _, Verifier as _};
 
 use super::{
-    Aead, Backend, CryptoError, Ecdh, Ecdsa, EdDsa, Hash, KeyPair, KeyWrap, Mac, Rng, Sealed,
-    Zeroizing,
+    Aead, Backend, CryptoError, Ecdh, Ecdsa, Hash, KeyPair, KeyWrap, Mac, Rng, Sealed, Zeroizing,
 };
 use crate::jwa::{ContentEncryptionAlgorithm, Curve, HashAlgorithm};
 
@@ -101,10 +100,6 @@ impl Backend for RustCrypto {
 
     fn ecdsa(&self, curve: Curve) -> Option<&dyn Ecdsa> {
         (curve == Curve::P256).then_some(&P256 as &dyn Ecdsa)
-    }
-
-    fn eddsa(&self, curve: Curve) -> Option<&dyn EdDsa> {
-        (curve == Curve::ED25519).then_some(&Ed25519 as &dyn EdDsa)
     }
 
     fn ecdh(&self, curve: Curve) -> Option<&dyn Ecdh> {
@@ -268,46 +263,6 @@ impl Ecdh for P256 {
         let peer = p256::PublicKey::from_sec1_bytes(peer).map_err(|_| CryptoError::InvalidKey)?;
         let shared = p256::ecdh::diffie_hellman(secret.to_nonzero_scalar(), peer.as_affine());
         Ok(Zeroizing::new(shared.raw_secret_bytes().to_vec()))
-    }
-}
-
-/// Ed25519 (RFC 8032 §5.1, RFC 8037 §3.1).
-struct Ed25519;
-
-impl Ed25519 {
-    fn signing_key(secret: &[u8]) -> Result<ed25519_dalek::SigningKey, CryptoError> {
-        let bytes: &[u8; 32] = secret.try_into().map_err(|_| CryptoError::InvalidKey)?;
-        Ok(ed25519_dalek::SigningKey::from_bytes(bytes))
-    }
-}
-
-impl EdDsa for Ed25519 {
-    fn curve(&self) -> Curve {
-        Curve::ED25519
-    }
-
-    fn public_key(&self, secret: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        Ok(Self::signing_key(secret)?
-            .verifying_key()
-            .to_bytes()
-            .to_vec())
-    }
-
-    fn sign(&self, secret: &[u8], msg: &[u8]) -> Result<Vec<u8>, CryptoError> {
-        use ed25519_dalek::Signer as _;
-        Ok(Self::signing_key(secret)?.sign(msg).to_bytes().to_vec())
-    }
-
-    fn verify(&self, public: &[u8], msg: &[u8], sig: &[u8]) -> Result<(), CryptoError> {
-        let public: &[u8; 32] = public.try_into().map_err(|_| CryptoError::InvalidKey)?;
-        let key =
-            ed25519_dalek::VerifyingKey::from_bytes(public).map_err(|_| CryptoError::InvalidKey)?;
-        let signature = ed25519_dalek::Signature::from_slice(sig)
-            .map_err(|_| CryptoError::VerificationFailed)?;
-        // Strict verification: rejects small-order keys and non-canonical encodings,
-        // so a signature has exactly one valid form.
-        key.verify_strict(msg, &signature)
-            .map_err(|_| CryptoError::VerificationFailed)
     }
 }
 

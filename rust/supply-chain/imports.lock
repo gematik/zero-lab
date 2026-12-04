@@ -129,20 +129,6 @@ version = "0.4.8"
 when = "2026-11-02"
 trusted-publisher = "github:RustCrypto/utils"
 
-[[publisher.curve25519-dalek]]
-version = "5.1.0"
-when = "2026-11-29"
-user-id = 6979
-user-login = "rozbb"
-user-name = "Michael Rosenberg"
-
-[[publisher.curve25519-dalek-derive]]
-version = "0.1.1"
-when = "2023-10-31"
-user-id = 6979
-user-login = "rozbb"
-user-name = "Michael Rosenberg"
-
 [[publisher.der]]
 version = "0.8.3"
 when = "2026-10-25"
@@ -169,18 +155,6 @@ trusted-publisher = "github:RustCrypto/traits"
 version = "0.17.0"
 when = "2026-07-02"
 trusted-publisher = "github:RustCrypto/signatures"
-
-[[publisher.ed25519]]
-version = "3.0.0"
-when = "2026-05-03"
-trusted-publisher = "github:RustCrypto/signatures"
-
-[[publisher.ed25519-dalek]]
-version = "3.0.0"
-when = "2026-07-06"
-user-id = 6979
-user-login = "rozbb"
-user-name = "Michael Rosenberg"
 
 [[publisher.elliptic-curve]]
 version = "0.14.3"

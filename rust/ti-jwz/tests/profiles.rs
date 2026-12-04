@@ -299,25 +299,17 @@ fn ti_allows_only_what_gematik_specifies() {
             "{what}"
         );
     }
-    let eddsa = SoftwareKey::generate(SignatureAlgorithm::EDDSA, &registry, backend).unwrap();
-    for profile in [ti(), ti_legacy()] {
-        assert_eq!(
-            code(jws::sign(
-                b"x",
-                HeaderParams::new(),
-                &eddsa,
-                &profile.policy,
-                &registry
-            ))
-            .err(),
-            Some(ErrorCode::PolicyViolation),
-            "{}",
-            profile.name
-        );
+    // Signature algorithms gemSpec_Krypt does not admit are refused, whether the registry
+    // has them (HS256 with jwz's hmac feature), reserves them (ES384) or not (EdDSA).
+    for alg in ["HS256", "ES384", "EdDSA"] {
+        let header = format!(r#"{{"alg":"{alg}"}}"#);
+        let token = format!("{}.e30.AAAA", jwz::b64::encode(header.as_bytes()));
+        for profile in [ti(), ti_legacy()] {
+            assert!(
+                Jws::parse(&token, &profile.policy, &registry).is_err(),
+                "{alg} under {}",
+                profile.name
+            );
+        }
     }
-    let token = jws::sign(b"x", HeaderParams::new(), &eddsa, &interop, &registry).unwrap();
-    assert_eq!(
-        code(Jws::parse(&token, &ti_legacy().policy, &registry)).map(|_| ()),
-        Err(ErrorCode::PolicyViolation)
-    );
 }

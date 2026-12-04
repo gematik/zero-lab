@@ -92,7 +92,7 @@ the policy would refuse (a missing `typ` or `kid` it requires, a key reference i
 not opt into, a `crit` it does not understand), so a program never produces a token its
 own profile would refuse.
 
-- `Profile::strict()` is the default: ES256 on P-256 and Ed25519 (RFC 9864); ECDH-ES on
+- `Profile::strict()` is the default: ES256 on P-256; ECDH-ES on
   P-256 with A128GCM and A256GCM; no key references (`jku`, `jwk`, `x5u`, `x5c`) in
   tokens; no `crit` extensions; a JWT needs `exp`.
 - `Profile::rfc7518_interop(&registry)` allows everything the registry implements. It
@@ -102,13 +102,11 @@ own profile would refuse.
 A profile is the explicit lists its construction results in. `Profile::new` starts with
 no algorithm and strict defaults for everything else; `with` appends the lists of an
 [`Algorithms`](crate::profile::Algorithms) bundle. jwz's bundles are constants, each one
-RFC 7518, RFC 8037 or RFC 9864 construction:
+RFC 7518 construction:
 
 | Constant | Adds |
 | --- | --- |
 | `ECDSA_NIST` | `ES256`, signing keys on P-256 |
-| `ED25519` | `Ed25519` (RFC 9864), signing keys on Ed25519 |
-| `EDDSA` | the polymorphic `EdDSA` (RFC 8037, deprecated by RFC 9864), signing keys on Ed25519; for older peers only |
 | `HMAC` | `HS256`, `HS384`, `HS512` (available with the feature `hmac`) |
 | `ECDH_ES_P256` | `ECDH-ES`, `ECDH-ES+A128KW`, `ECDH-ES+A256KW`, key agreement on P-256 |
 | `ECDH_ES_DIRECT_P256` | `ECDH-ES`, key agreement on P-256 |
@@ -278,7 +276,7 @@ both.
 | 3.1 | The caller sets the algorithms, and no other is used | The profile's lists are the only algorithms jwz parses, verifies, signs or encrypts with; a name matches only exactly | Build the profile from the bundles you need (`Profile::new`, `with`) |
 | 3.1 | `alg` and `enc` are the algorithms used | The algorithm is the one the policy accepted from the header, and a key is made a verifier for it alone | – |
 | 3.1 | Each key is used with exactly one algorithm, checked when used | A JWS key, a `SymmetricKey` and a `KeyAgreement` key are each made for one algorithm and refuse another, checked at every use; a JWK that names an `alg` is made a key for that algorithm only; `verify_with` does not use a resolved JWK that names no `alg` | Publish keys with `alg`. Where a peer's key has none, state the algorithm yourself: set `alg` on the JWK your resolver returns, or make the key with `SoftwareKey::from_jwk(jwk, alg, …)` and call `verify` |
-| 3.2 | Only current algorithms; agility | `strict` lists ES256, Ed25519, ECDH-ES on P-256 and AES-GCM; RSA PKCS #1 v1.5 encryption is not implemented; a new algorithm comes through the registry and a profile | Choose your profile and revise it; `rfc7518-interop` never in production |
+| 3.2 | Only current algorithms; agility | `strict` lists ES256, ECDH-ES on P-256 and AES-GCM; RSA PKCS #1 v1.5 encryption is not implemented; a new algorithm comes through the registry and a profile | Choose your profile and revise it; `rfc7518-interop` never in production |
 | 3.2 | No `none` unless the caller asks | `none` can be neither parsed, registered nor signed, whatever the caller asks | – |
 | 3.2 | Deterministic ECDSA | ES256 signs with RFC 6979 nonces | A signer of yours (HSM, KMS) uses nonces of its own |
 | 3.3 | Every cryptographic operation validated, each layer of a Nested JWT | A JWS has a payload only after its signature verifies, a JWE a plaintext only after its tag | A Nested JWT: parse the plaintext as a JWS under its own profile and verify it with its issuer's key; jwz does not follow `cty` |
@@ -302,7 +300,7 @@ reads RFC numbers only, so this table traces them.
 | § | Requirement | jwz | Yours |
 | --- | --- | --- | --- |
 | 3.1, 2.11 | Allowlists, not blocklists; `alg` consistent with the key `kid` found; the algorithms permitted per issuer | The lists are allowlists matched exactly, `none` refused in every casing; a JWK Set offers no key published for another `alg` | A profile per issuer where issuers differ in their algorithms |
-| 3.2 | `none` MUST NOT be produced or consumed; fully specified names preferred | `none` never; `strict` lists `Ed25519`, and the polymorphic `EdDSA` comes only with the `EDDSA` bundle | Add `EDDSA` only for peers that still need it |
+| 3.2 | `none` MUST NOT be produced or consumed; fully specified names preferred | `none` never; every name jwz knows says its curve, as `ES256` does | – |
 | 3.3 | Unsecured, signed, encrypted and nested JWTs told apart | `Jws` and `Jwe` are separate types and parsers, neither parses the other, and an unsecured JWT is never parsed | Tell a nested JWT by its `cty` |
 | 3.9 | `aud` also when an issuer may serve more recipients later | As RFC 8725 §3.9 | Set `audience` |
 | 3.10 | `kid` validated before a lookup (now a MUST); no request to a loopback or local address without an allowlist | jwz fetches nothing | A fetching resolver refuses names that resolve to loopback or local addresses |

@@ -98,7 +98,7 @@ use crate::error::Error;
 use crate::jwa::{Curve, KeyEncryptionAlgorithm, SignatureAlgorithm};
 
 /// A JWS signature value: the bytes the algorithm defines (`r || s` for ECDSA,
-/// RFC 7518 §3.4; RFC 8032 bytes for EdDSA; the MAC for HMAC).
+/// RFC 7518 §3.4; the MAC for HMAC).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Signature(Vec<u8>);
 
@@ -137,10 +137,10 @@ impl signature::SignatureEncoding for Signature {
 pub trait JwsKey {
     /// The one algorithm this key signs or verifies with.
     fn algorithm(&self) -> SignatureAlgorithm;
-    /// The curve the key is on, for `EC` and `OKP` keys. A profile accepts a key only
-    /// on a curve it lists ([`Policy::check_signing_key`](crate::profile::Policy::check_signing_key));
+    /// The curve the key is on, for `EC` keys. A profile accepts a key only on a curve it
+    /// lists ([`Policy::check_signing_key`](crate::profile::Policy::check_signing_key));
     /// a key that states none is taken to be on its algorithm's registered curve (P-256
-    /// for ES256), and an EdDSA key, whose algorithm has none, is refused.
+    /// for ES256).
     fn curve(&self) -> Option<Curve> {
         None
     }

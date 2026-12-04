@@ -23,7 +23,7 @@
 
 //! Wycheproof vectors (`tests/data/wycheproof`, see its PROVENANCE.md) through jwz's
 //! crypto backend and, where the vectors carry JWKs, through JWK parsing and
-//! `SoftwareKey`: P-256 ECDSA, Ed25519, P-256 ECDH, AES-GCM and AES Key Wrap.
+//! `SoftwareKey`: P-256 ECDSA, P-256 ECDH, AES-GCM and AES Key Wrap.
 //!
 //! `valid` must pass and `invalid` must fail; `acceptable` may go either way.
 #![cfg(feature = "crypto-rustcrypto")]
@@ -120,26 +120,6 @@ fn ecdsa_jwk(group: &Value) -> Jwk {
         y: point[33..].to_vec(),
         d: None,
     }))
-}
-
-#[test]
-fn wycheproof_ed25519_through_jwk_and_software_key() {
-    let registry = Registry::standard();
-    let backend = Arc::new(RustCrypto::new());
-    let checked = run("ed25519_test.json", |group, test| {
-        let jwk = Jwk::parse(&group["publicKeyJwk"].to_string()).unwrap();
-        let Ok(key) = SoftwareKey::from_jwk(
-            &jwk,
-            SignatureAlgorithm::EDDSA,
-            &registry,
-            Arc::clone(&backend),
-        ) else {
-            return Some(false);
-        };
-        let sig = Signature::from(hex(s(test, "sig")));
-        Some(key.verify(&hex(s(test, "msg")), &sig).is_ok())
-    });
-    assert!(checked > 100, "{checked}");
 }
 
 #[test]

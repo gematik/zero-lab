@@ -21,7 +21,7 @@
  * find details in the "Readme" file.
  */
 
-//! The name types and the standard names of RFC 7518 and RFC 8037.
+//! The name types and the standard names of RFC 7518.
 //!
 //! `none` has no constant and cannot be registered (ADR 0001, principle 5): a token
 //! that names it is refused by every registry lookup.
@@ -132,7 +132,7 @@ pub type SignatureAlgorithm = Name<Signature>;
 pub type KeyEncryptionAlgorithm = Name<KeyEncryption>;
 /// A JWE `enc` value: how the content is encrypted (RFC 7516 §4.1.2).
 pub type ContentEncryptionAlgorithm = Name<ContentEncryption>;
-/// A JWK `crv` value (RFC 7518 §6.2.1.1, RFC 8037 §2).
+/// A JWK `crv` value (RFC 7518 §6.2.1.1).
 pub type Curve = Name<CurveName>;
 /// A JWK `kty` value (RFC 7517 §4.1).
 pub type KeyType = Name<KeyTypeName>;
@@ -163,16 +163,6 @@ impl Name<Signature> {
     pub const PS384: Self = Self::new("PS384");
     /// RSASSA-PSS using SHA-512 and MGF1 with SHA-512.
     pub const PS512: Self = Self::new("PS512");
-    // RFC 8037 §3.1: Edwards-curve signatures.
-    /// EdDSA over the curve named in the key's `crv` (Ed25519 or Ed448). Deprecated by
-    /// RFC 9864 §4.1.2 in favour of the fully specified [`ED25519`](Self::ED25519) and
-    /// [`ED448`](Self::ED448): the algorithm does not say which curve it means.
-    pub const EDDSA: Self = Self::new("EdDSA");
-    // RFC 9864 §2.2: fully specified Edwards-curve signatures.
-    /// EdDSA with the Ed25519 parameter set (RFC 8032 §5.1).
-    pub const ED25519: Self = Self::new("Ed25519");
-    /// EdDSA with the Ed448 parameter set (RFC 8032 §5.2; reserved, not implemented).
-    pub const ED448: Self = Self::new("Ed448");
     // Reserved for post-quantum signatures (draft-ietf-cose-dilithium); not implemented.
     /// ML-DSA-44 (reserved).
     pub const ML_DSA_44: Self = Self::new("ML-DSA-44");
@@ -251,18 +241,9 @@ impl Name<CurveName> {
     pub const P384: Self = Self::new("P-384");
     /// NIST P-521.
     pub const P521: Self = Self::new("P-521");
-    // RFC 8037 §2: curves for OKP keys.
-    /// Ed25519 signature curve.
-    pub const ED25519: Self = Self::new("Ed25519");
-    /// Ed448 signature curve.
-    pub const ED448: Self = Self::new("Ed448");
-    /// X25519 key agreement curve.
-    pub const X25519: Self = Self::new("X25519");
-    /// X448 key agreement curve.
-    pub const X448: Self = Self::new("X448");
 }
 
-// RFC 7518 §6.1 and RFC 8037 §2: key types.
+// RFC 7518 §6.1: key types.
 impl Name<KeyTypeName> {
     /// Elliptic curve keys.
     pub const EC: Self = Self::new("EC");
@@ -270,8 +251,6 @@ impl Name<KeyTypeName> {
     pub const RSA: Self = Self::new("RSA");
     /// Octet sequences (symmetric keys).
     pub const OCT: Self = Self::new("oct");
-    /// Octet key pairs (Edwards and Montgomery curves).
-    pub const OKP: Self = Self::new("OKP");
 }
 
 /// The hash a signature algorithm or KDF is defined with.
@@ -306,7 +285,7 @@ mod tests {
     fn names_round_trip_and_debug_names_the_kind() {
         assert_eq!(SignatureAlgorithm::ES256.as_str(), "ES256");
         assert_eq!(format!("{}", Curve::P256), "P-256");
-        assert_eq!(format!("{:?}", KeyType::OKP), "KeyType(\"OKP\")");
+        assert_eq!(format!("{:?}", KeyType::EC), "KeyType(\"EC\")");
         assert_eq!(SignatureAlgorithm::new("ES256"), SignatureAlgorithm::ES256);
     }
 }

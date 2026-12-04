@@ -146,6 +146,13 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   `SoftwareKey::from_jwk(jwk, alg, …)` and calls `verify`.
 - `Policy::typ` is a `TypRule`, not an `Option<String>` (TASK-277): `TypRule::Any` for
   `None`, `TypRule::Required(typ)` for `Some(typ)`.
+- No Edwards or Montgomery curves (TASK-499). `EdDSA`, `Ed25519`, `Ed448`, the key type
+  `OKP` (`KeyMaterial::Okp`, `OkpKey`) and the curves X25519 and X448 are gone: a token
+  that names one is refused with `UnsupportedAlgorithm`, a JWK with `kty` `OKP` with
+  `UnsupportedKeyType`. Gone with them: the crypto traits `EdDsa` and `AsyncEdDsa`,
+  `Backend::eddsa` and `AsyncBackend::eddsa_async`, and the profile constants `ED25519`
+  and `EDDSA`. `Profile::strict()` is version 3 and lists ES256 alone among the
+  signatures. `ed25519-dalek` and `curve25519-dalek` leave the dependency tree.
 
 #### added
 - `TypRule::IfPresent(typ)` accepts a token without `typ` and holds a `typ` that is

@@ -53,10 +53,9 @@ pub struct SignatureEntry {
     pub alg: SignatureAlgorithm,
     /// The `kty` a key for it must have.
     pub key_type: KeyType,
-    /// The `crv` a key for it must have; `None` where the key type has no curve, or
-    /// where the key's own `crv` selects it (`EdDSA`, RFC 8037 §3.1).
+    /// The `crv` a key for it must have; `None` where the key type has no curve.
     pub curve: Option<Curve>,
-    /// The hash it is defined with; `None` for pure EdDSA.
+    /// The hash it is defined with; `None` for one that hashes nothing itself.
     pub hash: Option<HashAlgorithm>,
     /// Whether it is usable.
     pub support: Support,
@@ -178,7 +177,7 @@ const HMAC: Support = if cfg!(feature = "hmac") {
     Support::Reserved
 };
 
-/// RFC 7518 §3.1 and RFC 8037 §3.1, with what jwz implements in milestone 1.
+/// RFC 7518 §3.1, with what jwz implements in milestone 1.
 const STANDARD_SIGNATURES: &[SignatureEntry] = &[
     sig(
         SignatureAlgorithm::HS256,
@@ -262,27 +261,6 @@ const STANDARD_SIGNATURES: &[SignatureEntry] = &[
         KeyType::RSA,
         None,
         Some(HashAlgorithm::Sha512),
-        Support::Reserved,
-    ),
-    sig(
-        SignatureAlgorithm::EDDSA,
-        KeyType::OKP,
-        None,
-        None,
-        Support::Available,
-    ),
-    sig(
-        SignatureAlgorithm::ED25519,
-        KeyType::OKP,
-        Some(Curve::ED25519),
-        None,
-        Support::Available,
-    ),
-    sig(
-        SignatureAlgorithm::ED448,
-        KeyType::OKP,
-        Some(Curve::ED448),
-        None,
         Support::Reserved,
     ),
     sig(
@@ -465,15 +443,11 @@ const STANDARD_CONTENT_ENCRYPTION: &[ContentEncryptionEntry] = &[
     ),
 ];
 
-/// RFC 7518 §6.2.1.1 and RFC 8037 §2.
+/// RFC 7518 §6.2.1.1.
 const STANDARD_CURVES: &[CurveEntry] = &[
     crv(Curve::P256, KeyType::EC, 32, Support::Available),
     crv(Curve::P384, KeyType::EC, 48, Support::Reserved),
     crv(Curve::P521, KeyType::EC, 66, Support::Reserved),
-    crv(Curve::ED25519, KeyType::OKP, 32, Support::Available),
-    crv(Curve::ED448, KeyType::OKP, 57, Support::Reserved),
-    crv(Curve::X25519, KeyType::OKP, 32, Support::Reserved),
-    crv(Curve::X448, KeyType::OKP, 56, Support::Reserved),
 ];
 
 const fn sig(
@@ -533,7 +507,7 @@ impl Registry {
         Registry::default()
     }
 
-    /// The names of RFC 7518 and RFC 8037, with what jwz implements marked
+    /// The names of RFC 7518, with what jwz implements marked
     /// [`Support::Available`] and the rest [`Support::Reserved`].
     pub fn standard() -> Self {
         Registry {
@@ -873,7 +847,6 @@ mod tests {
         }
     }
 
-    /// RFC 8037 §2: the OKP curves and the lengths of their raw keys.
     #[test]
     fn rfc_7518_6_2_1_1_curves_with_their_coordinate_lengths() {
         let registry = Registry::standard();
@@ -881,10 +854,6 @@ mod tests {
             ("P-256", KeyType::EC, 32),
             ("P-384", KeyType::EC, 48),
             ("P-521", KeyType::EC, 66),
-            ("Ed25519", KeyType::OKP, 32),
-            ("Ed448", KeyType::OKP, 57),
-            ("X25519", KeyType::OKP, 32),
-            ("X448", KeyType::OKP, 56),
         ] {
             let entry = registry.curve(name).unwrap();
             assert_eq!(

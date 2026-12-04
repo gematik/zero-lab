@@ -18,8 +18,6 @@ Start with the guide (`jwz::guide` in the API documentation, [`docs/guide.md`](h
 | [7519](https://www.rfc-editor.org/rfc/rfc7519) | JSON Web Token (JWT) | claims and their validation |
 | [7520](https://www.rfc-editor.org/rfc/rfc7520) | Examples of Protecting Content Using JOSE | test vectors |
 | [7638](https://www.rfc-editor.org/rfc/rfc7638) | JWK Thumbprint | thumbprints |
-| [8037](https://www.rfc-editor.org/rfc/rfc8037) | CFRG Curves in JOSE | Ed25519 keys; the polymorphic `EdDSA` (deprecated by RFC 9864) |
-| [9864](https://www.rfc-editor.org/rfc/rfc9864) | Fully-Specified Algorithms for JOSE and COSE | `Ed25519` (in `strict`); `EdDSA` deprecated, accepted only where a profile lists it; `Ed448` registered, not implemented |
 | [8725](https://www.rfc-editor.org/rfc/rfc8725) | JSON Web Token Best Current Practices | traced in full: what jwz meets and what is the application's, in the [guide](https://github.com/gematik/zero-lab/blob/main/rust/jwz/docs/guide.md#rfc-8725-what-jwz-does-and-what-is-yours) |
 | [draft-ietf-oauth-rfc8725bis-10](https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc8725bis/10/) | JSON Web Token Best Current Practices (revision of RFC 8725) | followed at revision -10, its additions traced in the same guide section; a later revision is checked when it appears |
 
@@ -28,10 +26,11 @@ Every requirement jwz implements is traced to the tests that prove it:
 
 ## What's in it
 
-- `jwz::jwa`: the algorithm registry, with RFC 9864's fully specified `Ed25519` (the
-  polymorphic `EdDSA` is deprecated and kept for older peers);
+- `jwz::jwa`: the algorithm registry. Edwards and Montgomery curves (RFC 8037: `EdDSA`,
+  `Ed25519`, `Ed448`, `OKP` keys, X25519, X448) are not in it: a token or JWK that names
+  one is refused;
 - `jwz::crypto`: the backend traits (sync and async) and the RustCrypto backend
-  (P-256 ES256 and ECDH, Ed25519, AES-GCM, AES Key Wrap, SHA-2, HMAC);
+  (P-256 ES256 and ECDH, AES-GCM, AES Key Wrap, SHA-2, HMAC);
 - `jwz::jwk`: JWK and JWK Set, RFC 7638 thumbprints, strict parsing, and the
   `KeyResolver` / `AsyncKeyResolver` seam through which a verifier gets keys the host
   fetches and caches (jwz never fetches);
@@ -45,7 +44,7 @@ Every requirement jwz implements is traced to the tests that prove it:
 - `jwz::jwt`: claims, `ClaimsPolicy`, `Clock` (any `Fn() -> u64` is one);
 - `jwz::profile`: `Policy` (the single acceptance check, for what jwz parses, verifies,
   signs and encrypts: algorithms, key curves and headers), profiles as explicit lists
-  built from constants (`ECDSA_NIST`, `ED25519`, `ECDH_ES_P256`, `AES_GCM`, ...) with
+  built from constants (`ECDSA_NIST`, `HMAC`, `ECDH_ES_P256`, `AES_GCM`, ...) with
   `Profile::new` and `Profile::with`, and the `strict` and `rfc7518-interop` profiles;
   `jwz::x5c`: chain decoding and the `ChainValidator` seam;
 - errors with a stable code and fixed text, carrying a host's own cause where its
