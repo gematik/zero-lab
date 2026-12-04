@@ -1,5 +1,152 @@
 # Release Notes
 
+# Release 2026-12-04: go/kv v0.14.0, go/kv/postgres v0.15.0, go/kv/mariadb v0.6.0, go/tipki v0.38.0, go/idpd v0.4.0, go/pep v0.30.0, go/pep/proxy v0.7.0, go/zaddy v2.11.9-zero.2, go/epa v0.31.0
+
+Every Go module with changes since its tag, except go/pdp, which is frozen and changed only in its image, its
+documents and its requirements. The OCSP time window follows the certificate: A_23225 for every certificate but
+QES (TASK-495). Postgres keeps one index over the keys and MariaDB Galera loses no update (TASK-485, TASK-487).
+Secret files are checked at start (servers.md rule 27, TASK-446). Verified on main: `just check` in go/ and
+rust/ on the merge of TASK-495, which includes govulncheck; `just oidf-test`, `just kv-postgres-test` (Postgres 18 without and with TLS), `just kv-mariadb-test` (MariaDB 10.11 and 12.3, one with TLS, and a Galera cluster of three writing nodes) and `just kv-e2e-test` (pods as processes against Postgres, MariaDB and Galera) passed. `oidf-test` ran its offline cases;
+its live `TestFederation`, `idpd-smcb-test`, `idpd-trust-test`, `idpd-trust-fetch-test`, `epa-connect-test` and
+`epa-entitle-test` need the reference environment or a real SMC-B and were waived by the maintainer for this
+release.
+
+# Release go/kv v0.14.0
+
+### added
+- `Wrapper` and `Extend(ctx, file, purpose, kekID, activeFrom, names, wrapper)`: a keychain entry is wrapped by
+  any key service, an HSM's included, that encrypts with AES-256-GCM under `kekID` and returns IV, ciphertext and
+  tag. `LocalKEK` is a `Wrapper`, and `LocalKEK.Extend` makes the same files as before (TASK-451).
+- `kv/kvtest`: a contract case for a prefix that ends in U+10FFFF and for the empty prefix, which have no plain
+  successor (TASK-486).
+
+### changed
+- `LoadKeyring` refuses a key file that group or others can write and warns about one others can read, naming
+  the file and its mode, never its content (servers.md rule 27, TASK-446).
+
+# Release go/kv/postgres v0.15.0
+
+### changed
+- Schema step 5 puts the key column of `kv` and `kv_cache` in the collation `C` and drops the second indexes of
+  steps 2 and 4: the primary key alone serves a prefix and a walk in order, without a sort, on a database of any
+  collation. The step waits for its lock at most 5 s and analyzes both tables again. It is an expand step: run the
+  migration before a pod of this release serves (TASK-485).
+- A prefix is read as `key >= prefix AND key < successor`, also under a generic plan, and the empty prefix reads
+  the primary key in order (TASK-486).
+- go/kv v0.14.0.
+
+# Release go/kv/mariadb v0.6.0
+
+### fixed
+- On a Galera cluster a locking read sent as a prepared statement did not protect its row against a write
+  through another node, and an increment could be lost. `Tx.Get` and `Swap` now send their locking read as text,
+  the key as a hex literal; every other statement keeps server-side parameters. The upstream report is TASK-488
+  (TASK-487).
+
+### changed
+- A prefix is read up to its byte successor, the empty prefix included (TASK-486).
+- go/kv v0.14.0.
+
+# Release go/tipki v0.38.0
+
+### breaking
+- The certificate decides the OCSP time rule (spec/pki-path OCSP-006, TASK-495): A_23225, `producedAt` at most an
+  hour old and five minutes ahead, for every certificate but QES, the TSL signer's status and TLS servers
+  included; GS-A_5215, 37.5 s, for `C.CH.QES` and `C.HP.QES`. `TimeRuleFor(cert)` and `TimeRuleForType` give the
+  rule; `TimeRuleA23225` is the zero value. `OCSPChecker.TimeRule`, `ProfileRevocationChecker` with `CheckFor`,
+  `Validator.OCSPTimeRule`, `OCSPTimeRule(t)` and `TimeRuleUnset` are removed. `NewResponseCheck` is A_23225's
+  check.
+- `RevocationResult.Aged` and the warning `ocsp_response_old` (VALID-010) come only under GS-A_5215, for a QES
+  certificate's response accepted under a raised maximum age.
+
+# Release go/idpd v0.4.0
+
+### changed
+- The `Authenticator` fetches the challenge only from the origin of the signed `authorization_endpoint` of the
+  IDP-Dienst (TASK-372).
+- Errors name no certificate, TSL value or key attribute; registered OAuth error codes are named (TASK-363).
+- tipki/fetch and idpd log to the host's logger only (TASK-373, TASK-374); a self-verifying fetch (the TSL,
+  OCSP) is marked by a function the host passes, so idpd does not import go/egress (TASK-408).
+- go/tipki v0.38.0.
+
+# Release go/pep v0.30.0
+
+### added
+- `ZETAUserInfo` and `ZETAClientData` build the headers `zeta-user-info` and `zeta-client-data` of A_26589-01 and
+  A_26590-02 from the verified token, as Base64-URL JSON, after gemSpec_ZETA 2.0.0 and the schemas of ZETA
+  release 2.0.0-1 (birthdate, platform `other`) (TASK-378).
+- `AuthorizationServerKeys` reads an authorization server's RFC 8414 metadata and key set over the host's client;
+  `NewProtectedResourceMetadataHandler` serves the document of RFC 9728. Every 401 names `resource_metadata`
+  (TASK-379).
+- `SessionRevocations`: `EnforcerSessionCookie` denies a revoked session, a failing check and a PEP without
+  revocations (`Builder.WithSessionRevocations`, TASK-313).
+
+### changed
+- Claims an enforcer sets inside `all_of` or `any_of` reach the handler after the policy; a denied `any_of`
+  branch leaves none behind (TASK-378).
+- Every access token names the resource and says by its `typ` that it is one (TASK-366).
+- Keys are refreshed in the background only, never on the request path; a token naming a key the set does not
+  hold is refused until the refresh brings it (servers.md rule 8, TASK-379).
+- A secret file that group or others can write is refused, one others can read is warned about (rule 27,
+  TASK-446). Errors name no certificate or key attribute (TASK-363).
+
+# Release go/pep/proxy v0.7.0
+
+### breaking
+- `PEP_LISTEN_URL` is the listener (servers.md rule 29), with `PEP_LISTEN_TLS_*` or
+  `PEP_LISTEN_PLAINTEXT_ACCEPTED`; `PEP_ADDR` stops the start (TASK-384, TASK-385).
+- `PEP_DATABASE_URL` is the database's address alone, with `PEP_DATABASE_USER` and `PEP_DATABASE_PASSWORD_PATH`;
+  the connection is TLS (`PEP_DATABASE_TLS_CA_PATH`) unless `PEP_DATABASE_PLAINTEXT_ACCEPTED` accepts plaintext.
+  `DATABASE_URL` stops the start (TASK-386, TASK-441, TASK-447).
+- The schema is applied by a migration job (`zero-pep-proxy migrate`) or with `PEP_DATABASE_MIGRATE=true`, no
+  longer by default (TASK-442).
+
+### added
+- A forward proxy from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, its credentials from
+  `PEP_EGRESS_PROXY_CREDENTIALS_PATH`; `PEP_EGRESS_OCSP_TIMEOUT` and `PEP_EGRESS_CRL_TIMEOUT` (TASK-407, TASK-473).
+- Session revocations shared between replicas through kv/revoked (TASK-313).
+- The image for linux/amd64 and linux/arm64, on scratch, under any UID with group 0, working in
+  `/etc/zero-pep-proxy` (TASK-479, TASK-440, TASK-445).
+
+### changed
+- Sign-out and the start of a login resist cross-site requests (TASK-368); a login state is taken in one store
+  operation (TASK-390).
+- Outbound connections through go/egress (TASK-408); idpd logs to the host's logger (TASK-373, TASK-374).
+- A secret file that group or others can write stops the start, one others can read is warned about (rule 27,
+  TASK-446).
+- go/kv v0.14.0, go/kv/postgres v0.15.0, go/pep v0.30.0, go/idpd v0.4.0, go/tipki v0.38.0.
+
+# Release go/zaddy v2.11.9-zero.2
+
+### breaking
+- zaddy keeps no database and no session revocations: a `SessionCookie` policy and the revocations' settings stop
+  the start (TASK-443).
+- The client's `zeta-*` headers of A_25669-01 are removed from every request; `enforce_policy` takes
+  `zeta_user_info` and `zeta_client_data`, and a token without the claims a configured header needs is refused
+  with 403 (TASK-378).
+
+### added
+- `protected_resource_metadata` serves RFC 9728's document, with `scopes_supported` and `metadata_member`;
+  without `jwks_path` the keys come from the authorization server's RFC 8414 metadata, read at start and every
+  15 minutes in the background (TASK-379).
+- `egress_ocsp_timeout` and `egress_crl_timeout` (TASK-473).
+- The zero-caddy image for linux/amd64 and linux/arm64, on scratch, under any UID with group 0 (TASK-479,
+  TASK-440).
+
+### changed
+- A secret file that group or others can write stops the start, one others can read is warned about (rule 27,
+  TASK-446).
+- go/pep v0.30.0.
+
+# Release go/epa v0.31.0
+
+### changed
+- `x-useragent` stays within A_22470-06: a pre-release version such as `0.29.1-dev.81e086a` is sent as
+  `0.29.1-dev` (TASK-474).
+- The image is built on Debian 13 onto scratch and runs under any UID with group 0 (TASK-479). It carries ti
+  0.6.5 as before; ti's check of the challenge's origin (TASK-372) comes with ti-cli 0.7.0.
+- OCSP responses are judged by A_23225 (tipki v0.38.0).
+
 # Release go/metsubushi v0.3.2
 
 ### changed
