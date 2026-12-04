@@ -43,7 +43,7 @@ use support::pki::{Ca, Issued, dns, expired, loopback, uri, valid_for};
 use ti_hsm_proxy::provision::{self, Make};
 use ti_hsm_proxy::transport::tls::{Clients, TlsListener};
 use ti_hsm_proxy::transport::{Listener, grpc};
-use ti_hsm_proxy::{HsmProxy, Iv, KeyKind, KeySpec, Module, Pkcs11Backend};
+use ti_hsm_proxy::{HsmProxy, Iv, KeyKind, KeySpec, Module, Pkcs11Backend, parse_callers};
 use tonic::Code;
 use tonic::transport::{Certificate, Channel, ClientTlsConfig, Endpoint, Identity};
 
@@ -260,6 +260,77 @@ fn servers_rule_29_mtls_admits_the_allowlist_and_nobody_else() {
 
         assert!(grpc::probe(&probe).await.unwrap());
     });
+}
+
+/// A_28830, #1: over mTLS a key can be restricted to named callers. Both clients are on the
+/// listener's allowlist; the one the keys file names for the key signs with it, the other is
+/// refused with PERMISSION_DENIED.
+#[test]
+#[ignore = "needs TI_HSM_PKCS11_MODULE_PATH: just hsm-proxy-softhsm2"]
+fn a_28830_a_key_restricted_to_its_callers_refuses_another_with_permission_denied() {
+    let ca = Ca::new("hsm-proxy CA");
+    let server = ca.issue(
+        "hsm-proxy",
+        vec![dns("localhost"), loopback()],
+        valid_for(1),
+    );
+    let pep = ca.issue("pep", vec![uri("spiffe://zeta/pep")], valid_for(1));
+    let pdp = ca.issue("pdp", vec![uri("spiffe://zeta/pdp")], valid_for(1));
+    let callers = parse_callers(
+        r#"{"keys": [{"key_id": "sig", "kind": "ecdsa-p256", "callers": ["spiffe://zeta/pep"]}]}"#,
+    )
+    .unwrap();
+    let probe = probe_socket("callers");
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let address = start(&runtime, |address| Listener::Tls {
+        address,
+        tls: TlsListener::new(
+            server.cert.as_bytes(),
+            server.key.as_bytes(),
+            Some(Clients {
+                ca: ca.cert.as_bytes(),
+                allow: vec![
+                    "spiffe://zeta/pep".to_owned(),
+                    "spiffe://zeta/pdp".to_owned(),
+                ],
+            }),
+            SystemTime::now(),
+        )
+        .unwrap()
+        .with_callers(callers.clone())
+        .unwrap(),
+        probe: probe.clone(),
+    });
+    runtime.block_on(async {
+        let named = channel(tls_endpoint(address, &ca, Some(&pep)))
+            .await
+            .unwrap();
+        let signature = HsmProxyServiceClient::new(named)
+            .sign(sign())
+            .await
+            .unwrap();
+        assert_eq!(signature.into_inner().signature.len(), 64);
+
+        let other = channel(tls_endpoint(address, &ca, Some(&pdp)))
+            .await
+            .unwrap();
+        let refused = HsmProxyServiceClient::new(other)
+            .sign(sign())
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), Code::PermissionDenied, "{refused}");
+        assert!(refused.message().contains("sig"), "{refused}");
+    });
+
+    // A listener without client certificates cannot hold a restriction and is not built.
+    let tls_only = TlsListener::new(
+        server.cert.as_bytes(),
+        server.key.as_bytes(),
+        None,
+        SystemTime::now(),
+    )
+    .unwrap();
+    assert!(tls_only.with_callers(callers).is_err());
 }
 
 /// servers.md rule 29: plaintext inside the cluster, accepted by the operator: the interface

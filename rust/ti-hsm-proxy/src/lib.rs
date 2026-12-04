@@ -64,7 +64,7 @@ pub mod transport;
 pub use backend::pkcs11::Pkcs11Backend;
 pub use backend::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
 pub use health::{Change, HealthState, Outcome};
-pub use keys_file::{KeysFileError, parse_keys};
+pub use keys_file::{Callers, KeysFileError, parse_callers, parse_keys};
 #[cfg(feature = "conformance")]
 pub use pkcs11::KeyFacts;
 pub use pkcs11::{Curve, Error, Iv, KeyEncryptionKey, Module, SigningKey, Token};

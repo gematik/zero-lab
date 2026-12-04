@@ -48,6 +48,8 @@ use tokio_rustls::server::TlsStream;
 use x509_cert::ext::pkix::SubjectAltName;
 use x509_cert::ext::pkix::name::GeneralName;
 
+use crate::keys_file::Callers;
+
 /// TLS 1.3 and 1.2, nothing older (spec/pki-validation TLSV-010).
 static VERSIONS: &[&rustls::SupportedProtocolVersion] =
     &[&rustls::version::TLS13, &rustls::version::TLS12];
@@ -94,6 +96,7 @@ fn error(message: impl Into<String>) -> TlsError {
 pub struct TlsListener {
     config: Arc<ServerConfig>,
     allow: Option<Vec<String>>,
+    callers: Callers,
 }
 
 /// The client CA bundle and the identities, DNS names or URIs such as SPIFFE IDs, that a
@@ -185,7 +188,41 @@ impl TlsListener {
         Ok(TlsListener {
             config: Arc::new(config),
             allow,
+            callers: Callers::default(),
         })
+    }
+
+    /// Restricts the keys the keys file restricts to their callers (gemSpec_ZETA A_28830).
+    ///
+    /// # Errors
+    ///
+    /// [`TlsError`] if a key is restricted and the listener is not mTLS, which cannot tell
+    /// callers apart, or if a caller named is not one the listener admits.
+    pub fn with_callers(mut self, callers: Callers) -> Result<TlsListener, TlsError> {
+        if callers.is_empty() {
+            return Ok(self);
+        }
+        let Some(allow) = &self.allow else {
+            return Err(error(
+                "the keys file restricts keys to callers, which TLS without client certificates cannot tell apart",
+            ));
+        };
+        if let Some(name) = callers
+            .identities()
+            .find(|name| !allow.iter().any(|a| a == name))
+        {
+            return Err(error(format!(
+                "the keys file names the caller {name}, which the listener does not admit"
+            )));
+        }
+        self.callers = callers;
+        Ok(self)
+    }
+
+    /// Whether the caller that named `peer` may use the key `key_id`.
+    pub(crate) fn may_use(&self, peer: Option<&Peer>, key_id: &str) -> bool {
+        self.callers
+            .admits(key_id, peer.map_or(&[][..], |peer| &peer.names))
     }
 
     /// Whether this listener asks for client certificates (mTLS).

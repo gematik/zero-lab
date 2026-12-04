@@ -250,7 +250,7 @@ fn run(config: &Config) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let (listener, mode) = listener(&config.listen)?;
+    let (listener, mode) = listener(&config.listen, &config.callers)?;
     log::info(
         "hsm-proxy started",
         &[
@@ -290,6 +290,7 @@ fn millis(duration: std::time::Duration) -> u64 {
 #[cfg(feature = "grpc")]
 fn listener(
     listen: &config::Listen,
+    callers: &ti_hsm_proxy::Callers,
 ) -> Result<(ti_hsm_proxy::transport::Listener, String), String> {
     use ti_hsm_proxy::transport::Listener;
     use ti_hsm_proxy::transport::tls::{Clients, TlsListener};
@@ -321,6 +322,7 @@ fn listener(
                     }),
                 std::time::SystemTime::now(),
             )
+            .and_then(|tls| tls.with_callers(callers.clone()))
             .map_err(|e| format!("HSM_PROXY_LISTEN_TLS_*: {e}"))?;
             let mode = match clients {
                 Some((_, allow)) => {

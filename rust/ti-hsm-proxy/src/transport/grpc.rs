@@ -43,7 +43,7 @@ use tonic::{Request, Response, Status};
 use tonic_health::pb as health_pb;
 use tonic_health::pb::health_server::{Health as HealthApi, HealthServer};
 
-use super::tls::{Connection, Peer};
+use super::tls::{Connection, Peer, TlsListener};
 use super::{Bound, Listener};
 use crate::backend::Sealed;
 use crate::health::{Change, HealthState, Outcome};
@@ -95,9 +95,30 @@ fn aes_256_gcm(algorithm: i32) -> Result<(), Status> {
 struct Service {
     proxy: Arc<HsmProxy>,
     state: Arc<HealthState>,
+    /// The listener's TLS, whose callers a key may be restricted to; `None` where the
+    /// transport cannot tell callers apart, and no key is restricted then.
+    tls: Option<Arc<TlsListener>>,
 }
 
 impl Service {
+    /// Refuses a caller the keys file does not name for `key_id` (A_28830).
+    fn may_use<T>(&self, request: &Request<T>, key_id: &str) -> Result<(), Status> {
+        let Some(tls) = &self.tls else {
+            return Ok(());
+        };
+        let peer = request
+            .extensions()
+            .get::<Option<Peer>>()
+            .and_then(Option::as_ref);
+        if tls.may_use(peer, key_id) {
+            Ok(())
+        } else {
+            Err(Status::permission_denied(format!(
+                "the caller may not use the key {key_id}"
+            )))
+        }
+    }
+
     async fn run<T: Send + 'static>(
         &self,
         operation: impl FnOnce(&HsmProxy) -> Result<T, Failure> + Send + 'static,
@@ -113,6 +134,7 @@ impl Service {
 #[tonic::async_trait]
 impl HsmProxyService for Service {
     async fn sign(&self, request: Request<SignRequest>) -> Result<Response<SignResponse>, Status> {
+        self.may_use(&request, &request.get_ref().key_id)?;
         let SignRequest {
             key_id,
             data,
@@ -139,6 +161,7 @@ impl HsmProxyService for Service {
         &self,
         request: Request<GetPublicKeyRequest>,
     ) -> Result<Response<GetPublicKeyResponse>, Status> {
+        self.may_use(&request, &request.get_ref().key_id)?;
         let key_id = request.into_inner().key_id;
         let key = self.run(move |proxy| proxy.public_key(&key_id)).await?;
         Ok(Response::new(GetPublicKeyResponse {
@@ -152,6 +175,7 @@ impl HsmProxyService for Service {
         &self,
         request: Request<EncryptRequest>,
     ) -> Result<Response<EncryptResponse>, Status> {
+        self.may_use(&request, &request.get_ref().key_id)?;
         let EncryptRequest {
             key_id,
             plaintext,
@@ -173,6 +197,7 @@ impl HsmProxyService for Service {
         &self,
         request: Request<DecryptRequest>,
     ) -> Result<Response<DecryptResponse>, Status> {
+        self.may_use(&request, &request.get_ref().key_id)?;
         let DecryptRequest {
             key_id,
             ciphertext,
@@ -197,6 +222,7 @@ impl HsmProxyService for Service {
         &self,
         request: Request<GetCertificateRequest>,
     ) -> Result<Response<GetCertificateResponse>, Status> {
+        self.may_use(&request, &request.get_ref().key_id)?;
         let key_id = request.into_inner().key_id;
         let certificate = self.run(move |proxy| proxy.certificate(&key_id)).await?;
         Ok(Response::new(GetCertificateResponse {
@@ -305,7 +331,11 @@ pub async fn serve(
         state: Arc::clone(&state),
         period: health_interval.min(MAX_WATCH_PERIOD),
     });
-    let service = HsmProxyServiceServer::new(Service { proxy, state })
+    let tls = match &bound {
+        Bound::Tls(_, tls, _) => Some(Arc::clone(tls)),
+        Bound::Unix(_) | Bound::Plaintext(..) => None,
+    };
+    let service = HsmProxyServiceServer::new(Service { proxy, state, tls })
         .max_decoding_message_size(MAX_MESSAGE_LEN);
     let served = serve_bound(bound, health, service, shutdown);
     // A request blocked in the module would hold a graceful end forever.
@@ -343,7 +373,6 @@ async fn serve_bound(
                 .await
         }
         Bound::Tls(tcp, tls, probe) => {
-            let tls = Arc::new(tls);
             let prober = probe_only(probe);
             let incoming = tls.incoming(tcp);
             let admitted = InterceptedService::new(service, move |request: Request<()>| {
@@ -772,6 +801,7 @@ mod tests {
         let service = Service {
             proxy: Arc::new(HsmProxy::start(store, &all()).unwrap()),
             state: Arc::clone(&state),
+            tls: None,
         };
         checking.close();
         let ask = || async {
