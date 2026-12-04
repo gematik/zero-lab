@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-30 09:27'
+updated_date: '2026-12-04 08:55'
 labels:
   - ti-pki
   - spec
@@ -30,3 +31,12 @@ A_23225 (gemSpec_PKI V2.28.0) is titled as local caching. Point 4 says that in T
 <!-- AC:BEGIN -->
 - [ ] #1 gematik's PKI team answered which reading applies, the answer is recorded here with date and source
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Answer of gematik's PKI team, 2026-12-04, passed on by the maintainer:
+- a) How old a response may be when it is fetched: clients under A_23225 should accept responses up to one hour old. History given: gemSpec_PKI first had no caching at the responder, so every fetched response had to be fresh, checked by GS-A_5215 with 37.5 s for latency and clock differences; responder caching came later, and from then on clients could get responses up to an hour old.
+- b) How long a client caches before it asks again: not settled ('depends on the client'); the team's reading: GS-A_4685-01 lets the responder (TSL-Dienst, gematik Root-CA, TSP-X.509 nonQES) cache an answer for at most 30 s, so a client normally gets a response at most about 30 s old and then reuses it for about an hour (A_23225 1. to 3.), asking for the same certificate at most once an hour.
+- Both parts agree with the literal reading of A_23225 2. and 4.: temporal validity is s - D <= producedAt <= s + 5 min for every response, fetched or cached, and the step 6 consistency check of TUC_PKI_006 (GS-A_5215) is not done for nonQES OCSP responses. The team states it with reservation ('oder ich habe irgendwas noch nicht richtig verstanden').
+<!-- SECTION:NOTES:END -->
