@@ -84,12 +84,36 @@ fn run(command: Option<&[String]>) -> Result<(), String> {
         None => Make::Random,
     };
 
-    let module = Module::load(&module_path).map_err(|e| e.to_string())?;
-    provision::token(&module, &label).map_err(|e| e.to_string())?;
-    let token = module
-        .open(&label, &AuthPin::from(provision::USER_PIN))
-        .map_err(|e| e.to_string())?;
-    provision::keys(&token, &keys, make).map_err(|e| e.to_string())?;
+    // A connection to the HSM made while it starts may never answer a call (TASK-483), and a
+    // call blocked in the module cannot be cancelled: the work on the token is bounded, and
+    // past the bound the process ends and the Job starts it again.
+    let (done, finished) = std::sync::mpsc::channel();
+    let (path, token_label, key_list) = (module_path.clone(), label.clone(), keys.clone());
+    std::thread::spawn(move || {
+        let result = (|| {
+            let module = Module::load(&path)?;
+            provision::token(&module, &token_label)?;
+            let token = module.open(&token_label, &AuthPin::from(provision::USER_PIN))?;
+            provision::keys(&token, &key_list, make)?;
+            drop(token);
+            // As in hsm-proxy: SoftHSM2 crashes in its exit handlers once unloaded after a
+            // logout.
+            std::mem::forget(module);
+            Ok::<_, ti_hsm_proxy::Error>(())
+        })();
+        let _ = done.send(result);
+    });
+    match finished.recv_timeout(TOKEN_TIMEOUT) {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return Err(format!("the HSM behind {}: {e}", module_path.display())),
+        Err(_) => {
+            return Err(format!(
+                "the HSM did not answer within {} s: {} waits on it",
+                TOKEN_TIMEOUT.as_secs(),
+                module_path.display()
+            ));
+        }
+    }
     write_pin(&pin_path)?;
     log::info(
         "token provisioned with TEST-ONLY PINs",
@@ -106,9 +130,6 @@ fn run(command: Option<&[String]>) -> Result<(), String> {
             ),
         ],
     );
-    drop(token);
-    // As in hsm-proxy: SoftHSM2 crashes in its exit handlers once unloaded after a logout.
-    std::mem::forget(module);
 
     let Some((program, args)) = command.and_then(<[String]>::split_first) else {
         return Ok(());
@@ -130,6 +151,10 @@ fn run(command: Option<&[String]>) -> Result<(), String> {
     }
     Err(format!("{program}: {}", child.exec()))
 }
+
+/// How long provisioning may take on the token: initialising the module, which is where
+/// p11-kit-client.so connects to the HSM, making the token and its keys.
+const TOKEN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The seed of derived keys: the SHA-256 of the file at `path`, of at least 16 bytes.
 fn seed(path: &Path) -> Result<[u8; 32], String> {

@@ -61,6 +61,7 @@ The binary `hsm-proxy` is configured by its environment:
 | `HSM_PROXY_SESSIONS` | sessions on the token, default 4 |
 | `HSM_PROXY_SESSION_WAIT_MS` | how long a call waits for a free session before UNAVAILABLE, default 2000 |
 | `HSM_PROXY_HEALTH_INTERVAL_MS` | how often the background check asks the token, default 5000; a check is bounded to it and at most 3 s |
+| `HSM_PROXY_START_TIMEOUT_MS` | how long the start waits for the module to initialise, find the token and open its sessions, default 10000; below what the startup probe allows (below) |
 
 A key of the list that is not on the token, or not fit for its kind (extractable, of another
 kind, without its one use), stops the start, as does a token that does not offer the mechanism
@@ -119,6 +120,15 @@ of the allowlist:
   take a session, so they answer within their timeout while the token hangs.
 - `hsm-proxy health live` exits 0 if the socket answers at all. A restart does not bring
   back an HSM, so liveness does not ask the token.
+- The start is bounded (TASK-483). A module may wait on its HSM without a bound of its own:
+  `p11-kit-client.so` blocks in `C_Initialize`, and in later calls, for as long as the far end
+  of its connection accepts and does not answer, as a connection to an HSM that is away or
+  just starting does. Such a call cannot be cancelled, nor the module initialised again beside
+  it, so the sidecar logs `opening the token` first, gives the module
+  `HSM_PROXY_START_TIMEOUT_MS` (10 s) to initialise, find the token and open its sessions,
+  and otherwise exits 1 with a message naming the module and the token. The platform starts it
+  again with its back-off, so keep the bound below what the startup probe allows (60 s in the
+  examples). Once started, a lost HSM is the pool's to recover (TASK-480), not a restart's.
 - On SIGTERM the sidecar reports NOT_SERVING before its listener closes, ends every `Watch`
   of `grpc.health.v1` with it, and lets the calls in flight finish. Beside a TCP listener
   the health socket answers until the process ends.

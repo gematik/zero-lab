@@ -34,6 +34,7 @@ use ti_hsm_proxy::{Iv, KeySpec, parse_keys};
 const DEFAULT_SESSIONS: usize = 4;
 const DEFAULT_WAIT: Duration = Duration::from_secs(2);
 const DEFAULT_HEALTH_INTERVAL: Duration = Duration::from_secs(5);
+const DEFAULT_START_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What the sidecar runs with.
 #[derive(Debug, PartialEq, Eq)]
@@ -58,6 +59,11 @@ pub struct Config {
     /// How often `grpc.health.v1` asks the token (`HSM_PROXY_HEALTH_INTERVAL_MS`, default
     /// 5000).
     pub health_interval: Duration,
+    /// How long the start waits for the module to initialise, find the token and open its
+    /// sessions before the process ends (`HSM_PROXY_START_TIMEOUT_MS`, default 10000). It stays
+    /// below what the startup probe allows, so an HSM that does not answer ends the process
+    /// with a message rather than a kill.
+    pub start_timeout: Duration,
     /// Where an AES-GCM IV comes from (`HSM_PROXY_GCM_IV`: `random` from C_GenerateRandom,
     /// as SoftHSM2 and Utimaco need, or `token`, made by the token, as HSMs in FIPS mode do).
     pub iv: Iv,
@@ -298,9 +304,19 @@ impl Config {
                 Ok(ms) => Duration::from_millis(ms),
             },
         };
+        let start_timeout = match var("HSM_PROXY_START_TIMEOUT_MS") {
+            None => DEFAULT_START_TIMEOUT,
+            Some(ms) => match ms.parse() {
+                Ok(0) | Err(_) => {
+                    return Err(error("HSM_PROXY_START_TIMEOUT_MS: milliseconds from 1"));
+                }
+                Ok(ms) => Duration::from_millis(ms),
+            },
+        };
         Ok(Config {
             listen,
             health_interval,
+            start_timeout,
             module: PathBuf::from(required("HSM_PROXY_PKCS11_MODULE_PATH")?),
             module_sha256,
             token: required("HSM_PROXY_TOKEN_LABEL")?,
@@ -365,6 +381,37 @@ mod tests {
                 .collect();
             let refused = super::tests::config(&vars).unwrap_err();
             assert!(refused.0.contains(missing), "{refused}");
+        }
+    }
+
+    /// TASK-483: the start is bounded, by default well below the 60 s of the startup probe in
+    /// the examples, and an unbounded or unreadable bound does not start.
+    #[test]
+    fn task_483_the_wait_for_the_hsm_at_start_is_bounded() {
+        assert_eq!(
+            config(VENDOR).unwrap().start_timeout,
+            Duration::from_secs(10)
+        );
+        let set: Vec<_> = VENDOR
+            .iter()
+            .copied()
+            .chain([("HSM_PROXY_START_TIMEOUT_MS", "2500")])
+            .collect();
+        assert_eq!(
+            config(&set).unwrap().start_timeout,
+            Duration::from_millis(2500)
+        );
+        for refused in ["0", "-1", "10s", ""] {
+            let vars: Vec<_> = VENDOR
+                .iter()
+                .copied()
+                .chain([("HSM_PROXY_START_TIMEOUT_MS", refused)])
+                .collect();
+            let error = config(&vars).unwrap_err();
+            assert!(
+                error.0.contains("HSM_PROXY_START_TIMEOUT_MS"),
+                "{refused}: {error}"
+            );
         }
     }
 

@@ -165,15 +165,60 @@ fn run(config: &Config) -> Result<(), String> {
     let pin = std::fs::read_to_string(&config.user_pin)
         .map_err(|e| format!("HSM_PROXY_USER_PIN_PATH {}: {e}", config.user_pin.display()))?;
     let user_pin = AuthPin::from(pin.trim_end_matches(['\n', '\r']));
-    let module = Module::load(&config.module).map_err(|e| e.to_string())?;
-    let hsm_info = module.describe().map_err(|e| e.to_string())?;
-    let pool = module
-        .pool(&config.token, &user_pin, config.sessions)
-        .map_err(|e| e.to_string())?;
-    // The module stays loaded to the end of the process: unloading it at exit gains nothing,
-    // and SoftHSM2 crashes in its exit handlers once it was unloaded after a logout. The
-    // sessions close when the pool goes; nothing is finalised before the process ends.
-    std::mem::forget(module);
+    log::info(
+        "opening the token",
+        &[
+            ("module", config.module.display().to_string().into()),
+            ("token", (&config.token).into()),
+            ("timeout_ms", millis(config.start_timeout).into()),
+        ],
+    );
+    // A module waits on its HSM without a bound of its own: p11-kit-client.so blocks in
+    // C_Initialize, reading the RPC handshake, for as long as the far end of its connection
+    // accepts and does not answer (TASK-483). A call blocked in a module cannot be cancelled
+    // and the module not initialised again beside it, so the start is bounded instead and
+    // the process ends; the platform starts it again with its back-off.
+    let (opened, open) = std::sync::mpsc::channel();
+    let (path, token, sessions) = (config.module.clone(), config.token.clone(), config.sessions);
+    std::thread::spawn(move || {
+        let result = (|| {
+            let module = Module::load(&path)?;
+            let hsm_info = module.describe()?;
+            let pool = module.pool(&token, &user_pin, sessions)?;
+            // The module stays loaded to the end of the process: unloading it at exit gains
+            // nothing, and SoftHSM2 crashes in its exit handlers once it was unloaded after a
+            // logout. The sessions close when the pool goes; nothing is finalised before the
+            // process ends.
+            std::mem::forget(module);
+            Ok::<_, ti_hsm_proxy::Error>((pool, hsm_info))
+        })();
+        let _ = opened.send(result);
+    });
+    let (pool, hsm_info) = match open.recv_timeout(config.start_timeout) {
+        Ok(Ok(opened)) => opened,
+        Ok(Err(ti_hsm_proxy::Error::NoToken(label))) => {
+            return Err(format!(
+                "no token labelled {label}: the HSM is not reachable through the module, or has \
+                 no such token"
+            ));
+        }
+        Ok(Err(e)) => {
+            return Err(format!(
+                "the HSM behind {} for token {}: {e}",
+                config.module.display(),
+                config.token
+            ));
+        }
+        Err(_) => {
+            return Err(format!(
+                "the HSM did not answer within {} ms (HSM_PROXY_START_TIMEOUT_MS): {} waits on \
+                 it for token {}",
+                millis(config.start_timeout),
+                config.module.display(),
+                config.token
+            ));
+        }
+    };
     let backend = Pkcs11Backend::new(pool, config.wait, config.iv, hsm_info.clone());
     let proxy = HsmProxy::start(backend, &config.keys).map_err(|e| e.to_string())?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -206,6 +251,11 @@ fn run(config: &Config) -> Result<(), String> {
             shutdown(),
         ))
         .map_err(|e| e.to_string())
+}
+
+#[cfg(feature = "grpc")]
+fn millis(duration: std::time::Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The listener of `listen`, with its TLS material read and checked (rules 17 and 29), and
