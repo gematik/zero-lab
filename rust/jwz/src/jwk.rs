@@ -21,12 +21,12 @@
  * find details in the "Readme" file.
  */
 
-//! JSON Web Keys (RFC 7517) and JWK Sets: EC, OKP, oct and RSA keys, the RFC 7638
+//! JSON Web Keys (RFC 7517) and JWK Sets: EC, oct and RSA keys, the RFC 7638
 //! thumbprint, and strict parsing (duplicate members, base64url).
 //!
 //! Parsing checks structure only; [`Jwk::check`] then checks a key against a
 //! [`Registry`]: that its curve is known for its key type and every component has the
-//! length RFC 7518 §6.2.1 / RFC 8037 §2 fixes. Whether the point is on the curve is the
+//! length RFC 7518 §6.2.1 fixes. Whether the point is on the curve is the
 //! crypto backend's check when the key is used. RSA keys are data only in milestone 1.
 
 use alloc::string::{String, ToString};
@@ -103,17 +103,6 @@ impl EcKey {
     }
 }
 
-/// An octet key pair (RFC 8037 §2): Ed25519, Ed448, X25519, X448.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OkpKey {
-    /// `crv`.
-    pub crv: String,
-    /// `x`, the public key.
-    pub x: Vec<u8>,
-    /// `d`, the private key.
-    pub d: Option<Secret>,
-}
-
 /// A symmetric key (RFC 7518 §6.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OctKey {
@@ -147,8 +136,6 @@ pub struct RsaKey {
 pub enum KeyMaterial {
     /// `kty` `EC`.
     Ec(EcKey),
-    /// `kty` `OKP`.
-    Okp(OkpKey),
     /// `kty` `oct`.
     Oct(OctKey),
     /// `kty` `RSA`.
@@ -234,17 +221,15 @@ impl Jwk {
     pub fn key_type(&self) -> KeyType {
         match self.material {
             KeyMaterial::Ec(_) => KeyType::EC,
-            KeyMaterial::Okp(_) => KeyType::OKP,
             KeyMaterial::Oct(_) => KeyType::OCT,
             KeyMaterial::Rsa(_) => KeyType::RSA,
         }
     }
 
-    /// The `crv`, for EC and OKP keys.
+    /// The `crv`, for EC keys.
     pub fn crv(&self) -> Option<&str> {
         match &self.material {
             KeyMaterial::Ec(k) => Some(&k.crv),
-            KeyMaterial::Okp(k) => Some(&k.crv),
             KeyMaterial::Oct(_) | KeyMaterial::Rsa(_) => None,
         }
     }
@@ -253,7 +238,6 @@ impl Jwk {
     pub fn is_private(&self) -> bool {
         match &self.material {
             KeyMaterial::Ec(k) => k.d.is_some(),
-            KeyMaterial::Okp(k) => k.d.is_some(),
             KeyMaterial::Oct(_) => true,
             KeyMaterial::Rsa(k) => k.private.is_some(),
         }
@@ -266,7 +250,7 @@ impl Jwk {
     /// [`ErrorCode::Json`], [`ErrorCode::DuplicateMember`], [`ErrorCode::Base64`],
     /// [`ErrorCode::MissingMember`], [`ErrorCode::InvalidMember`] (also for a `key_ops`
     /// that repeats a value or disagrees with `use`, RFC 7517 §4.3), or
-    /// [`ErrorCode::UnsupportedKeyType`] for a `kty` other than EC, OKP, oct and RSA.
+    /// [`ErrorCode::UnsupportedKeyType`] for a `kty` other than EC, oct and RSA.
     pub fn parse(text: &str) -> Result<Jwk, Error> {
         let members = json::parse_object(text.as_bytes(), "jwk")?;
         Jwk::from_members(&members)
@@ -279,11 +263,6 @@ impl Jwk {
                 crv: required_str(m, "crv")?.to_string(),
                 x: required_b64(m, "x")?,
                 y: required_b64(m, "y")?,
-                d: optional_secret(m, "d")?,
-            }),
-            "OKP" => KeyMaterial::Okp(OkpKey {
-                crv: required_str(m, "crv")?.to_string(),
-                x: required_b64(m, "x")?,
                 d: optional_secret(m, "d")?,
             }),
             "oct" => KeyMaterial::Oct(OctKey {
@@ -331,7 +310,7 @@ impl Jwk {
     }
 
     /// Checks the key against `registry`: a known curve for its key type and component
-    /// lengths as RFC 7518 §6.2.1.2 / §6.2.2.1 and RFC 8037 §2 fix them.
+    /// lengths as RFC 7518 §6.2.1.2 and §6.2.2.1 fix them.
     ///
     /// # Errors
     ///
@@ -362,14 +341,6 @@ impl Jwk {
                     exact(d.expose(), len, "d")?;
                 }
             }
-            KeyMaterial::Okp(k) => {
-                // RFC 8037 §2: x and d are the curve's raw key encodings.
-                let len = curve_len(&k.crv, KeyType::OKP)?;
-                exact(&k.x, len, "x")?;
-                if let Some(d) = &k.d {
-                    exact(d.expose(), len, "d")?;
-                }
-            }
             KeyMaterial::Oct(k) => {
                 if k.k.expose().is_empty() {
                     return Err(Error::new(ErrorCode::KeyLength, "k"));
@@ -390,10 +361,6 @@ impl Jwk {
     pub fn public(&self) -> Jwk {
         let material = match &self.material {
             KeyMaterial::Ec(k) => KeyMaterial::Ec(EcKey {
-                d: None,
-                ..k.clone()
-            }),
-            KeyMaterial::Okp(k) => KeyMaterial::Okp(OkpKey {
                 d: None,
                 ..k.clone()
             }),
@@ -418,13 +385,6 @@ impl Jwk {
                 put(&mut m, "crv", &k.crv);
                 put(&mut m, "x", &b64::encode(&k.x));
                 put(&mut m, "y", &b64::encode(&k.y));
-                if let Some(d) = &k.d {
-                    put(&mut m, "d", &b64::encode(d.expose()));
-                }
-            }
-            KeyMaterial::Okp(k) => {
-                put(&mut m, "crv", &k.crv);
-                put(&mut m, "x", &b64::encode(&k.x));
                 if let Some(d) = &k.d {
                     put(&mut m, "d", &b64::encode(d.expose()));
                 }
@@ -476,11 +436,6 @@ impl Jwk {
                 ("kty", "EC".to_string()),
                 ("x", b64::encode(&k.x)),
                 ("y", b64::encode(&k.y)),
-            ],
-            KeyMaterial::Okp(k) => alloc::vec![
-                ("crv", k.crv.clone()),
-                ("kty", "OKP".to_string()),
-                ("x", b64::encode(&k.x)),
             ],
             KeyMaterial::Oct(k) => {
                 alloc::vec![("k", b64::encode(k.k.expose())), ("kty", "oct".to_string()),]

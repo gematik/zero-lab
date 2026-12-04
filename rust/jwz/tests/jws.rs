@@ -21,7 +21,7 @@
  * find details in the "Readme" file.
  */
 
-//! JWS against RFC 7515 (A.1, A.3, A.7), RFC 7520 §4.4 and RFC 8037 A.4, the parsing
+//! JWS against RFC 7515 (A.1, A.3, A.7) and RFC 7520 §4.4, the parsing
 //! safety invariants (one test each), the negative matrix, the JSON serializations,
 //! async signing through the KMS double and x5c handling.
 #![cfg(all(feature = "crypto-rustcrypto", feature = "jws"))]
@@ -46,12 +46,6 @@ fn backend() -> Arc<RustCrypto> {
 
 fn strict() -> Policy {
     Profile::strict().policy
-}
-
-/// strict with the polymorphic `EdDSA` (RFC 8037), which RFC 9864 deprecates and strict
-/// no longer lists: for tests of EdDSA itself.
-fn eddsa() -> Policy {
-    Profile::strict().with(&jwz::profile::EDDSA).policy
 }
 
 fn code<T>(r: Result<T, jwz::Error>) -> Result<T, ErrorCode> {
@@ -85,22 +79,6 @@ fn rfc_7515_a_3_es256_compact() {
         verified.payload(),
         b"{\"iss\":\"joe\",\r\n \"exp\":1300819380,\r\n \"http://example.com/is_root\":true}"
     );
-}
-
-#[test]
-fn rfc_8037_a_4_eddsa_compact() {
-    let jwk = Jwk::parse(
-        r#"{"kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#,
-    )
-    .unwrap();
-    let registry = Registry::standard();
-    let key = SoftwareKey::from_jwk(&jwk, SignatureAlgorithm::EDDSA, &registry, backend()).unwrap();
-    let token = "eyJhbGciOiJFZERTQSJ9.RXhhbXBsZSBvZiBFZDI1NTE5IHNpZ25pbmc.hgyY0il_MGCjP0JzlnLWG1PPOt7-09PGcvMg3AIbQR6dWbhijcNR4ki4iylGjg5BhVsPt9g7sVvpAr_MuM0KAg";
-    let verified = Jws::parse(token, &eddsa(), &registry)
-        .unwrap()
-        .verify(&key)
-        .unwrap();
-    assert_eq!(verified.payload(), b"Example of Ed25519 signing");
 }
 
 #[cfg(feature = "hmac")]
@@ -222,14 +200,16 @@ fn invariant_none_unrepresentable() {
     }
 }
 
+#[cfg(feature = "hmac")]
 #[test]
 fn invariant_header_never_selects_the_algorithm() {
-    // A valid ES256 key cannot verify a token the header says is EdDSA, even if the
+    // A valid ES256 key cannot verify a token the header says is HS256, even if the
     // signature bytes were right: the key's own algorithm decides.
     let registry = Registry::standard();
-    let ed = SoftwareKey::generate(SignatureAlgorithm::ED25519, &registry, backend()).unwrap();
-    let token = jws::sign(b"x", HeaderParams::new(), &ed, &strict(), &registry).unwrap();
-    let parsed = Jws::parse(&token, &strict(), &registry).unwrap();
+    let policy = Profile::strict().with(&HMAC).policy;
+    let hs = SoftwareKey::generate(SignatureAlgorithm::HS256, &registry, backend()).unwrap();
+    let token = jws::sign(b"x", HeaderParams::new(), &hs, &policy, &registry).unwrap();
+    let parsed = Jws::parse(&token, &policy, &registry).unwrap();
     assert_eq!(
         code(parsed.verify(&es256_key())).err(),
         Some(ErrorCode::KeyMismatch)
@@ -407,10 +387,10 @@ fn rfc_7515_7_2_1_alg_protected_and_headers_disjoint() {
 fn rfc_7515_7_2_1_general_json_with_two_signers() {
     let registry = Registry::standard();
     let es = SoftwareKey::generate(SignatureAlgorithm::ES256, &registry, backend()).unwrap();
-    let ed = SoftwareKey::generate(SignatureAlgorithm::ED25519, &registry, backend()).unwrap();
+    let other = SoftwareKey::generate(SignatureAlgorithm::ES256, &registry, backend()).unwrap();
     let text = jws::json::sign(
         b"both",
-        &[(&es, HeaderParams::new()), (&ed, HeaderParams::new())],
+        &[(&es, HeaderParams::new()), (&other, HeaderParams::new())],
         &strict(),
         &registry,
     )
@@ -419,7 +399,7 @@ fn rfc_7515_7_2_1_general_json_with_two_signers() {
     let second = parsed.pop().unwrap();
     let first = parsed.pop().unwrap();
     assert_eq!(first.verify(&es).unwrap().payload(), b"both");
-    assert_eq!(second.verify(&ed).unwrap().payload(), b"both");
+    assert_eq!(second.verify(&other).unwrap().payload(), b"both");
 }
 
 // ---- async signing and x5c ----
@@ -685,14 +665,14 @@ fn rfc_7515_5_2_step_8_resolved_keys_are_candidates_the_signature_decides() {
                 .map(Jws::into_payload),
         )
     };
-    let okp = Jwk::parse(
-        r#"{"kty":"OKP","crv":"Ed25519","alg":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#,
+    let oct = Jwk::parse(
+        r#"{"kty":"oct","alg":"HS256","k":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#,
     )
     .unwrap();
     // The signer's key among others, after one of another type, verifies.
     assert_eq!(
         verify(Offered(Ok(vec![
-            okp.clone(),
+            oct.clone(),
             other.public_jwk(),
             signer.public_jwk()
         ]))),
@@ -700,7 +680,7 @@ fn rfc_7515_5_2_step_8_resolved_keys_are_candidates_the_signature_decides() {
     );
     // Only keys that do not verify, or none: refused.
     assert_eq!(
-        verify(Offered(Ok(vec![okp, other.public_jwk()]))),
+        verify(Offered(Ok(vec![oct, other.public_jwk()]))),
         Err(ErrorCode::VerificationFailed)
     );
     assert_eq!(
@@ -822,20 +802,19 @@ fn rfc_7515_4_1_4_a_key_without_a_kid_names_none_and_is_not_refused_for_one() {
 }
 
 /// RFC 8725 §3.1: the profile decides the algorithms, so jwz signs only what the
-/// profile it is given would verify: EdDSA under a profile of ES256 alone, HS256
+/// profile it is given would verify: ES256 under a profile that lists nothing, HS256
 /// under one without HMAC, RS256 (reserved, not implemented) under any, are refused
 /// before the key is asked, by every signing entry point.
 #[test]
 fn rfc_8725_3_1_signing_refuses_an_algorithm_the_profile_does_not_list() {
     let registry = Registry::standard();
-    let ed = SoftwareKey::generate(SignatureAlgorithm::EDDSA, &registry, backend()).unwrap();
     let es = es256_key();
-    let policy = es256_only();
+    let policy = Profile::new("nothing", 1).policy;
     assert_eq!(
         code(jws::sign(
             b"x",
             HeaderParams::new(),
-            &ed,
+            &es,
             &policy,
             &registry
         ))
@@ -846,7 +825,7 @@ fn rfc_8725_3_1_signing_refuses_an_algorithm_the_profile_does_not_list() {
         code(futures_lite::future::block_on(jws::sign_async(
             b"x",
             HeaderParams::new(),
-            &ed,
+            &es,
             &policy,
             &registry
         )))
@@ -856,14 +835,14 @@ fn rfc_8725_3_1_signing_refuses_an_algorithm_the_profile_does_not_list() {
     assert_eq!(
         code(jws::json::sign(
             b"x",
-            &[(&es, HeaderParams::new()), (&ed, HeaderParams::new())],
+            &[(&es, HeaderParams::new()), (&es, HeaderParams::new())],
             &policy,
             &registry
         ))
         .err(),
         Some(ErrorCode::PolicyViolation)
     );
-    assert!(jws::sign(b"x", HeaderParams::new(), &es, &policy, &registry).is_ok());
+    assert!(jws::sign(b"x", HeaderParams::new(), &es, &es256_only(), &registry).is_ok());
 
     let rsa = Stated {
         key: &es,
@@ -950,97 +929,6 @@ fn rfc_8725_3_1_a_key_on_a_curve_the_profile_does_not_list_is_refused() {
         Some(ErrorCode::PolicyViolation)
     );
     parsed().verify(&es).unwrap();
-
-    // EdDSA listed, Ed25519 not: the key's curve decides, by every path.
-    let ed = SoftwareKey::generate(SignatureAlgorithm::EDDSA, &registry, backend()).unwrap();
-    let mut eddsa_on_p256 = es256_only();
-    eddsa_on_p256
-        .signature_algorithms
-        .push(SignatureAlgorithm::EDDSA);
-    assert_eq!(
-        code(jws::sign(
-            b"x",
-            HeaderParams::new(),
-            &ed,
-            &eddsa_on_p256,
-            &registry
-        ))
-        .err(),
-        Some(ErrorCode::PolicyViolation)
-    );
-    let token = jws::sign(b"x", HeaderParams::new(), &ed, &eddsa(), &registry).unwrap();
-    let parsed = || Jws::parse(&token, &eddsa_on_p256, &registry).unwrap();
-    assert_eq!(
-        code(parsed().verify(&ed)).err(),
-        Some(ErrorCode::PolicyViolation)
-    );
-    let set = jwz::jwk::JwkSet {
-        keys: vec![ed.public_jwk()],
-    };
-    assert_eq!(
-        code(parsed().verify_with(&set, &registry, &backend())).err(),
-        Some(ErrorCode::VerificationFailed)
-    );
-    assert_eq!(
-        code(futures_lite::future::block_on(parsed().verify_with_async(
-            &set,
-            &registry,
-            &backend()
-        )))
-        .err(),
-        Some(ErrorCode::VerificationFailed)
-    );
-    // The same token and set under a profile that lists EdDSA on Ed25519 verify.
-    Jws::parse(&token, &eddsa(), &registry)
-        .unwrap()
-        .verify_with(&set, &registry, &backend())
-        .unwrap();
-}
-
-/// RFC 8037 §3.1: EdDSA's curve is the key's, and its algorithm registers none; a key
-/// that does not state its curve could be on any, and is refused.
-#[test]
-fn rfc_8037_3_1_an_eddsa_key_that_states_no_curve_is_refused() {
-    let registry = Registry::standard();
-    let ed = SoftwareKey::generate(SignatureAlgorithm::EDDSA, &registry, backend()).unwrap();
-    let silent = Stated {
-        key: &ed,
-        alg: SignatureAlgorithm::EDDSA,
-        curve: None,
-    };
-    assert_eq!(
-        code(jws::sign(
-            b"x",
-            HeaderParams::new(),
-            &silent,
-            &eddsa(),
-            &registry
-        ))
-        .err(),
-        Some(ErrorCode::PolicyViolation)
-    );
-    let token = jws::sign(b"x", HeaderParams::new(), &ed, &eddsa(), &registry).unwrap();
-    assert_eq!(
-        code(
-            Jws::parse(&token, &eddsa(), &registry)
-                .unwrap()
-                .verify(&silent)
-        )
-        .err(),
-        Some(ErrorCode::PolicyViolation)
-    );
-    // An ES256 key that states none is on ES256's registered curve, P-256.
-    let es = es256_key();
-    let quiet = Stated {
-        key: &es,
-        alg: SignatureAlgorithm::ES256,
-        curve: None,
-    };
-    let token = jws::sign(b"x", HeaderParams::new(), &quiet, &eddsa(), &registry).unwrap();
-    Jws::parse(&token, &eddsa(), &registry)
-        .unwrap()
-        .verify(&quiet)
-        .unwrap();
 }
 
 /// The host's own error behind a resolver's failure.
@@ -1099,94 +987,5 @@ fn rfc_7515_4_a_host_builds_a_header_from_json_as_a_token_has_it() {
     assert_eq!(keys.len(), 1);
     for text in [r#"{"kid":"a","kid":"b"}"#, "[]", "{"] {
         assert!(jwz::header::Header::parse(text).is_err(), "{text}");
-    }
-}
-
-/// RFC 9864 §2.2: `Ed25519` is EdDSA with the Ed25519 parameter set, a name that says its
-/// curve. The RFC 8037 example key signs and verifies under it; `Ed448` is registered
-/// but not implemented.
-#[test]
-fn rfc_9864_2_2_ed25519_signs_and_verifies_under_its_own_name() {
-    let registry = Registry::standard();
-    let jwk = Jwk::parse(
-        r#"{"kty":"OKP","crv":"Ed25519",
-            "d":"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
-            "x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#,
-    )
-    .unwrap();
-    let key =
-        SoftwareKey::from_jwk(&jwk, SignatureAlgorithm::ED25519, &registry, backend()).unwrap();
-    let token = jws::sign(b"x", HeaderParams::new(), &key, &strict(), &registry).unwrap();
-    let parsed = Jws::parse(&token, &strict(), &registry).unwrap();
-    assert_eq!(parsed.header().alg(), Some("Ed25519"));
-    assert_eq!(parsed.verify(&key).unwrap().payload(), b"x");
-    assert_eq!(
-        code(SoftwareKey::generate(
-            SignatureAlgorithm::ED448,
-            &registry,
-            backend()
-        ))
-        .err(),
-        Some(ErrorCode::UnsupportedAlgorithm)
-    );
-}
-
-/// RFC 9864 §5 and §7: a key's `alg` binds it to one algorithm. A JWK that says `Ed25519`
-/// is not made a key for `EdDSA` and the reverse; one that says neither serves either;
-/// `Ed25519` takes no key on another curve.
-#[test]
-fn rfc_9864_5_a_jwks_alg_binds_it_to_ed25519_or_eddsa() {
-    let registry = Registry::standard();
-    let make = |alg_member: Option<&str>, crv: &str, alg| {
-        let mut jwk = Jwk::parse(&format!(
-            r#"{{"kty":"OKP","crv":"{crv}","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}}"#
-        ))
-        .unwrap();
-        jwk.alg = alg_member.map(str::to_owned);
-        code(SoftwareKey::from_jwk(&jwk, alg, &registry, backend()).map(|_| ()))
-    };
-    let (ed25519, eddsa) = (SignatureAlgorithm::ED25519, SignatureAlgorithm::EDDSA);
-    assert_eq!(make(Some("Ed25519"), "Ed25519", ed25519), Ok(()));
-    assert_eq!(make(Some("EdDSA"), "Ed25519", eddsa), Ok(()));
-    assert_eq!(make(None, "Ed25519", ed25519), Ok(()));
-    assert_eq!(make(None, "Ed25519", eddsa), Ok(()));
-    assert_eq!(
-        make(Some("Ed25519"), "Ed25519", eddsa),
-        Err(ErrorCode::KeyMismatch)
-    );
-    assert_eq!(
-        make(Some("EdDSA"), "Ed25519", ed25519),
-        Err(ErrorCode::KeyMismatch)
-    );
-    assert!(make(None, "Ed448", ed25519).is_err());
-}
-
-/// RFC 9864 §4.1.2: the polymorphic `EdDSA` is deprecated. strict neither accepts nor
-/// signs it; a profile that must talk to an older peer lists it explicitly, and the
-/// interop profile has both names.
-#[test]
-fn rfc_9864_4_1_2_strict_neither_accepts_nor_signs_the_deprecated_eddsa() {
-    let registry = Registry::standard();
-    let ed = SoftwareKey::generate(SignatureAlgorithm::EDDSA, &registry, backend()).unwrap();
-    assert_eq!(
-        code(jws::sign(
-            b"x",
-            HeaderParams::new(),
-            &ed,
-            &strict(),
-            &registry
-        ))
-        .err(),
-        Some(ErrorCode::PolicyViolation)
-    );
-    let token = jws::sign(b"x", HeaderParams::new(), &ed, &eddsa(), &registry).unwrap();
-    assert_eq!(
-        code(Jws::parse(&token, &strict(), &registry)).err(),
-        Some(ErrorCode::PolicyViolation)
-    );
-    assert!(Jws::parse(&token, &eddsa(), &registry).is_ok());
-    let interop = Profile::rfc7518_interop(&registry).policy;
-    for alg in [SignatureAlgorithm::EDDSA, SignatureAlgorithm::ED25519] {
-        assert!(interop.signature_algorithms.contains(&alg), "{alg:?}");
     }
 }

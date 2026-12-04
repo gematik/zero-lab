@@ -36,8 +36,7 @@ use core::future::{Future, ready};
 use core::pin::Pin;
 
 use super::{
-    Aead, Backend, CryptoError, Ecdh, Ecdsa, EdDsa, Hash, KeyPair, KeyWrap, Mac, Rng, Sealed,
-    Zeroizing,
+    Aead, Backend, CryptoError, Ecdh, Ecdsa, Hash, KeyPair, KeyWrap, Mac, Rng, Sealed, Zeroizing,
 };
 use crate::jwa::{ContentEncryptionAlgorithm, Curve, HashAlgorithm};
 
@@ -85,25 +84,6 @@ pub trait AsyncEcdsa {
         rng: &'a dyn Rng,
     ) -> BoxFuture<'a, Result<Vec<u8>, CryptoError>>;
     /// See [`Ecdsa::verify`].
-    fn verify<'a>(
-        &'a self,
-        public: &'a [u8],
-        msg: &'a [u8],
-        sig: &'a [u8],
-    ) -> BoxFuture<'a, Result<(), CryptoError>>;
-}
-
-/// Async [`EdDsa`].
-pub trait AsyncEdDsa {
-    /// The curve.
-    fn curve(&self) -> Curve;
-    /// See [`EdDsa::sign`].
-    fn sign<'a>(
-        &'a self,
-        secret: &'a [u8],
-        msg: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<u8>, CryptoError>>;
-    /// See [`EdDsa::verify`].
     fn verify<'a>(
         &'a self,
         public: &'a [u8],
@@ -178,8 +158,6 @@ pub trait AsyncBackend {
     fn mac_async(&self, alg: HashAlgorithm) -> Option<Box<dyn AsyncMac + '_>>;
     /// See [`Backend::ecdsa`].
     fn ecdsa_async(&self, curve: Curve) -> Option<Box<dyn AsyncEcdsa + '_>>;
-    /// See [`Backend::eddsa`].
-    fn eddsa_async(&self, curve: Curve) -> Option<Box<dyn AsyncEdDsa + '_>>;
     /// See [`Backend::ecdh`].
     fn ecdh_async(&self, curve: Curve) -> Option<Box<dyn AsyncEcdh + '_>>;
     /// See [`Backend::aead`].
@@ -235,27 +213,6 @@ impl<T: Ecdsa + ?Sized> AsyncEcdsa for Blocking<'_, T> {
         rng: &'a dyn Rng,
     ) -> BoxFuture<'a, Result<Vec<u8>, CryptoError>> {
         Box::pin(ready(self.0.sign(secret, msg, rng)))
-    }
-    fn verify<'a>(
-        &'a self,
-        public: &'a [u8],
-        msg: &'a [u8],
-        sig: &'a [u8],
-    ) -> BoxFuture<'a, Result<(), CryptoError>> {
-        Box::pin(ready(self.0.verify(public, msg, sig)))
-    }
-}
-
-impl<T: EdDsa + ?Sized> AsyncEdDsa for Blocking<'_, T> {
-    fn curve(&self) -> Curve {
-        self.0.curve()
-    }
-    fn sign<'a>(
-        &'a self,
-        secret: &'a [u8],
-        msg: &'a [u8],
-    ) -> BoxFuture<'a, Result<Vec<u8>, CryptoError>> {
-        Box::pin(ready(self.0.sign(secret, msg)))
     }
     fn verify<'a>(
         &'a self,
@@ -344,10 +301,6 @@ impl<B: Backend> AsyncBackend for B {
         let ecdsa = self.ecdsa(curve)?;
         Some(Box::new(Blocking(ecdsa)))
     }
-    fn eddsa_async(&self, curve: Curve) -> Option<Box<dyn AsyncEdDsa + '_>> {
-        let eddsa = self.eddsa(curve)?;
-        Some(Box::new(Blocking(eddsa)))
-    }
     fn ecdh_async(&self, curve: Curve) -> Option<Box<dyn AsyncEcdh + '_>> {
         let ecdh = self.ecdh(curve)?;
         Some(Box::new(Blocking(ecdh)))
@@ -399,9 +352,6 @@ mod tests {
         fn ecdsa(&self, _: Curve) -> Option<&dyn Ecdsa> {
             None
         }
-        fn eddsa(&self, _: Curve) -> Option<&dyn EdDsa> {
-            None
-        }
         fn ecdh(&self, _: Curve) -> Option<&dyn Ecdh> {
             None
         }
@@ -435,10 +385,6 @@ mod tests {
         assert_eq!(
             backend.ecdsa_async(Curve::P256).unwrap().curve(),
             Curve::P256
-        );
-        assert_eq!(
-            backend.eddsa_async(Curve::ED25519).unwrap().curve(),
-            Curve::ED25519
         );
         assert_eq!(
             backend.ecdh_async(Curve::P256).unwrap().curve(),

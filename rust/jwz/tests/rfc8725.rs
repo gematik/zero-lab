@@ -96,27 +96,34 @@ fn rewrite_header(token: &str, edit: impl FnOnce(&mut Value)) -> String {
 }
 
 /// RFC 8725 §3.1: each key is used with exactly one algorithm, checked when it is used.
-/// An ES256 key does not verify a token accepted as Ed25519; a JWK published for `EdDSA`
-/// is neither made an Ed25519 key nor offered by a JWK Set for one; a shared key published
-/// for `A128KW` does not decrypt a `dir` JWE, though its bytes would.
+/// A JWK published for `ES384` is neither made an ES256 key nor offered by a JWK Set for
+/// one, though it is on P-256 and its bytes would verify; with the `hmac` feature, an
+/// ES256 key does not verify a token accepted as HS256; a shared key published for
+/// `A128KW` does not decrypt a `dir` JWE, though its bytes would.
 #[test]
 fn rfc_8725_3_1_a_key_is_used_only_with_its_one_algorithm() {
     let registry = Registry::standard();
-    let ed = SoftwareKey::generate(SignatureAlgorithm::ED25519, &registry, backend()).unwrap();
-    let token = jws::sign(b"x", HeaderParams::new(), &ed, &strict(), &registry).unwrap();
+    let es = SoftwareKey::generate(SignatureAlgorithm::ES256, &registry, backend()).unwrap();
+    let token = jws::sign(b"x", HeaderParams::new(), &es, &strict(), &registry).unwrap();
     let parsed = || Jws::parse(&token, &strict(), &registry).unwrap();
-    assert_eq!(
-        code(parsed().verify(&es256())).err(),
-        Some(ErrorCode::KeyMismatch)
-    );
-    assert!(parsed().verify(&ed).is_ok());
+    assert!(parsed().verify(&es).is_ok());
+    #[cfg(feature = "hmac")]
+    {
+        let policy = Profile::strict().with(&jwz::profile::HMAC).policy;
+        let hs = SoftwareKey::generate(SignatureAlgorithm::HS256, &registry, backend()).unwrap();
+        let token = jws::sign(b"x", HeaderParams::new(), &hs, &policy, &registry).unwrap();
+        assert_eq!(
+            code(Jws::parse(&token, &policy, &registry).unwrap().verify(&es)).err(),
+            Some(ErrorCode::KeyMismatch)
+        );
+    }
 
-    let mut published = ed.public_jwk();
-    published.alg = Some("EdDSA".into());
+    let mut published = es.public_jwk();
+    published.alg = Some("ES384".into());
     assert_eq!(
         code(SoftwareKey::from_jwk(
             &published,
-            SignatureAlgorithm::ED25519,
+            SignatureAlgorithm::ES256,
             &registry,
             backend()
         ))
@@ -356,12 +363,11 @@ fn rfc_8725_3_1_a_resolved_key_that_names_no_alg_is_not_used() {
         jwk.alg = None;
         jwk
     };
-    let ed = SoftwareKey::generate(SignatureAlgorithm::ED25519, &registry, backend()).unwrap();
     let ec = es256();
     // HS256 exists only with the hmac feature, which is off by default.
     #[cfg(feature = "hmac")]
     let hs256 = SoftwareKey::generate(SignatureAlgorithm::HS256, &registry, backend()).unwrap();
-    let cases = [(&ed, strict()), (&ec, strict())].into_iter();
+    let cases = [(&ec, strict())].into_iter();
     #[cfg(feature = "hmac")]
     let cases = cases.chain([(
         &hs256,
@@ -408,7 +414,13 @@ fn draft_ietf_oauth_rfc8725bis_10_3_1_algorithms_are_an_allowlist_matched_exactl
     for alg in ["es256", "Es256", "ES256 ", "noNE", "none"] {
         assert_eq!(check(alg), Err(ErrorCode::UnsupportedAlgorithm), "{alg}");
     }
-    assert_eq!(check("EdDSA"), Err(ErrorCode::PolicyViolation));
+    // HS256 is a name strict does not list; without the hmac feature it is reserved.
+    let unlisted = if cfg!(feature = "hmac") {
+        ErrorCode::PolicyViolation
+    } else {
+        ErrorCode::UnsupportedAlgorithm
+    };
+    assert_eq!(check("HS256"), Err(unlisted));
 }
 
 /// A signer that claims the algorithm `none`; whatever it would sign is never asked for.
@@ -455,9 +467,9 @@ fn rfc_8725_3_2_none_is_neither_consumed_nor_produced() {
     );
 }
 
-/// RFC 8725 §3.2: only current algorithms. `strict` lists ES256 and Ed25519 and refuses
-/// HMAC and the polymorphic `EdDSA` (draft-ietf-oauth-rfc8725bis-10 §3.2: fully specified
-/// names are preferred); RSA PKCS #1 v1.5 key encryption (`RSA1_5`) is not implemented, so
+/// RFC 8725 §3.2: only current algorithms. `strict` lists ES256 and refuses HMAC; the
+/// Edwards-curve names (`EdDSA`, `Ed25519`, `Ed448`) are not algorithms jwz knows at
+/// all; RSA PKCS #1 v1.5 key encryption (`RSA1_5`) is not implemented, so
 /// no profile accepts it; an ECDSA signature is deterministic (RFC 6979), so the same
 /// input signs the same.
 #[test]
@@ -465,11 +477,11 @@ fn rfc_8725_3_2_strict_allows_only_current_algorithms() {
     let registry = Registry::standard();
     let check = |alg: &str| code(strict().check_jws(&header(&json!({ "alg": alg })), &registry));
     assert_eq!(check("ES256"), Ok(SignatureAlgorithm::ES256));
-    assert_eq!(check("Ed25519"), Ok(SignatureAlgorithm::ED25519));
-    for alg in [
-        "HS256", "HS384", "HS512", "EdDSA", "RS256", "PS256", "ES384",
-    ] {
+    for alg in ["HS256", "HS384", "HS512", "RS256", "PS256", "ES384"] {
         assert!(check(alg).is_err(), "{alg}");
+    }
+    for alg in ["EdDSA", "Ed25519", "Ed448"] {
+        assert_eq!(check(alg), Err(ErrorCode::UnsupportedAlgorithm), "{alg}");
     }
     let rsa1_5 = with_header(&json!({"alg": "RSA1_5", "enc": "A128GCM"}), 5);
     assert_eq!(

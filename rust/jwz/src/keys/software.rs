@@ -35,7 +35,7 @@ use crate::jwa::{
     ContentEncryptionAlgorithm, Curve, HashAlgorithm, KeyEncryptionAlgorithm, KeyManagementMode,
     KeyType, Registry, SignatureAlgorithm, Support,
 };
-use crate::jwk::{EcKey, Jwk, KeyMaterial, KeyPurpose, OctKey, OkpKey, Secret};
+use crate::jwk::{EcKey, Jwk, KeyMaterial, KeyPurpose, OctKey, Secret};
 
 /// A JWS key in memory, bound to one algorithm.
 pub struct SoftwareKey<B: Backend> {
@@ -47,11 +47,6 @@ pub struct SoftwareKey<B: Backend> {
 
 enum Kind {
     Ecdsa {
-        curve: Curve,
-        public: Vec<u8>,
-        secret: Option<Secret>,
-    },
-    EdDsa {
         curve: Curve,
         public: Vec<u8>,
         secret: Option<Secret>,
@@ -86,15 +81,13 @@ impl<B: Backend> SoftwareKey<B> {
             .ok_or(UNSUPPORTED)?;
         jwk.check(registry)?;
         jwk.require(KeyPurpose::Signature)?;
-        // RFC 7517 §4.4: a key that names its algorithm is only for that algorithm;
-        // RFC 9864 §5, §7: so one whose alg is Ed25519 is no key for EdDSA, nor the reverse.
+        // RFC 7517 §4.4: a key that names its algorithm is only for that algorithm.
         if jwk.key_type() != entry.key_type || jwk.alg.as_deref().is_some_and(|a| a != alg.as_str())
         {
             return Err(MISMATCH);
         }
         let kind = match &jwk.material {
             KeyMaterial::Ec(k) => ecdsa_kind(k, entry.curve, registry, backend.as_ref())?,
-            KeyMaterial::Okp(k) => eddsa_kind(k, entry.curve, registry, backend.as_ref())?,
             KeyMaterial::Oct(k) => hmac_kind(k, entry.hash, backend.as_ref())?,
             KeyMaterial::Rsa(_) => return Err(UNSUPPORTED),
         };
@@ -126,18 +119,6 @@ impl<B: Backend> SoftwareKey<B> {
             let ecdsa = backend.ecdsa(curve).ok_or(UNSUPPORTED)?;
             let (secret, public) = random_scalar(backend.as_ref(), len, |s| ecdsa.public_key(s))?;
             Kind::Ecdsa {
-                curve,
-                public,
-                secret: Some(secret),
-            }
-        } else if entry.key_type == KeyType::OKP {
-            // A fully specified algorithm names its curve (RFC 9864 §2.2); the polymorphic
-            // EdDSA takes it from the key, and generated keys are Ed25519.
-            let curve = entry.curve.unwrap_or(Curve::ED25519);
-            let len = coordinate_len(registry, curve)?;
-            let eddsa = backend.eddsa(curve).ok_or(UNSUPPORTED)?;
-            let (secret, public) = random_scalar(backend.as_ref(), len, |s| eddsa.public_key(s))?;
-            Kind::EdDsa {
                 curve,
                 public,
                 secret: Some(secret),
@@ -180,15 +161,6 @@ impl<B: Backend> SoftwareKey<B> {
                 d: secret.clone(),
                 ..EcKey::from_point(curve.as_str(), public)
             }),
-            Kind::EdDsa {
-                curve,
-                public,
-                secret,
-            } => KeyMaterial::Okp(OkpKey {
-                crv: curve.as_str().into(),
-                x: public.clone(),
-                d: secret.clone(),
-            }),
             Kind::Hmac { key, .. } => KeyMaterial::Oct(OctKey { k: key.clone() }),
         };
         let mut jwk = Jwk::new(material);
@@ -210,7 +182,7 @@ impl<B: Backend> JwsKey for SoftwareKey<B> {
 
     fn curve(&self) -> Option<Curve> {
         match &self.kind {
-            Kind::Ecdsa { curve, .. } | Kind::EdDsa { curve, .. } => Some(*curve),
+            Kind::Ecdsa { curve, .. } => Some(*curve),
             Kind::Hmac { .. } => None,
         }
     }
@@ -232,15 +204,6 @@ impl<B: Backend> signature::Signer<Signature> for SoftwareKey<B> {
                     .ok_or(UNSUPPORTED)
                     .map_err(to_signature_error)?;
                 ecdsa.sign(secret.expose(), msg, self.backend.rng())
-            }
-            Kind::EdDsa { curve, secret, .. } => {
-                let secret = secret.as_ref().ok_or(missing).map_err(to_signature_error)?;
-                let eddsa = self
-                    .backend
-                    .eddsa(*curve)
-                    .ok_or(UNSUPPORTED)
-                    .map_err(to_signature_error)?;
-                eddsa.sign(secret.expose(), msg)
             }
             Kind::Hmac { hash, key } => {
                 let mac = self
@@ -265,11 +228,6 @@ impl<B: Backend> signature::Verifier<Signature> for SoftwareKey<B> {
                 .ecdsa(*curve)
                 .ok_or(CryptoError::Unsupported)
                 .and_then(|ecdsa| ecdsa.verify(public, msg, sig.as_bytes())),
-            Kind::EdDsa { curve, public, .. } => self
-                .backend
-                .eddsa(*curve)
-                .ok_or(CryptoError::Unsupported)
-                .and_then(|eddsa| eddsa.verify(public, msg, sig.as_bytes())),
             // RFC 7518 §3.2: compare the MAC in constant time (Mac::verify does).
             Kind::Hmac { hash, key } => self
                 .backend
@@ -549,31 +507,6 @@ fn ecdsa_kind<B: Backend>(
     Ok(Kind::Ecdsa {
         curve,
         public,
-        secret: k.d.clone(),
-    })
-}
-
-fn eddsa_kind<B: Backend>(
-    k: &OkpKey,
-    expected: Option<Curve>,
-    registry: &Registry,
-    backend: &B,
-) -> Result<Kind, Error> {
-    // RFC 8037 §3.1: EdDSA takes its curve from the key; X25519/X448 do not sign. A fully
-    // specified algorithm (RFC 9864 §2.2) names its curve, and the key must be on it.
-    let curve = registry.curve(&k.crv).map(|e| e.crv).ok_or(MISMATCH)?;
-    if expected.is_some_and(|expected| expected != curve) {
-        return Err(MISMATCH);
-    }
-    let eddsa = backend.eddsa(curve).ok_or(MISMATCH)?;
-    if let Some(d) = &k.d
-        && eddsa.public_key(d.expose())? != k.x
-    {
-        return Err(MISMATCH);
-    }
-    Ok(Kind::EdDsa {
-        curve,
-        public: k.x.clone(),
         secret: k.d.clone(),
     })
 }

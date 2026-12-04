@@ -37,7 +37,7 @@ static REGISTRY: LazyLock<Registry> = LazyLock::new(Registry::standard);
 static POLICY: LazyLock<Policy> = LazyLock::new(|| Profile::rfc7518_interop(&REGISTRY).policy);
 static KEY: LazyLock<SoftwareKey<RustCrypto>> = LazyLock::new(|| {
     SoftwareKey::generate(
-        SignatureAlgorithm::EDDSA,
+        SignatureAlgorithm::ES256,
         &REGISTRY,
         Arc::new(RustCrypto::new()),
     )

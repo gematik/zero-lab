@@ -22,7 +22,7 @@
  */
 
 //! The cryptographic primitives jwz uses, as traits: [`Rng`], [`Hash`], [`Mac`],
-//! [`Ecdsa`], [`EdDsa`], [`Ecdh`], [`Aead`] and [`KeyWrap`], gathered by a [`Backend`].
+//! [`Ecdsa`], [`Ecdh`], [`Aead`] and [`KeyWrap`], gathered by a [`Backend`].
 //!
 //! Nothing in jwz calls a cryptographic library directly; JWS, JWE and keys reach every
 //! primitive through these traits, and a backend supplies them. The pure-Rust backend
@@ -33,8 +33,7 @@
 //!
 //! The traits work on bytes in the JOSE encodings: public EC keys as SEC1 uncompressed
 //! points, EC private keys as big-endian scalars, ECDSA signatures as `r || s`
-//! (RFC 7518 §3.4), Edwards keys and signatures as RFC 8032 bytes. Secret outputs come
-//! back in [`Zeroizing`] buffers.
+//! (RFC 7518 §3.4). Secret outputs come back in [`Zeroizing`] buffers.
 //!
 //! The Concat KDF of ECDH-ES (RFC 7518 §4.6.2) is not a backend primitive: jwz
 //! implements it once, over the backend's [`Hash`], so the code that turns a shared
@@ -155,30 +154,6 @@ pub trait Ecdsa {
     fn verify(&self, public: &[u8], msg: &[u8], sig: &[u8]) -> Result<(), CryptoError>;
 }
 
-/// EdDSA (RFC 8032) on one curve.
-pub trait EdDsa {
-    /// The curve (`Ed25519`).
-    fn curve(&self) -> Curve;
-    /// The public key of the private key `secret`.
-    ///
-    /// # Errors
-    ///
-    /// [`CryptoError::InvalidKey`] for a secret of the wrong length.
-    fn public_key(&self, secret: &[u8]) -> Result<Vec<u8>, CryptoError>;
-    /// Signs `msg`.
-    ///
-    /// # Errors
-    ///
-    /// [`CryptoError::InvalidKey`] for a secret of the wrong length.
-    fn sign(&self, secret: &[u8], msg: &[u8]) -> Result<Vec<u8>, CryptoError>;
-    /// Verifies `sig` over `msg` under `public`.
-    ///
-    /// # Errors
-    ///
-    /// [`CryptoError::InvalidKey`] or [`CryptoError::VerificationFailed`].
-    fn verify(&self, public: &[u8], msg: &[u8], sig: &[u8]) -> Result<(), CryptoError>;
-}
-
 /// A freshly generated key pair, for the ephemeral key of ECDH-ES.
 pub struct KeyPair {
     /// The private scalar.
@@ -274,8 +249,6 @@ pub trait Backend {
     fn mac(&self, alg: HashAlgorithm) -> Option<&dyn Mac>;
     /// ECDSA on `curve`.
     fn ecdsa(&self, curve: Curve) -> Option<&dyn Ecdsa>;
-    /// EdDSA on `curve`.
-    fn eddsa(&self, curve: Curve) -> Option<&dyn EdDsa>;
     /// ECDH on `curve`.
     fn ecdh(&self, curve: Curve) -> Option<&dyn Ecdh>;
     /// The content cipher `enc`.

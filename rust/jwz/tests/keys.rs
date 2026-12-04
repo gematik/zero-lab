@@ -21,8 +21,8 @@
  * find details in the "Readme" file.
  */
 
-//! JWK and keys against the RFC examples (RFC 7515 A.1/A.3, RFC 7517 A, RFC 7638 §3.1,
-//! RFC 8037 A), the key-binding rules, and the HSM and KMS seams.
+//! JWK and keys against the RFC examples (RFC 7515 A.1/A.3, RFC 7517 A, RFC 7638 §3.1),
+//! the key-binding rules, and the HSM and KMS seams.
 #![cfg(feature = "crypto-rustcrypto")]
 
 use std::sync::Arc;
@@ -73,37 +73,6 @@ fn rfc_7638_3_1_thumbprint_of_the_rsa_example() {
         set.keys[1].thumbprint(sha256),
         "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
     );
-}
-
-const RFC8037_A1: &str = r#"{"kty":"OKP","crv":"Ed25519",
-  "d":"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A",
-  "x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#;
-
-#[test]
-fn rfc_8037_a_3_thumbprint_and_a_4_signature() {
-    let jwk = Jwk::parse(RFC8037_A1).unwrap();
-    let backend = backend();
-    let sha256 = backend.hash(HashAlgorithm::Sha256).unwrap();
-    assert_eq!(
-        jwk.thumbprint(sha256),
-        "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k"
-    );
-    let key = SoftwareKey::from_jwk(
-        &jwk,
-        SignatureAlgorithm::EDDSA,
-        &Registry::standard(),
-        backend,
-    )
-    .unwrap();
-    let input = b"eyJhbGciOiJFZERTQSJ9.RXhhbXBsZSBvZiBFZDI1NTE5IHNpZ25pbmc";
-    let expected = b64(
-        "hgyY0il_MGCjP0JzlnLWG1PPOt7-09PGcvMg3AIbQR6dWbhijcNR4ki4iylGjg5BhVsPt9g7sVvpAr_MuM0KAg",
-    );
-    // Ed25519 is deterministic: the signature must be the RFC's exactly.
-    let signature = jwz::keys::Signer::try_sign(&key, input).unwrap();
-    assert_eq!(signature.as_bytes(), expected);
-    assert_eq!(Vec::<u8>::from(signature), expected);
-    key.verify(input, &Signature::from(expected)).unwrap();
 }
 
 const RFC7515_A3_KEY: &str = r#"{"kty":"EC","crv":"P-256",
@@ -185,11 +154,7 @@ fn rfc_7517_4_4_a_key_is_bound_to_its_algorithm() {
             .map(|_| ())
             .map_err(|e| e.code())
     };
-    // An EC key is not an EdDSA key, and reserved algorithms are refused.
-    assert_eq!(
-        err(&ec, SignatureAlgorithm::EDDSA),
-        Err(ErrorCode::KeyMismatch)
-    );
+    // Reserved algorithms are refused.
     assert_eq!(
         err(&ec, SignatureAlgorithm::ES384),
         Err(ErrorCode::UnsupportedAlgorithm)
@@ -266,28 +231,27 @@ fn private_material_never_shows_in_debug_output() {
 #[test]
 fn generated_keys_round_trip_through_their_jwk() {
     let registry = Registry::standard();
-    for alg in [SignatureAlgorithm::ES256, SignatureAlgorithm::EDDSA] {
-        let key = SoftwareKey::generate(alg, &registry, backend())
-            .unwrap()
-            .with_kid("k1");
-        let sig = jwz::keys::Signer::try_sign(&key, b"msg").unwrap();
-        let public = key.public_jwk();
-        assert!(!public.is_private());
-        let parsed = Jwk::parse(&public.to_json()).unwrap();
-        assert_eq!(parsed, public);
-        let verifier = SoftwareKey::from_jwk(&parsed, alg, &registry, backend()).unwrap();
-        verifier.verify(b"msg", &sig).unwrap();
-        assert_eq!(
-            verifier.verify(b"other", &sig).map_err(|e| e.code()),
-            Err(ErrorCode::VerificationFailed)
-        );
-        assert_eq!(jwz::keys::JwsKey::key_id(&verifier), Some("k1"));
-        // A public key cannot sign.
-        assert_eq!(
-            jwz::keys::Signer::try_sign(&verifier, b"msg").map_err(|e| e.code()),
-            Err(ErrorCode::MissingPrivateKey)
-        );
-    }
+    let alg = SignatureAlgorithm::ES256;
+    let key = SoftwareKey::generate(alg, &registry, backend())
+        .unwrap()
+        .with_kid("k1");
+    let sig = jwz::keys::Signer::try_sign(&key, b"msg").unwrap();
+    let public = key.public_jwk();
+    assert!(!public.is_private());
+    let parsed = Jwk::parse(&public.to_json()).unwrap();
+    assert_eq!(parsed, public);
+    let verifier = SoftwareKey::from_jwk(&parsed, alg, &registry, backend()).unwrap();
+    verifier.verify(b"msg", &sig).unwrap();
+    assert_eq!(
+        verifier.verify(b"other", &sig).map_err(|e| e.code()),
+        Err(ErrorCode::VerificationFailed)
+    );
+    assert_eq!(jwz::keys::JwsKey::key_id(&verifier), Some("k1"));
+    // A public key cannot sign.
+    assert_eq!(
+        jwz::keys::Signer::try_sign(&verifier, b"msg").map_err(|e| e.code()),
+        Err(ErrorCode::MissingPrivateKey)
+    );
 }
 
 #[test]
@@ -454,47 +418,6 @@ fn rfc_6979_3_2_es256_signs_deterministically() {
     }
 }
 
-/// RFC 8032 §7.1 TEST 1: the public key of the secret and the signature of the empty
-/// message.
-#[test]
-fn rfc_8032_5_1_ed25519_test_1() {
-    let backend = backend();
-    let ed25519 = backend.eddsa(jwz::jwa::Curve::ED25519).unwrap();
-    let secret = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
-    let public = hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
-    let signature = hex(
-        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155
-         5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
-    );
-    assert_eq!(ed25519.public_key(&secret).unwrap(), public);
-    assert_eq!(ed25519.sign(&secret, b"").unwrap(), signature);
-    ed25519.verify(&public, b"", &signature).unwrap();
-}
-
-/// RFC 8032 §5.1.7: the S half of a signature must be below the group order L; S + L
-/// satisfies the same equation but is not the signature.
-#[test]
-fn rfc_8032_5_1_7_s_not_below_l_is_refused() {
-    let backend = backend();
-    let ed25519 = backend.eddsa(jwz::jwa::Curve::ED25519).unwrap();
-    let secret = hex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
-    let public = ed25519.public_key(&secret).unwrap();
-    let mut signature = ed25519.sign(&secret, b"msg").unwrap();
-    // L = 2^252 + 27742317777372353535851937790883648493, little-endian.
-    let l = hex("edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010");
-    let mut carry = 0u16;
-    for (s, l) in signature[32..].iter_mut().zip(&l) {
-        let sum = u16::from(*s) + u16::from(*l) + carry;
-        *s = sum.to_le_bytes()[0];
-        carry = sum >> 8;
-    }
-    assert_eq!(carry, 0);
-    assert_eq!(
-        ed25519.verify(&public, b"msg", &signature),
-        Err(jwz::crypto::CryptoError::VerificationFailed)
-    );
-}
-
 /// The signature is `r || s`, 32 bytes each; DER or any other length is refused.
 #[test]
 fn rfc_7518_3_4_es256_signature_is_r_and_s_of_32_bytes_each() {
@@ -546,7 +469,8 @@ fn rfc_7517_4_1_kty_is_required_and_case_sensitive() {
     }
 }
 
-/// RFC 8037 §2 adds `OKP` to the three key types; anything else is not a key jwz reads.
+/// EC, RSA and oct are the key types jwz reads; anything else, the octet key pairs of
+/// Edwards and Montgomery curves (`OKP`) among them, is not a key jwz reads.
 #[test]
 fn rfc_7518_6_1_ec_rsa_and_oct_are_the_key_types() {
     use jwz::jwa::KeyType;
@@ -557,14 +481,20 @@ fn rfc_7518_6_1_ec_rsa_and_oct_are_the_key_types() {
         ),
         (r#"{"kty":"RSA","n":"AQ","e":"AQAB"}"#, KeyType::RSA),
         (r#"{"kty":"oct","k":"AQ"}"#, KeyType::OCT),
-        (r#"{"kty":"OKP","crv":"Ed25519","x":"AA"}"#, KeyType::OKP),
     ] {
         assert_eq!(Jwk::parse(text).unwrap().key_type(), kty, "{text}");
     }
-    assert_eq!(
-        Jwk::parse(r#"{"kty":"AKP","pub":"AA"}"#).map_err(|e| e.code()),
-        Err(ErrorCode::UnsupportedKeyType)
-    );
+    for text in [
+        r#"{"kty":"AKP","pub":"AA"}"#,
+        r#"{"kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#,
+        r#"{"kty":"OKP","crv":"X25519","x":"AA"}"#,
+    ] {
+        assert_eq!(
+            Jwk::parse(text).map_err(|e| e.code()),
+            Err(ErrorCode::UnsupportedKeyType),
+            "{text}"
+        );
+    }
 }
 
 #[test]
@@ -816,7 +746,7 @@ fn rfc_7518_6_3_2_crt_parameters_come_together_or_not_at_all() {
 }
 
 /// The public key of a private RSA key keeps `n` and `e` and drops `d` with the CRT
-/// parameters; RFC 7518 §6.2.2 and RFC 8037 §2 likewise for the `d` of EC and OKP keys.
+/// parameters; RFC 7518 §6.2.2 likewise for the `d` of EC keys.
 #[test]
 fn rfc_7518_6_3_2_the_public_key_holds_no_private_member() {
     let rsa = Jwk::parse(
@@ -828,14 +758,12 @@ fn rfc_7518_6_3_2_the_public_key_holds_no_private_member() {
         rsa.public(),
         Jwk::parse(r#"{"kty":"RSA","n":"AQ","e":"AQAB","kid":"r"}"#).unwrap()
     );
-    for text in [RFC7515_A3_KEY, RFC8037_A1] {
-        let key = Jwk::parse(text).unwrap();
-        assert!(key.is_private(), "{text}");
-        assert!(!key.public().is_private(), "{text}");
-    }
+    let ec = Jwk::parse(RFC7515_A3_KEY).unwrap();
+    assert!(ec.is_private());
+    assert!(!ec.public().is_private());
 }
 
-/// RFC 7518 §6.2.1.1 and RFC 8037 §2: a `crv` names a curve of one key type; the same
+/// RFC 7518 §6.2.1.1: a `crv` names a curve of one key type; the same
 /// name under another `kty` is no curve at all.
 #[test]
 fn rfc_7518_6_2_1_1_a_crv_is_a_curve_of_its_key_type_only() {
@@ -846,11 +774,7 @@ fn rfc_7518_6_2_1_1_a_crv_is_a_curve_of_its_key_type_only() {
         curve_for(&registry, "P-256", KeyType::EC),
         Some(Curve::P256)
     );
-    assert_eq!(curve_for(&registry, "P-256", KeyType::OKP), None);
-    assert_eq!(
-        curve_for(&registry, "Ed25519", KeyType::OKP),
-        Some(Curve::ED25519)
-    );
+    assert_eq!(curve_for(&registry, "P-256", KeyType::OCT), None);
     assert_eq!(curve_for(&registry, "Ed25519", KeyType::EC), None);
     assert_eq!(curve_for(&registry, "P-257", KeyType::EC), None);
 }
@@ -889,65 +813,6 @@ fn rfc_7638_3_2_only_the_required_public_members_count() {
         k.crv = "P-384".into();
     }
     assert_ne!(other.thumbprint(sha256), thumbprint);
-}
-
-#[test]
-fn rfc_8037_2_okp_keys_have_the_raw_length_of_their_curve() {
-    let registry = Registry::standard();
-    let check = |text: &str| {
-        Jwk::parse(text)
-            .unwrap()
-            .check(&registry)
-            .map_err(|e| e.code())
-    };
-    assert_eq!(check(RFC8037_A1), Ok(()));
-    for (text, code) in [
-        (
-            r#"{"kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHUQ"}"#,
-            ErrorCode::KeyLength,
-        ),
-        (
-            r#"{"kty":"OKP","crv":"Ed25519","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo","d":"AA"}"#,
-            ErrorCode::KeyLength,
-        ),
-        (
-            r#"{"kty":"OKP","crv":"P-256","x":"11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"}"#,
-            ErrorCode::UnknownCurve,
-        ),
-    ] {
-        assert_eq!(check(text), Err(code), "{text}");
-    }
-    assert_eq!(
-        Jwk::parse(r#"{"kty":"OKP","x":"AA"}"#).map_err(|e| e.code()),
-        Err(ErrorCode::MissingMember)
-    );
-}
-
-/// EdDSA takes its curve from the key's `crv`: a key-agreement curve (X25519) does not
-/// sign, and an Edwards curve the backend lacks (Ed448) is refused, not replaced.
-#[test]
-fn rfc_8037_3_1_eddsa_takes_the_curve_from_the_key() {
-    let registry = Registry::standard();
-    let ed25519 = Jwk::parse(RFC8037_A1).unwrap();
-    SoftwareKey::from_jwk(&ed25519, SignatureAlgorithm::EDDSA, &registry, backend()).unwrap();
-    let mut x25519 = ed25519.public();
-    if let KeyMaterial::Okp(k) = &mut x25519.material {
-        k.crv = "X25519".into();
-    }
-    let ed448 = Jwk::parse(&format!(
-        r#"{{"kty":"OKP","crv":"Ed448","x":"{}"}}"#,
-        jwz::b64::encode(&[1; 57])
-    ))
-    .unwrap();
-    for (jwk, what) in [(x25519, "X25519"), (ed448, "Ed448")] {
-        assert_eq!(
-            SoftwareKey::from_jwk(&jwk, SignatureAlgorithm::EDDSA, &registry, backend())
-                .map(|_| ())
-                .map_err(|e| e.code()),
-            Err(ErrorCode::KeyMismatch),
-            "{what}"
-        );
-    }
 }
 
 #[cfg(feature = "test-util")]
@@ -999,7 +864,7 @@ mod seams {
         let registry = Registry::standard();
         let make = || {
             let backend = Arc::new(RustCrypto::with_rng(Box::new(FixedRng::new(42))));
-            SoftwareKey::generate(SignatureAlgorithm::EDDSA, &registry, backend)
+            SoftwareKey::generate(SignatureAlgorithm::ES256, &registry, backend)
                 .unwrap()
                 .public_jwk()
         };

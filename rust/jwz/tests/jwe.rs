@@ -33,8 +33,7 @@ use jwz::ErrorCode;
 use jwz::crypto::asynchronous::BoxFuture;
 use jwz::crypto::rustcrypto::RustCrypto;
 use jwz::crypto::{
-    Aead, Backend, CryptoError, Ecdh, Ecdsa, EdDsa, Extended, Hash, KeyPair, KeyWrap, Mac, Rng,
-    Zeroizing,
+    Aead, Backend, CryptoError, Ecdh, Ecdsa, Extended, Hash, KeyPair, KeyWrap, Mac, Rng, Zeroizing,
 };
 use jwz::header::HeaderParams;
 use jwz::jwa::{
@@ -321,8 +320,8 @@ fn rfc_7518_4_6_1_1_epk_negatives() {
         ),
         (
             with("epk.kty", json!("OKP")),
-            ErrorCode::UnknownCurve,
-            "OKP on an EC curve",
+            ErrorCode::UnsupportedKeyType,
+            "an octet key pair, a key type jwz does not read",
         ),
         (
             // Off the curve: x of Alice, y of Bob.
@@ -1090,9 +1089,6 @@ impl Backend for AnyNameGcm {
     }
     fn ecdsa(&self, curve: Curve) -> Option<&dyn Ecdsa> {
         self.0.ecdsa(curve)
-    }
-    fn eddsa(&self, curve: Curve) -> Option<&dyn EdDsa> {
-        self.0.eddsa(curve)
     }
     fn ecdh(&self, curve: Curve) -> Option<&dyn Ecdh> {
         self.0.ecdh(curve)

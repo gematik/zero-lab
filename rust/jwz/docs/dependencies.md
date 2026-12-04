@@ -18,13 +18,12 @@ set, or *exempted* (trusted without a recorded audit, listed by `just vet-sugges
 | Crate | What for | Why not inline | Vet |
 | --- | --- | --- | --- |
 | `p256` | P-256 ECDSA (ES256) and ECDH | curve arithmetic is never hand-written here (no new primitives) | exempted |
-| `ed25519-dalek` (`fast`, `zeroize`) | Ed25519 (EdDSA); `fast` = precomputed tables, speed before size | as above | exempted |
 | `sha2` | SHA-256/384/512 | as above | exempted |
 | `aes-gcm` (`aes`) | A128/192/256GCM | as above | exempted |
 | `aes-kw` | AES Key Wrap (RFC 3394) for A*KW and ECDH-ES+A*KW | as above; jwz adds the RFC 3394 minimum length the crate does not enforce | exempted |
 | `getrandom` | the operating system's random source; `Crypto.getRandomValues` on `wasm32-unknown-unknown` (`wasm_js`, enabled for that target only) | the only portable OS randomness; replaceable through `RustCrypto::with_rng` | exempted |
 
-Transitive crates of note: `curve25519-dalek` (Ed25519 arithmetic), `elliptic-curve`,
+Transitive crates of note: `elliptic-curve`,
 `ecdsa`, `primeorder` (P-256 arithmetic), `aes`, `ghash`, `r-efi` (getrandom on UEFI
 only), `wasm-bindgen`/`js-sys` (browser randomness only).
 
