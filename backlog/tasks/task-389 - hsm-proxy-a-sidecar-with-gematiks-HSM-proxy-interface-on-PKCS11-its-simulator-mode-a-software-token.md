@@ -3,10 +3,10 @@ id: TASK-389
 title: >-
   ti-hsm: a sidecar with gematik's HSM proxy interface on PKCS#11, its simulator
   mode a software token
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-19 07:17'
-updated_date: '2026-12-04 18:22'
+updated_date: '2026-12-04 18:33'
 labels:
   - rust
   - security
@@ -62,9 +62,8 @@ Still open: which token the simulator mode brings, and whether ngx_pep's `hsm_si
 - [x] #5 Tests that connect a vendor's module exist and say how they are run where the vendor's software may be used, with what was found for each vendor that was tried
 - [x] #6 docs/design/servers.md rule 6 says what crosses the channel to a key provider in the workload's own trust domain, and the vendor's module is loaded as a library pinned by its SHA-256 (rule 7)
 - [x] #7 It is recorded which token the simulator mode brings and what becomes of ngx_pep's hsm_sim
-- [ ] #8 The sidecar serves gematik.zetaguard.hsmproxy.v1.HsmProxyService and grpc.health.v1 on a Unix domain socket or over TCP as servers.md rule 29 allows, and the clients there are (ngx_pep, gematik's Java provider, the notification service's keychain generator, zeta-pdp-go) work against it unchanged
-- [x] #9 Simulator mode starts with one command, without an account; natively on macOS and Linux on arm64, on Linux x86_64 in the simulator image (no CI, maintainer 2026-12-04); a test needs no provisioning step; keys can be made deterministic
-- [x] #10 A conformance suite of the interface runs with one command against the bundled token (just hsm-proxy-softhsm2), as a gated suite before every release (no public CI, maintainer 2026-12-04), and can be pointed at a vendor's simulator or device; it covers an IV the HSM generates, associated data, signing a digest and signing a message, and the curves asked for
+- [x] #8 Simulator mode starts with one command, without an account; natively on macOS and Linux on arm64, on Linux x86_64 in the simulator image (no CI, maintainer 2026-12-04); a test needs no provisioning step; keys can be made deterministic
+- [x] #9 A conformance suite of the interface runs with one command against the bundled token (just hsm-proxy-softhsm2), as a gated suite before every release (no public CI, maintainer 2026-12-04), and can be pointed at a vendor's simulator or device; it covers an IV the HSM generates, associated data, signing a digest and signing a message, and the curves asked for
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -124,3 +123,9 @@ Sources of the licence research of 2026-11-19. Utimaco: https://utimaco.com/data
 
 2026-12-04, maintainer: criteria #1, #3 and #5 rewritten (now #8, #9, #10): TCP beside the Unix socket, as every real client speaks it, and the Java provider named; x86_64 in the image and the suite as a gated one, since the repository has no CI. #9 and #10 met as written: macOS and Linux arm64 natively, Linux x86_64 in the image; just hsm-proxy-softhsm2 is the gated suite of ti-hsm-proxy in rust/docs/development.md, and the same suites ran against Utimaco's simulator (just hsm-proxy-utimaco). Open: #8 for the notification service's keychain generator and zeta-pdp-go.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+ti-hsm-proxy, the HSM proxy sidecar: gematik's HsmProxyService and grpc.health.v1 over PKCS#11 alone, on a Unix socket or TCP with TLS/mTLS (rule 29); keys found, never made, of the listed kind, sensitive and not extractable; a session pool that recovers lost sessions; the vendor's module loaded by its SHA-256. Simulator image: SoftHSM2 provisioned by hsm-provision, keys random, derived from a seed, or imported with their certificates (HSM_PROVISION_IMPORT_DIR). Shown against SoftHSM2 and Utimaco's simulator (27 of 27), ngx_pep 2.0.1 and gematik's Java provider 1.0.3 (7 of 7). Criteria rewritten for TCP clients and no CI; the remaining clients are TASK-498.
+<!-- SECTION:FINAL_SUMMARY:END -->

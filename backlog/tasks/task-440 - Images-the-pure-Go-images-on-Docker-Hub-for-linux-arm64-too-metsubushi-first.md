@@ -1,10 +1,10 @@
 ---
 id: TASK-440
 title: 'Images: the pure Go images on Docker Hub for linux/arm64 too, metsubushi first'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-26 14:26'
-updated_date: '2026-12-04 17:03'
+updated_date: '2026-12-04 18:33'
 labels: []
 dependencies: []
 ordinal: 449000
@@ -19,7 +19,7 @@ Found by zeta-authserver-go TASK-201 (2026-11-26): its chart brings metsubushi a
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 just docker-push publishes metsubushi as an index of linux/amd64 and linux/arm64 (docker buildx), and the other pure Go images the same where nothing ties them to amd64
-- [ ] #2 A tag of metsubushi with both platforms is on Docker Hub, and zeta-authserver-go's chart names it
+- [x] #2 A tag of metsubushi with both platforms is on Docker Hub, and zeta-authserver-go's chart names it
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -31,3 +31,9 @@ Found by zeta-authserver-go TASK-201 (2026-11-26): its chart brings metsubushi a
 
 2026-12-04: zeta-authserver-go's chart names 0.3.2 on its branch chore/metsubushi-0.3.2 (87b64ef, its TASK-263), not merged; the maintainer takes it from there.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+metsubushi, zero-pep-proxy and zero-caddy are published as one index of linux/amd64 and linux/arm64, cross-compiled onto scratch; metsubushi 0.3.2 is on Docker Hub and named by zeta-authserver-go's chart (maintainer, 2026-12-04).
+<!-- SECTION:FINAL_SUMMARY:END -->
