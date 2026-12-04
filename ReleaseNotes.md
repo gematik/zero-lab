@@ -1,5 +1,16 @@
 # Release Notes
 
+# Release go/metsubushi v0.3.2
+
+### changed
+- The image is one index of linux/amd64 and linux/arm64, so it also runs on arm64 nodes such as k3s on Apple
+  silicon; Go cross-compiles for each platform onto scratch, no emulator (TASK-440). The program is that of
+  0.3.1.
+
+### verified
+- Both platforms built into one index; the arm64 image runs on an arm64 node and answers `GET /`. The full
+  `just check` in go/ on the merge before.
+
 # Release go/epa v0.30.0
 
 zero-epa gives up on an unreachable Aktensystem after its own connect timeout and answers a record search as soon
