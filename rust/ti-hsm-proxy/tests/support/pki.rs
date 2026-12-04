@@ -30,7 +30,7 @@ use std::str::FromStr as _;
 use std::time::{Duration, SystemTime};
 
 use der::asn1::{Ia5String, OctetString};
-use der::{Encode as _, EncodePem as _};
+use der::{Decode as _, Encode as _, EncodePem as _};
 use p256::ecdsa::{DerSignature, SigningKey};
 use p256::pkcs8::EncodePrivateKey as _;
 use x509_cert::Certificate;
@@ -195,21 +195,38 @@ impl Ca {
     /// An end-entity certificate for `names`, valid as `validity` says.
     pub fn issue(&self, cn: &str, names: Vec<GeneralName>, validity: Validity) -> Issued {
         let key = new_key();
+        let spki = SubjectPublicKeyInfoOwned::from_key(key.verifying_key()).unwrap();
+        Issued {
+            cert: self.certify(cn, names, validity, spki),
+            key: key_pem(&key),
+        }
+    }
+
+    /// A certificate, PEM, for a public key the test did not make, as a key on a token:
+    /// `spki` is its SubjectPublicKeyInfo, DER.
+    pub fn issue_for(&self, cn: &str, spki: &[u8]) -> String {
+        let spki = SubjectPublicKeyInfoOwned::from_der(spki).unwrap();
+        self.certify(cn, vec![], valid_for(1), spki)
+    }
+
+    fn certify(
+        &self,
+        cn: &str,
+        names: Vec<GeneralName>,
+        validity: Validity,
+        spki: SubjectPublicKeyInfoOwned,
+    ) -> String {
         let profile = Profile {
             issuer: self.name.clone(),
             subject: Name::from_str(&format!("CN={cn} TEST-ONLY")).unwrap(),
             ca: false,
             names,
         };
-        let spki = SubjectPublicKeyInfoOwned::from_key(key.verifying_key()).unwrap();
         let cert = CertificateBuilder::new(profile, serial(), validity, spki)
             .unwrap()
             .build::<_, DerSignature>(&self.key)
             .unwrap();
         let _ = cert.to_der().unwrap();
-        Issued {
-            cert: pem(&cert),
-            key: key_pem(&key),
-        }
+        pem(&cert)
     }
 }

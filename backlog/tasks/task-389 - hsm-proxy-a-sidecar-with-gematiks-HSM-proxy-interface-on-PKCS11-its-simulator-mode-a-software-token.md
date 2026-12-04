@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-11-19 07:17'
-updated_date: '2026-12-03 12:51'
+updated_date: '2026-12-04 18:15'
 labels:
   - rust
   - security
@@ -117,4 +117,8 @@ Sources of the licence research of 2026-11-19. Utimaco: https://utimaco.com/data
 2026-12-03, maintainer: the Utimaco harness runs the simulator and hsm-proxy in one container whose port 3001 is never exposed (--network none), the PKCS#11 library mounted read-only as in production, not baked into an image; with it, hsm-proxy itself is started against the vendor's module (#2).
 
 2026-12-03, #2 on feat/hsm-utimaco-mount: just hsm-proxy-utimaco now runs the simulator and hsm-proxy in one container with --network none (port 3001 on its loopback, no published port); the image holds the simulator and csadm only; libcs_pkcs11_R3.so, cs_pkcs11_R3.cfg (committed, TEST-ONLY AD password), keys.json and the amd64 binaries come from a fresh volume mounted read-only at /opt/hsm. hsm-provision put the four keys of simulator/keys.json on a token and ran hsm-proxy, unchanged, which loaded the mounted library by its SHA-256 (CryptoServer PKCS#11 Library R3 1.3, PKCS#11 3.0), found the keys, checked their mechanisms and answered health ready SERVING on its Unix socket; the five suites ran in the same container, 27 of 27 green. Container and volume removed at the end.
+
+2026-12-04, maintainer: certificates for the simulator come from its configuration: an entry of keys.json may name key_path and certificate_path (key and certificate imported) or certificate_path alone (for the key derived from the seed); a certificate whose public key is not the key's stops the start. No new dependency. Branch feat/hsm-sim-certificates.
+
+2026-12-04, #1 for the Java provider done: hsm-provision imports signing keys and certificates from HSM_PROVISION_IMPORT_DIR (<key_id>.key.pem PKCS#8, <key_id>.crt.pem; a certificate alone certifies the key made or derived; refused before the token: names of neither kind, keys not listed or not signing, wrong curve, a certificate for another key, a key file group/others can write (rule 27, secret_mode moved into the library); dot names skipped for mounted Secrets). A separate directory, not fields in keys.json, because hsm-proxy reads keys.json in production and must not learn the simulator's fields. Tests: task_389_1_a_directory_of_imports_is_checked_before_the_token (ungated), task_389_1_an_imported_key_and_its_certificate_are_served and task_389_1_a_certificate_alone_certifies_the_derived_key_or_is_refused (SoftHSM2); just hsm-proxy-softhsm2 green three runs in a row (the suite loads the module once and provisions one token at a time: SoftHSM2 has one free slot). gematik/zeta-guard-java-hsm-proxy-provider at da81758 (Release 1.0.3), unchanged, mvn verify -Pit against just hsm-proxy-simulator with a TEST-ONLY key and certificate made by openssl in a scratch directory: HsmSimIntegrationTest 7 of 7 (KeyStore with GetCertificate, signature verified, public key matches the certificate, encrypt/decrypt, wrong AAD refused, JCA cipher). Still open for #1: the notification service's keychain generator, zeta-pdp-go and zeta-authserver-go as clients; the criterion's wording on Unix sockets. Maintainer 2026-12-04: no GitHub Actions, so #5 (public CI) and x86_64 natively in #3 cannot be met as written.
 <!-- SECTION:NOTES:END -->

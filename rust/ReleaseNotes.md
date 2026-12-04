@@ -33,6 +33,11 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 ### ti-hsm-proxy
 
 #### added
+- `hsm-provision` imports signing keys and their certificates from `HSM_PROVISION_IMPORT_DIR`
+  (`<key_id>.key.pem`, `<key_id>.crt.pem`), so that `GetCertificate` answers in the simulator
+  image as a client such as gematik's Java provider needs; a certificate alone certifies the
+  key made or derived. A certificate for another key, a key file others can write and names
+  that fit no listed signing key stop the provisioning (TASK-389).
 - The PIN file and the TLS listener's key are checked at start (servers.md rule 27, TASK-446):
   one that group or others can write stops the start, one others can read is a warning,
   both naming the file and its mode.

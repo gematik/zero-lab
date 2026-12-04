@@ -56,6 +56,7 @@ mod pkcs11;
 mod pool;
 #[cfg(feature = "simulator")]
 pub mod provision;
+mod secret_file;
 mod service;
 #[cfg(feature = "transport")]
 pub mod transport;
@@ -68,6 +69,7 @@ pub use keys_file::{KeysFileError, parse_keys};
 pub use pkcs11::KeyFacts;
 pub use pkcs11::{Curve, Error, Iv, KeyEncryptionKey, Module, SigningKey, Token};
 pub use pool::Pool;
+pub use secret_file::secret_mode;
 pub use service::{
     Certificate, Digest, Failure, FailureKind, Health, HsmProxy, MAX_DATA_LEN, PublicKey,
     StartError,
