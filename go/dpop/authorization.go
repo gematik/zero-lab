@@ -41,15 +41,15 @@ func AccessToken(header http.Header) (string, error) {
 		return "", &Error{Description: "no access token"}
 	case 1:
 	default:
-		return "", &Error{Code: CodeInvalidRequest, Description: "more than one Authorization header"}
+		return "", &Error{Code: CodeInvalidRequest, Check: CheckForm, Description: "more than one Authorization header"}
 	}
 	scheme, rest, found := strings.Cut(values[0], " ")
 	if !found || !strings.EqualFold(scheme, Scheme) {
-		return "", &Error{Code: CodeInvalidRequest, Description: "Authorization is not of the DPoP scheme"}
+		return "", &Error{Code: CodeInvalidRequest, Check: CheckForm, Description: "Authorization is not of the DPoP scheme"}
 	}
 	token := strings.TrimLeft(rest, " ")
 	if !IsToken68(token) {
-		return "", &Error{Code: CodeInvalidRequest, Description: "DPoP credentials are not a token68 value"}
+		return "", &Error{Code: CodeInvalidRequest, Check: CheckForm, Description: "DPoP credentials are not a token68 value"}
 	}
 	return token, nil
 }
