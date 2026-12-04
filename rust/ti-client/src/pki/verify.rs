@@ -212,6 +212,9 @@ pub struct ChainEntry {
     pub common_name: String,
     /// Its `notAfter`, RFC 3339.
     pub not_after: String,
+    /// Its key in words, the curve or the RSA modulus' bits: `ECDSA brainpoolP256r1`,
+    /// `RSA 2048`.
+    pub key: String,
     /// What OCSP said; only the end entity's responder is asked, so absent for the CAs,
     /// and offline or when not reached.
     pub revocation: Option<RevocationEntry>,
@@ -480,6 +483,11 @@ fn ocsp_settings(request: &Request, profile_rule: Option<TimeRule>) -> Option<Oc
     })
 }
 
+/// `cert`'s key in words; the time does not change the words, only the status beside them.
+pub fn key_name(cert: &ti_pki::Certificate) -> String {
+    ti_pki::key::classify_key(cert.public_key_info(), Timestamp(0)).1
+}
+
 fn chain(result: &ValidationResult) -> Vec<ChainEntry> {
     result
         .chain
@@ -491,6 +499,7 @@ fn chain(result: &ValidationResult) -> Vec<ChainEntry> {
             subject: cert.subject().to_string(),
             common_name: cert.subject_cn().to_owned(),
             not_after: cert.not_after().to_string(),
+            key: key_name(cert),
             revocation: result
                 .cert_results
                 .get(i)

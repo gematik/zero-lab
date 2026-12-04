@@ -16,6 +16,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 ### ti-cli
 
 #### added
+- The chain tree of `ti pki verify` (with `--connect` too) and `ti pki inspect` names every
+  certificate's key, the curve or the RSA modulus' bits, CAs and root included; the chain
+  entries of `ti pki verify`'s JSON carry it as `key` (TASK-494).
 - `ti pki verify --ocsp-time-rule gs-a-5215|a-23225` judges OCSP responses by the named rule
   instead of the profile's, A_23225 for nonQES certificates and GS-A_5215 for QES (TASK-460).
   `--ocsp-max-age` sets the maximum age under that rule. The OCSP line and `ocsp.time_rule` in

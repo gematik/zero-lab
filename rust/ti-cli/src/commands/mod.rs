@@ -253,6 +253,7 @@ fn chain_tree(
                 && i.checked_sub(1)
                     .and_then(|below| chain.get(below))
                     .is_some_and(|below| validity(cert, below.not_before()) == "valid");
+            let place = format!("{place} · {}", ti_client::pki::verify::key_name(cert));
             let detail = if issued_while_valid {
                 Line::text(place).and_line(expiry_after_issuing(cert.not_after()))
             } else {

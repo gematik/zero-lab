@@ -625,6 +625,28 @@ mod tests {
         assert_eq!(mark(&result, 1).0[0], Span::Status(Tone::Warn, "! ".into()));
     }
 
+    /// TASK-494: every certificate of the chain shows its key, the curve or the RSA
+    /// modulus' bits, CAs and root included.
+    #[test]
+    fn task_494_the_chain_shows_every_certificates_key() {
+        let chain = ["sub-ca-hba", "sub-ca-komp", "rca-rsa"].map(pki_fixture);
+        let rows = crate::commands::chain_tree(
+            &chain,
+            true,
+            Timestamp(1_767_225_600),
+            |_| Line::default(),
+            |_| Line::default(),
+        );
+        let details: Vec<String> = rows.iter().map(|row| row.detail.plain()).collect();
+        for (detail, key) in
+            details
+                .iter()
+                .zip(["ECDSA brainpoolP256r1", "ECDSA P-256", "RSA 3072"])
+        {
+            assert!(detail.contains(&format!(" · {key} · ")), "{detail}");
+        }
+    }
+
     /// `ca_expired`: an expired CA the Kompromissmodell accepts is a warning in the trust
     /// tree, a yellow `!` and nothing dimmed, not a failure; under the shell model the same
     /// CA fails with ✗.
@@ -636,7 +658,7 @@ mod tests {
         assert_eq!(ca.name.0[0], Span::Status(Tone::Warn, "! ".into()));
         assert_eq!(
             ca.detail.plain(),
-            "CA · expired 2027-01-01, accepted under the Kompromissmodell"
+            "CA · ECDSA brainpoolP256r1 · expired 2027-01-01, accepted under the Kompromissmodell"
         );
         assert!(
             !ca.detail.0.iter().any(|s| matches!(s, Span::Dim(_))),
