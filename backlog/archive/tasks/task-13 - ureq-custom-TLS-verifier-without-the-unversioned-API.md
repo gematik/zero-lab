@@ -4,7 +4,7 @@ title: 'ureq: custom TLS verifier without the unversioned API (watch)'
 status: To Do
 assignee: []
 created_date: '2026-10-09 13:55'
-updated_date: '2026-12-04 19:26'
+updated_date: '2026-12-04 20:17'
 labels:
   - ti-connector-client
   - ti-tls
@@ -40,4 +40,6 @@ Correction to the note above: whether ureq 3.5.2 accepts a custom verifier was n
 2026-11-17, checked: ureq 3.5.2 CHANGELOG (body limits after decoding, size limit exact, next address on NetworkDown) and src/tls/mod.rs: TlsConfig still takes provider, client_cert, root_certs, use_sni, disable_verification and the unversioned crypto provider; no custom certificate verifier and no rustls ClientConfig. Stays parked.
 
 2026-12-04: ureq is still at 3.5.2 (crates.io); nothing new to check, stays parked.
+
+2026-12-04: archived by the maintainer. Upstream issue algesten/ureq#952 (Transport under semver) open since 2025-02 without progress; no custom verifier or rustls ClientConfig in sight. The ~3.5 pin stays a known compromise in ti-client only (decision-15), reasoned in rust/Cargo.toml; a breaking unversioned API shows in the build.
 <!-- SECTION:NOTES:END -->
