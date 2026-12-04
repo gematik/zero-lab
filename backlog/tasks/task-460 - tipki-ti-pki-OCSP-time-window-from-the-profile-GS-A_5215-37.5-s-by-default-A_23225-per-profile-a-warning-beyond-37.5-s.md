@@ -3,10 +3,10 @@ id: TASK-460
 title: >-
   tipki, ti-pki: OCSP time window from the profile; GS-A_5215 (37.5 s) by
   default, A_23225 per profile, a warning beyond 37.5 s
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-30 07:56'
-updated_date: '2026-12-04 09:20'
+updated_date: '2026-12-04 09:52'
 labels:
   - go
   - ti-pki
@@ -73,3 +73,9 @@ Branch feat/ocsp-time-window. TASK-461 answered: A_23225 covers fetched response
 - Hosts: ti-client and idpd (idpd-sig, C.FD.SIG) get A_23225 through their profile. TLS-server verification (ti-pki tls.rs; tipki tls.go used by zero-epa and pep through titls) and the TSL signer's status build no profile validator and stay on GS-A_5215 in both languages; a host can set OcspChecker's rule. zaddy does not use tipki.
 - Corpus: spec/pki-path/testdata/ocsp.json has a windows section (good by a delegate and by the CA, 14 offsets, both rules) and aged in every outcome; Go reads both. The profile corpus lists ocsp_response_old.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OCSP responses are judged by GS-A_5215 by default and by A_23225 for nonQES certificates through every profile (QES stays GS-A_5215); a call's rule wins (OcspChecker::with_time_rule, OCSPChecker.TimeRule, ti pki verify --ocsp-time-rule). Under A_23225 a cached result is reused until producedAt + D at most. A response accepted while more than 37.5 s old is marked aged and reported as the warning ocsp_response_old, cached results included. spec/pki-path OCSP-006 and VALID-010, the ocsp.json windows section, Go parity, schema, READMEs and release notes.
+<!-- SECTION:FINAL_SUMMARY:END -->
