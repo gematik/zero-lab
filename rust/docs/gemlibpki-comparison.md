@@ -27,7 +27,7 @@ therefore out of scope:
 | OCSP responder authorized by its TSL listing (byte-identical to a listed OCSP service, any TSP) | The issuing CA or its RFC 6960 delegate (id-kp-OCSPSigning, valid now) without a warning; otherwise the same listing (`tsl_listed`, any TSP), with the warning `ocsp_responder_not_rfc6960` and requiring id-kp-OCSPSigning and validity now of the listed certificate, a maintainer's decision (TASK-270); any other is `ocsp_responder_untrusted`. This accepts ehca (a listed GEM.KOMP-CA51 delegate answering for GEM.SMCB-CA51) |
 | QES time-based validation with historical TSLs (TUC_PKI_030) | Not implemented; validation at a past instant uses the current roots and TSL |
 | RSA profile variants | RSA signatures verify (PKCS#1 v1.5, PSS); the type baselines are the ECDSA branch |
-| OCSP response cache | Left to the caller; `OcspChecker::with_max_response_age` accepts cached answers |
+| OCSP response cache | `OcspChecker` reuses results for an hour at most; A_23225 accepts responses up to an hour old, `OcspChecker::with_max_response_age` older |
 
 ## Implemented on both sides
 
@@ -37,8 +37,8 @@ keyCertSign and the path length constraint), the certificate-type table of gemSp
 (key usage, extended key usage, policies, role OIDs), OCSP signature verification,
 CertID verification (serial and issuer hashes; requests use SHA-1 CertIDs, which TI
 responders require), certHash verification (required by default, unlike gempki), and
-the TUC_PKI_006 time window on producedAt, thisUpdate and nextUpdate with the 37.5 s
-tolerance.
+the time window: GS-A_5215's 37.5 s on producedAt, thisUpdate and nextUpdate, or for
+nonQES certificates A_23225's hour on producedAt.
 
 Critical extensions: `ti-pki` applies RFC 5280 §4.2 to every certificate of the chain but
 the root, rejecting a critical extension it does not process

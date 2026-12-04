@@ -3,15 +3,14 @@ id: TASK-460
 title: >-
   tipki, ti-pki: OCSP time window from the profile; GS-A_5215 (37.5 s) by
   default, A_23225 per profile, a warning beyond 37.5 s
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-30 07:56'
-updated_date: '2026-12-02 20:51'
+updated_date: '2026-12-04 09:52'
 labels:
   - go
   - ti-pki
   - spec
-  - blocked
 dependencies:
   - TASK-461
 references:
@@ -37,42 +36,28 @@ Follows TASK-448 (2026-11-30, maintainer): the time behaviour of OCSP queries ch
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Without a profile and without a per-call setting, tipki and ti-pki judge every fetched response by GS-A_5215 with 37.5 s; a response 38 s old is refused (test cites GS-A_5215)
-- [ ] #2 Every registry profile in tipki and ti-pki carries A_23225 for nonQES certificates; validating through a profile accepts a nonQES response 50 s and 59 min old, refuses 61 min old and 6 min ahead, and a QES response 38 s old stays refused (tests cite A_23225 and GS-A_5215)
-- [ ] #3 Rule and maximum age can be set per call (ResponseCheck, checker option, ti pki verify), and a call's setting wins over the profile's; tests show call over profile over default
-- [ ] #4 A response accepted while its producedAt is more than 37.5 s old yields a warning with its own stable code (Go and Rust alike), cached results included; the verdict stays valid; ti pki verify shows it among the warnings
-- [ ] #5 spec/pki-path, the shared corpus, traceability, READMEs and release notes describe the new default and the profile rule; hosts that need A_23225 (idpd, zero-epa trust, zaddy/ZETA paths, ti-client) get it through their profile or set it explicitly
+- [x] #1 Without a profile and without a per-call setting, tipki and ti-pki judge every fetched response by GS-A_5215 with 37.5 s; a response 38 s old is refused (test cites GS-A_5215)
+- [x] #2 Every registry profile in tipki and ti-pki carries A_23225 for nonQES certificates; validating through a profile accepts a nonQES response 50 s and 59 min old, refuses 61 min old and 6 min ahead, and a QES response 38 s old stays refused (tests cite A_23225 and GS-A_5215)
+- [x] #3 Rule and maximum age can be set per call (ResponseCheck, checker option, ti pki verify), and a call's setting wins over the profile's; tests show call over profile over default
+- [x] #4 A response accepted while its producedAt is more than 37.5 s old yields a warning with its own stable code (Go and Rust alike), cached results included; the verdict stays valid; ti pki verify shows it among the warnings
+- [x] #5 spec/pki-path, the shared corpus, traceability, READMEs and release notes describe the new default and the profile rule; hosts that need A_23225 (idpd, zero-epa trust, zaddy/ZETA paths, ti-client) get it through their profile or set it explicitly
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Scope: go/tipki and rust ti-pki, same design in both; ti-client/ti-cli and the Go hosts follow. Builds on TASK-448's TimeRule.
+Branch feat/ocsp-time-window. TASK-461 answered: A_23225 covers fetched responses too.
 
-1. Rule and default (ocsp.go, ocsp.rs)
-   - TimeRule: GsA5215 becomes the default (zero value in Go, Default in Rust); RuleByCertificate is renamed A23225: A_23225 for a nonQES certificate, GS-A_5215 for C.CH.QES/C.HP.QES.
-   - Maximum age per rule: GS-A_5215 uses ClockTolerance (37.5 s) unless a call raises it; A_23225 uses D (A23225MaxResponseAge, 1 h). DefaultMaxResponseAge no longer means D; renamed so the two cannot be confused.
-   - New type ResponsePolicy {Rule, MaxResponseAge (zero = the rule's default)}; ResponseCheck takes it.
-2. Profile carries the policy (profile.go, profile.rs)
-   - Profile gets an OCSP field (ResponsePolicy); every registry profile sets A_23225. Validator takes it from the profile like RevocationMode.
-   - Precedence: call > profile > default. A call that names GS-A_5215 for its own reason (TUC_PKI_018 stapling, TSLDET-020 signer status, epa/vau A_24624) keeps it, whatever the profile.
-3. Policy reaches the checker
-   - RevocationChecker.Check / check gets the ResponsePolicy as a parameter (explicit, no context value; sans-I/O stays). Implementers: OCSPChecker/OcspChecker, StapledOcsp, Unchecked and the test doubles.
-   - OCSPChecker/OcspChecker keep an option (WithTimeRule/with_time_rule, WithMaxResponseAge/with_max_response_age) as the call setting; it wins over what the validator passes.
-   - Cache: an entry stores producedAt; on a hit the window is judged again under the asking policy. Outside it, the responder is asked anew (an A_23225 entry is not reused for a GS-A_5215 caller). Lifetime: A_23225 until producedAt + D, GS-A_5215 as today for QES (CacheTTL, nextUpdate).
-4. Warning beyond 37.5 s
-   - RevocationResult gets the age it was accepted with; the validator adds a warning when the policy was wider than GS-A_5215 and the age exceeds ClockTolerance: Go CodeOCSPResponseAged, Rust ErrorCode::OcspResponseAged, message names the age, 37.5 s and the rule that accepted it. Cache hits measured at now.
-   - Under the default the response beyond 37.5 s is refused as today (OCSP-005).
-5. Callers
-   - ti-client/ti-cli: the chosen profile's policy applies; --ocsp-max-age stays the call setting; new --ocsp-time-rule gs-a-5215|a-23225; with --profile none the default GS-A_5215 applies. Report shows rule, max age and the warning.
-   - Go hosts: idpd, zero-epa trust, epatest, zaddy/pep paths checked: validation through a profile gets A_23225; where a host validates without a profile and needs A_23225 (the TASK-448 trigger: a responder 50 s behind), it names it explicitly. epa/vau unchanged (GS-A_5215, 24 h).
-6. Spec, tests, documents
-   - spec/pki-path: OCSP-005 (default GS-A_5215), OCSP-006 (A_23225 only by profile or call), new OCSP-007 (warning beyond 37.5 s); corpus with the policy as an input, blessed; Go matches it.
-   - Tests in Go and Rust named after GS-A_5215/A_23225: default 38 s refused; profile 50 s and 59 min accepted with warning, 61 min and 6 min ahead refused; QES under profile 38 s refused; call over profile over default; cache hit under a stricter caller asks anew; 30 s under profile no warning.
-   - TRACE_BLESS traceability, tipki and ti-pki READMEs, release notes (behaviour change: the default tightens back to 37.5 s; minor versions).
-7. Checks and release: just check-changed in rust/ and go/; go/tipki minor, hosts pinned; ti-pki with the next ti release; zeta-authserver-go told (its default tightens unless it validates through a profile).
-
-No commit without the maintainer's go-ahead.
+1. ti-pki core (ocsp.rs, revocation.rs, validate.rs, profile.rs, error.rs)
+   - TimeRule: GsA5215 { max_age } (default, max_age 37.5 s: producedAt within [now - max_age, now + 37.5 s], thisUpdate at most 37.5 s ahead, nextUpdate at most 37.5 s past) and A23225 { max_age } (D, default 1 h: now - D <= producedAt <= now + 5 min, thisUpdate and nextUpdate not read). ResponseCheck.rule replaces max_response_age.
+   - RevocationResult.aged: accepted while producedAt was more than 37.5 s old when checked; kept by the memory cache and the store (verified again as of the fetch).
+   - RevocationChecker::check_for(cert, issuer, store, profile_rule) with a default that calls check; OcspChecker: the call's rule (with_time_rule; with_max_response_age keeps GS-A_5215 with a raised age) before the profile's before GS-A_5215.
+   - Validator.ocsp_time_rule; Profile::validator sets A_23225 (1 h) for every type but C.CH.QES and C.HP.QES; validate passes it; an accepted aged result adds the warning ocsp_response_old (new ErrorCode, Go alike).
+   - Tests named after GS-A_5215 and A_23225: default refuses 38 s; through a profile nonQES 50 s and 59 min accepted with the warning, 61 min and 6 min ahead refused, QES 38 s refused; call over profile over default; cached result keeps the warning.
+2. spec/pki-path: OCSP-004 (the window: rule by call, profile, default), OCSP-005 unchanged, VALID rule for the warning; corpus: a window section (good response at offsets under both rules), blessed; traceability.
+3. go/tipki: the same (TimeRule, check option, profile, warning code, corpus reader); go hosts (idpd, epa trust, zaddy) checked: through a profile or set explicitly.
+4. ti-client and ti-cli: ti pki verify --ocsp-time-rule gs-a-5215|a-23225 with --ocsp-max-age; report names rule and max age; schema enum for ocsp_response_old.
+5. READMEs, release notes (Rust, Go section when tagged), traceability blessed; just check-changed in rust/ and go/.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -81,4 +66,16 @@ No commit without the maintainer's go-ahead.
 2026-11-30: on hold until TASK-461; the maintainer clarifies with gematik's PKI team whether A_23225 covers fresh responses or only the cache. If only the cache: fresh responses always GS-A_5215, cache hits under the profile's A_23225 up to D, the warning applies to cache hits.
 
 2026-12-02: blocked on the gematik PKI team's answer (TASK-461).
+
+2026-12-04: implemented on feat/ocsp-time-window.
+- The spec rule is OCSP-006 (the plan's OCSP-004 is taken by the Go test of real responses); the warning is VALID-010. Under A_23225 a result is also reused until producedAt + D at most (OCSP-005), since A_23225 bounds cached responses as it does fetched ones.
+- ResponseCheck keeps rule and max_response_age as two fields; with_max_response_age raises the age under whichever rule applies.
+- Hosts: ti-client and idpd (idpd-sig, C.FD.SIG) get A_23225 through their profile. TLS-server verification (ti-pki tls.rs; tipki tls.go used by zero-epa and pep through titls) and the TSL signer's status build no profile validator and stay on GS-A_5215 in both languages; a host can set OcspChecker's rule. zaddy does not use tipki.
+- Corpus: spec/pki-path/testdata/ocsp.json has a windows section (good by a delegate and by the CA, 14 offsets, both rules) and aged in every outcome; Go reads both. The profile corpus lists ocsp_response_old.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+OCSP responses are judged by GS-A_5215 by default and by A_23225 for nonQES certificates through every profile (QES stays GS-A_5215); a call's rule wins (OcspChecker::with_time_rule, OCSPChecker.TimeRule, ti pki verify --ocsp-time-rule). Under A_23225 a cached result is reused until producedAt + D at most. A response accepted while more than 37.5 s old is marked aged and reported as the warning ocsp_response_old, cached results included. spec/pki-path OCSP-006 and VALID-010, the ocsp.json windows section, Go parity, schema, READMEs and release notes.
+<!-- SECTION:FINAL_SUMMARY:END -->

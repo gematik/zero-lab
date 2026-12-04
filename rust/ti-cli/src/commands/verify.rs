@@ -36,7 +36,7 @@ use ti_pki::profile;
 use ti_pki::revocation::{RevocationMode, RevocationStatus};
 use ti_pki::{Certificate, ErrorCode, ValidationResult};
 
-use crate::cli::{GlobalArgs, OcspMode, VerifyArgs};
+use crate::cli::{GlobalArgs, OcspMode, OcspTimeRule, VerifyArgs};
 use crate::error::{CliError, Exit};
 use crate::input;
 use crate::output::document::{TreeRow, when};
@@ -124,6 +124,10 @@ pub fn run(args: &VerifyArgs, global: &GlobalArgs, out: &Output) -> Result<Exit,
         }),
         ocsp_responder: args.ocsp_responder.clone(),
         ocsp_max_age: args.ocsp_max_age,
+        ocsp_time_rule: args.ocsp_time_rule.map(|rule| match rule {
+            OcspTimeRule::GsA5215 => ti_pki::ocsp::TimeRule::GsA5215,
+            OcspTimeRule::A23225 => ti_pki::ocsp::TimeRule::A23225,
+        }),
         ocsp_check: match args.ocsp {
             OcspMode::Check => engine::OcspCheck::AsProfile,
             OcspMode::TolerateFailure => engine::OcspCheck::TolerateFailure,
@@ -514,7 +518,7 @@ fn ocsp_settings_line(ocsp: &OcspSettings) -> Line {
         let fraction = format!("{:03}", ms % 1_000);
         format!("{}.{}s", ms / 1_000, fraction.trim_end_matches('0'))
     };
-    responder.and_dim(format!(" · responses up to {age} old"))
+    responder.and_dim(format!(" · {} · responses up to {age} old", ocsp.time_rule))
 }
 
 fn profile_line(profile: &ProfileInfo) -> Line {
@@ -647,6 +651,27 @@ mod tests {
             !component.detail.plain().contains("Kompromissmodell"),
             "{:?}",
             component.detail
+        );
+    }
+
+    /// OCSP-006: the settings line names the rule responses were judged by and its age.
+    #[test]
+    fn ocsp_006_the_settings_line_names_the_rule_and_the_age() {
+        let line = |time_rule, ms| {
+            ocsp_settings_line(&OcspSettings {
+                responder_url: None,
+                time_rule,
+                max_response_age_ms: ms,
+            })
+            .plain()
+        };
+        assert_eq!(
+            line("A_23225", 3_600_000),
+            "each certificate's responder · A_23225 · responses up to 3600s old"
+        );
+        assert_eq!(
+            line("GS-A_5215", 37_500),
+            "each certificate's responder · GS-A_5215 · responses up to 37.5s old"
         );
     }
 }

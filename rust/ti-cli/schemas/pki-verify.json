@@ -130,11 +130,12 @@
       "description": "-k: TLS of downloads not verified"
     },
     "ocsp": {
-      "description": "The OCSP settings given with --ocsp-responder or --ocsp-max-age; absent with the defaults.",
+      "description": "The OCSP settings given with --ocsp-responder, --ocsp-max-age or --ocsp-time-rule; absent with the defaults.",
       "type": "object",
       "additionalProperties": false,
       "required": [
         "responder_url",
+        "time_rule",
         "max_response_age_ms"
       ],
       "properties": {
@@ -143,6 +144,13 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "time_rule": {
+          "description": "The rule responses were judged by: the call's, else the profile's, else GS-A_5215.",
+          "enum": [
+            "GS-A_5215",
+            "A_23225"
           ]
         },
         "max_response_age_ms": {
@@ -460,6 +468,7 @@
             "issued_before_ca_revocation",
             "revoked_after_reference_time",
             "ca_expired",
+            "ocsp_response_old",
             "environment_undetected",
             "revocation_not_checked"
           ]

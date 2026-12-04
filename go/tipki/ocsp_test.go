@@ -49,6 +49,7 @@ type ocspOutcome struct {
 	ThisUpdate    *int64  `json:"this_update"`
 	NextUpdate    *int64  `json:"next_update"`
 	RevokedAt     *int64  `json:"revoked_at"`
+	Aged          bool    `json:"aged"`
 }
 
 type ocspCorpus struct {
@@ -77,6 +78,14 @@ type ocspCorpus struct {
 		Now      int64       `json:"now"`
 		Outcome  ocspOutcome `json:"outcome"`
 	} `json:"real"`
+	Windows []struct {
+		Response string      `json:"response"`
+		Cert     string      `json:"cert"`
+		Issuer   string      `json:"issuer"`
+		Now      int64       `json:"now"`
+		Rule     string      `json:"rule"`
+		Outcome  ocspOutcome `json:"outcome"`
+	} `json:"windows"`
 }
 
 func pkiCert(t *testing.T, name string) *x509.Certificate {
@@ -107,8 +116,8 @@ func describeWanted(want ocspOutcome) string {
 	if want.Authorization != nil {
 		authorization = *want.Authorization
 	}
-	return fmt.Sprintf("%s|%s|%s|%v|%s|%s|%s|%s|%s", want.Status, want.Reason, want.Responder, want.Embedded, authorization,
-		describeInt(want.ProducedAt), describeInt(want.ThisUpdate), describeInt(want.NextUpdate), describeInt(want.RevokedAt))
+	return fmt.Sprintf("%s|%s|%s|%v|%s|%s|%s|%s|%s|%v", want.Status, want.Reason, want.Responder, want.Embedded, authorization,
+		describeInt(want.ProducedAt), describeInt(want.ThisUpdate), describeInt(want.NextUpdate), describeInt(want.RevokedAt), want.Aged)
 }
 
 func describeGot(result *RevocationResult, err error) string {
@@ -125,8 +134,8 @@ func describeGot(result *RevocationResult, err error) string {
 			authorization += "|" + result.Authorization.TSP
 		}
 	}
-	return fmt.Sprintf("%s|%s|%s|%v|%s|%s|%s|%s|%s", result.Status, result.Reason, result.ResponderName, result.Responder != nil, authorization,
-		describeInt(unixOrNil(result.ProducedAt)), describeInt(unixOrNil(result.ThisUpdate)), describeInt(unixOrNil(result.NextUpdate)), describeInt(unixOrNil(result.RevokedAt)))
+	return fmt.Sprintf("%s|%s|%s|%v|%s|%s|%s|%s|%s|%v", result.Status, result.Reason, result.ResponderName, result.Responder != nil, authorization,
+		describeInt(unixOrNil(result.ProducedAt)), describeInt(unixOrNil(result.ThisUpdate)), describeInt(unixOrNil(result.NextUpdate)), describeInt(unixOrNil(result.RevokedAt)), result.Aged)
 }
 
 // testStore is one of the corpus's stores: none, the list's CAs, or the same with three responders listed under a
@@ -240,6 +249,32 @@ func TestOCSP003ARequestIsThatOfTiPki(t *testing.T) {
 		}
 		if hex.EncodeToString(got) != want.Request {
 			t.Errorf("%s: %x, ti-pki has %s", want.Cert, got, want.Request)
+		}
+	}
+}
+
+// OCSP-006: a good response around the limits of both time rules, each with its default maximum age.
+func TestOCSP006BothTimeRulesAreJudgedAsInTiPki(t *testing.T) {
+	var corpus ocspCorpus
+	readJSON(t, pathCorpusDir+"ocsp.json", &corpus)
+	if len(corpus.Windows) < 50 {
+		t.Fatalf("%d cases", len(corpus.Windows))
+	}
+	rules := map[string]TimeRule{"GS-A_5215": TimeRuleGSA5215, "A_23225": TimeRuleA23225}
+	for _, want := range corpus.Windows {
+		der, err := os.ReadFile("../../rust/ti-pki/tests/pki/ocsp/" + want.Response + ".der")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rule, ok := rules[want.Rule]
+		if !ok {
+			t.Fatalf("rule %q", want.Rule)
+		}
+		check := checkAt(want.Now, false, nil)
+		check.Rule, check.MaxResponseAge = rule, rule.DefaultMaxAge()
+		result, err := VerifyResponse(der, pkiCert(t, want.Cert), pkiCert(t, want.Issuer), check)
+		if got, expected := describeGot(result, err), describeWanted(want.Outcome); got != expected {
+			t.Errorf("%s @%d %s:\n got  %s\n want %s", want.Response, want.Now-ocspNow, want.Rule, got, expected)
 		}
 	}
 }
@@ -553,4 +588,70 @@ func FuzzVerifyResponse(f *testing.F) {
 			t.Errorf("%v %v", result, err)
 		}
 	})
+}
+
+// OCSP-006: the rule the checker was given wins over the profile's, and without either GS-A_5215 applies; a
+// result reused from the cache stays aged.
+func TestOCSP006TheCallBeforeTheProfileBeforeGSA5215(t *testing.T) {
+	leaf, issuer := pkiCert(t, "ee-arzt.pem"), pkiCert(t, "sub-ca-hba.pem")
+	now := time.Unix(ocspNow+50, 0)
+	for _, test := range []struct {
+		call, profile TimeRule
+		want          RevocationStatus
+	}{
+		{TimeRuleUnset, TimeRuleUnset, RevocationUnknown},
+		{TimeRuleUnset, TimeRuleA23225, RevocationGood},
+		{TimeRuleGSA5215, TimeRuleA23225, RevocationUnknown},
+		{TimeRuleA23225, TimeRuleGSA5215, RevocationGood},
+	} {
+		checker := checkerAt(&fakeTransport{answers: [][]byte{goodFixture(t)}}, &now)
+		checker.TimeRule = test.call
+		result, err := checker.CheckFor(context.Background(), leaf, issuer, nil, test.profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result.Status != test.want {
+			t.Errorf("call %v, profile %v: %s (%s)", test.call, test.profile, result.Status, result.Reason)
+		}
+	}
+
+	transport := &fakeTransport{answers: [][]byte{goodFixture(t)}}
+	checker := checkerAt(transport, &now)
+	first, err := checker.CheckFor(context.Background(), leaf, issuer, nil, TimeRuleA23225)
+	if err != nil || !first.Aged {
+		t.Fatalf("%+v %v", first, err)
+	}
+	now = now.Add(10 * time.Minute)
+	cached, err := checker.CheckFor(context.Background(), leaf, issuer, nil, TimeRuleA23225)
+	if err != nil || !cached.FromCache || !cached.Aged || len(transport.posts) != 1 {
+		t.Errorf("%+v %v, %d posts", cached, err, len(transport.posts))
+	}
+}
+
+// A_23225 2., OCSP-005: a cached response is bound by D as a fetched one is; one fetched 59 minutes after
+// producedAt is reused for a minute, not for an hour.
+func TestA23225ACachedResponseIsReusedUntilProducedAtPlusD(t *testing.T) {
+	leaf, issuer := pkiCert(t, "ee-arzt.pem"), pkiCert(t, "sub-ca-hba.pem")
+	now := time.Unix(ocspNow+59*60, 0)
+	transport := &fakeTransport{answers: [][]byte{goodFixture(t)}}
+	checker := checkerAt(transport, &now)
+	check := func() *RevocationResult {
+		t.Helper()
+		result, err := checker.CheckFor(context.Background(), leaf, issuer, nil, TimeRuleA23225)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	if result := check(); result.Status != RevocationGood {
+		t.Fatalf("%+v", result)
+	}
+	now = now.Add(59 * time.Second)
+	if !check().FromCache {
+		t.Error("not reused within D")
+	}
+	now = now.Add(2 * time.Second)
+	if after := check(); after.FromCache || after.Status != RevocationUnknown || len(transport.posts) != 2 {
+		t.Errorf("%+v, %d posts", after, len(transport.posts))
+	}
 }

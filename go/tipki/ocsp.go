@@ -43,8 +43,12 @@ import (
 const (
 	// DefaultClockTolerance is the skew TUC_PKI_006 grants a responder (gemSpec_PKI: 37.5 s).
 	DefaultClockTolerance = 37500 * time.Millisecond
-	// DefaultMaxResponseAge is how old producedAt may be. TI responders sign on demand.
+	// DefaultMaxResponseAge is how old producedAt may be under GS-A_5215.
 	DefaultMaxResponseAge = DefaultClockTolerance
+	// A23225MaxResponseAge is A_23225's D: how old producedAt may be when nothing longer is set.
+	A23225MaxResponseAge = time.Hour
+	// ResponseFutureTolerance is how far A_23225 lets producedAt lie in the future.
+	ResponseFutureTolerance = 5 * time.Minute
 	// OCSPStatusRetries is how often a query is repeated after a status error (A_30044 (4)).
 	OCSPStatusRetries = 3
 	// OCSPStatusPause is how long a responder rests once the query and its repetitions failed.
@@ -115,6 +119,9 @@ type RevocationResult struct {
 	Authorization *ResponderAuthorization
 	RawResponse   []byte
 	FromCache     bool
+	// Aged says the response was accepted although producedAt was more than 37.5 s before CheckedAt; it is
+	// reported as ocsp_response_old, and never set for a stapled response.
+	Aged bool
 }
 
 // OCSPError says why a response gave no result. Code is ocsp_unavailable, ocsp_response_invalid or
@@ -140,10 +147,51 @@ const (
 	defectCertHashMismatch
 )
 
+// TimeRule is the rule a fetched response's time window follows (OCSP-006).
+type TimeRule uint8
+
+// The rules.
+const (
+	// TimeRuleUnset leaves the rule to the profile; where none names one, it is GS-A_5215.
+	TimeRuleUnset TimeRule = iota
+	// TimeRuleGSA5215: producedAt within 37.5 s on either side, thisUpdate at most 37.5 s in the future,
+	// nextUpdate at most 37.5 s in the past.
+	TimeRuleGSA5215
+	// TimeRuleA23225: producedAt at most D in the past and five minutes in the future; thisUpdate and
+	// nextUpdate are not read. gemSpec_PKI's rule for nonQES certificates.
+	TimeRuleA23225
+)
+
+// Or is r, unless it is unset; then other.
+func (r TimeRule) Or(other TimeRule) TimeRule {
+	if r == TimeRuleUnset {
+		return other
+	}
+	return r
+}
+
+// DefaultMaxAge is how old producedAt may be under r when the caller sets nothing.
+func (r TimeRule) DefaultMaxAge() time.Duration {
+	if r == TimeRuleA23225 {
+		return A23225MaxResponseAge
+	}
+	return DefaultMaxResponseAge
+}
+
+// String is the requirement's name: GS-A_5215 or A_23225.
+func (r TimeRule) String() string {
+	if r == TimeRuleA23225 {
+		return "A_23225"
+	}
+	return "GS-A_5215"
+}
+
 // ResponseCheck is what [VerifyResponse] checks against.
 type ResponseCheck struct {
 	// Now is the instant the time window is anchored at.
 	Now time.Time
+	// Rule is the time window's rule; unset is GS-A_5215.
+	Rule TimeRule
 	// MaxResponseAge is how old producedAt may be.
 	MaxResponseAge time.Duration
 	// ClockTolerance is the skew allowed between the responder's clock and ours.
@@ -595,6 +643,7 @@ func verifyResponse(der []byte, cert, issuer *x509.Certificate, check ResponseCh
 		result.Reason = reason
 		return result, nil
 	}
+	result.Aged = !check.Stapled && check.Now.Truncate(time.Second).Sub(result.ProducedAt) > DefaultClockTolerance
 	switch single.statusTag {
 	case 0:
 		result.Status = RevocationGood
@@ -740,8 +789,9 @@ func verifyCertHash(extensions []asn1.RawValue, cert *x509.Certificate, allowMis
 	return &OCSPError{Code: CodeOCSPResponseInvalid, defect: defectCertHashMissing, Message: "OCSP response carries no certHash extension"}
 }
 
-// outsideWindow is the TUC_PKI_006 window: producedAt within [now - max age, now + tolerance], thisUpdate at
-// most the tolerance in the future, nextUpdate at most the tolerance in the past.
+// outsideWindow is the rule's window (OCSP-006). GS-A_5215: producedAt within [now - max age, now + tolerance],
+// thisUpdate at most the tolerance in the future, nextUpdate at most the tolerance in the past. A_23225: producedAt
+// within [now - max age, now + five minutes].
 func outsideWindow(result *RevocationResult, check ResponseCheck) string {
 	format := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 	now := check.Now.Truncate(time.Second)
@@ -755,11 +805,18 @@ func outsideWindow(result *RevocationResult, check ResponseCheck) string {
 		return ""
 	}
 	seconds := func(d time.Duration) int64 { return int64(d / time.Second) }
-	if age := now.Sub(result.ProducedAt); age > check.MaxResponseAge {
-		return fmt.Sprintf("OCSP response is %d s old, more than the %d s allowed", seconds(age), seconds(check.MaxResponseAge))
+	ahead, by := check.ClockTolerance, ""
+	if check.Rule == TimeRuleA23225 {
+		ahead, by = ResponseFutureTolerance, " by A_23225"
 	}
-	if ahead := result.ProducedAt.Sub(now); ahead > check.ClockTolerance {
-		return fmt.Sprintf("OCSP producedAt lies %d s in the future", seconds(ahead))
+	if age := now.Sub(result.ProducedAt); age > check.MaxResponseAge {
+		return fmt.Sprintf("OCSP response is %d s old, more than the %d s allowed%s", seconds(age), seconds(check.MaxResponseAge), by)
+	}
+	if future := result.ProducedAt.Sub(now); future > ahead {
+		return fmt.Sprintf("OCSP producedAt lies %d s in the future%s", seconds(future), by)
+	}
+	if check.Rule == TimeRuleA23225 {
+		return ""
 	}
 	if ahead := result.ThisUpdate.Sub(now); ahead > check.ClockTolerance {
 		return fmt.Sprintf("OCSP thisUpdate lies %d s in the future", seconds(ahead))
@@ -789,6 +846,13 @@ type RevocationChecker interface {
 	Check(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore) (*RevocationResult, error)
 }
 
+// ProfileRevocationChecker is a [RevocationChecker] that also takes the time rule of the certificate's
+// profile, which [Validator] hands it; a rule the checker was given wins (OCSP-006).
+type ProfileRevocationChecker interface {
+	RevocationChecker
+	CheckFor(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore, profileRule TimeRule) (*RevocationResult, error)
+}
+
 // OCSPTransport is the host's HTTP: it owns timeouts, proxies and whether a responder is reachable at all.
 type OCSPTransport interface {
 	Post(ctx context.Context, url, contentType, accept string, body []byte) ([]byte, error)
@@ -803,8 +867,11 @@ type OCSPChecker struct {
 	Transport OCSPTransport
 	// Now is the clock.
 	Now func() time.Time
-	// ClockTolerance and MaxResponseAge are those of [ResponseCheck].
+	// ClockTolerance is that of [ResponseCheck].
 	ClockTolerance time.Duration
+	// TimeRule, unless unset, wins over the profile's; with neither it is GS-A_5215.
+	TimeRule TimeRule
+	// MaxResponseAge of zero is the rule's default.
 	MaxResponseAge time.Duration
 	// CacheTTL of zero turns the cache off.
 	CacheTTL time.Duration
@@ -826,8 +893,7 @@ type cachedResult struct {
 // NewOCSPChecker is a strict checker asking the responder named in each certificate.
 func NewOCSPChecker(transport OCSPTransport) *OCSPChecker {
 	return &OCSPChecker{
-		Transport: transport, Now: time.Now, ClockTolerance: DefaultClockTolerance,
-		MaxResponseAge: DefaultMaxResponseAge, CacheTTL: OCSPCacheTTL,
+		Transport: transport, Now: time.Now, ClockTolerance: DefaultClockTolerance, CacheTTL: OCSPCacheTTL,
 	}
 }
 
@@ -835,6 +901,17 @@ func NewOCSPChecker(transport OCSPTransport) *OCSPChecker {
 // could answer for it either. An error that outlasts the repetitions, and any query while the responder
 // rests, is ocsp_unavailable.
 func (c *OCSPChecker) Check(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore) (*RevocationResult, error) {
+	return c.CheckFor(ctx, cert, issuer, store, TimeRuleUnset)
+}
+
+// CheckFor implements [ProfileRevocationChecker]: [OCSPChecker.Check] under the checker's rule, else the
+// profile's, else GS-A_5215.
+func (c *OCSPChecker) CheckFor(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore, profileRule TimeRule) (*RevocationResult, error) {
+	rule := c.TimeRule.Or(profileRule).Or(TimeRuleGSA5215)
+	maxAge := c.MaxResponseAge
+	if maxAge == 0 {
+		maxAge = rule.DefaultMaxAge()
+	}
 	url := c.ResponderURL
 	if url == "" && len(cert.OCSPServer) > 0 {
 		url = cert.OCSPServer[0]
@@ -861,7 +938,7 @@ func (c *OCSPChecker) Check(ctx context.Context, cert, issuer *x509.Certificate,
 		return nil, failure
 	}
 	check := ResponseCheck{
-		Now: c.Now(), MaxResponseAge: c.MaxResponseAge, ClockTolerance: c.ClockTolerance,
+		Now: c.Now(), Rule: rule, MaxResponseAge: maxAge, ClockTolerance: c.ClockTolerance,
 		AllowMissingCertHash: c.AllowMissingCertHash, Store: store,
 	}
 	result, err := VerifyResponse(response, cert, issuer, check)
@@ -869,7 +946,7 @@ func (c *OCSPChecker) Check(ctx context.Context, cert, issuer *x509.Certificate,
 		return nil, err
 	}
 	result.ResponderURL = url
-	if until, ok := c.reusableUntil(result, check.Now); ok {
+	if until, ok := c.reusableUntil(result, check); ok {
 		c.mu.Lock()
 		if c.cache == nil {
 			c.cache = make(map[string]cachedResult)
@@ -897,13 +974,21 @@ func (c *OCSPChecker) cached(key string, now time.Time) *RevocationResult {
 	return &result
 }
 
-func (c *OCSPChecker) reusableUntil(result *RevocationResult, now time.Time) (time.Time, bool) {
+// reusableUntil is how long result is reused: CacheTTL, at most to nextUpdate, and under A_23225, which bounds a
+// cached response as it does a fetched one, at most until producedAt plus the maximum age (OCSP-005, OCSP-006).
+func (c *OCSPChecker) reusableUntil(result *RevocationResult, check ResponseCheck) (time.Time, bool) {
 	if c.CacheTTL <= 0 || (result.Status != RevocationGood && result.Status != RevocationRevoked) {
 		return time.Time{}, false
 	}
+	now := check.Now
 	until := now.Add(c.CacheTTL)
 	if !result.NextUpdate.IsZero() && result.NextUpdate.Before(until) {
 		until = result.NextUpdate
+	}
+	if check.Rule == TimeRuleA23225 {
+		if end := result.ProducedAt.Add(check.MaxResponseAge); end.Before(until) {
+			until = end
+		}
 	}
 	return until, until.After(now)
 }
