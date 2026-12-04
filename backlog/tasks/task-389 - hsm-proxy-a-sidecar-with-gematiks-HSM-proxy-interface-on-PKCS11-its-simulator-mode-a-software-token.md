@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-11-19 07:17'
-updated_date: '2026-12-04 18:15'
+updated_date: '2026-12-04 18:22'
 labels:
   - rust
   - security
@@ -55,16 +55,16 @@ Still open: which token the simulator mode brings, and whether ngx_pep's `hsm_si
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The sidecar serves gematik.zetaguard.hsmproxy.v1.HsmProxyService and grpc.health.v1 on a Unix domain socket, and the clients there are (ngx_pep, the notification service's keychain generator, zeta-pdp-go) work against it unchanged
-- [x] #2 Every operation reaches its key through PKCS#11 alone: with another module path and no other change the same binary works against the bundled software token and against a vendor's module
-- [ ] #3 Simulator mode starts with one command, without an account, natively on Linux and macOS on x86_64 and arm64, and a test needs no provisioning step; keys can be made deterministic
-- [x] #4 Keys are created not extractable and with the one use they have: a signing key signs, a key-encryption key encrypts for the generator and decrypts for the workload
-- [ ] #5 A conformance suite of the interface runs against the bundled token in public CI and can be pointed at a vendor's simulator or device; it covers an IV the HSM generates, associated data, signing a digest and signing a message, and the curves asked for
-- [x] #6 The image holds no vendor software and only components whose licences allow redistribution with EUPL-1.2; a document says how an operator mounts a vendor's module, and what was verified of each vendor's terms
-- [x] #7 A spike drives SoftHSM2 through the sidecar's PKCS#11 path and records what worked as specified and what did not: the mechanisms, associated data, who makes the IV, key attributes
-- [x] #8 Tests that connect a vendor's module exist and say how they are run where the vendor's software may be used, with what was found for each vendor that was tried
-- [x] #9 docs/design/servers.md rule 6 says what crosses the channel to a key provider in the workload's own trust domain, and the vendor's module is loaded as a library pinned by its SHA-256 (rule 7)
-- [x] #10 It is recorded which token the simulator mode brings and what becomes of ngx_pep's hsm_sim
+- [x] #1 Every operation reaches its key through PKCS#11 alone: with another module path and no other change the same binary works against the bundled software token and against a vendor's module
+- [x] #2 Keys are created not extractable and with the one use they have: a signing key signs, a key-encryption key encrypts for the generator and decrypts for the workload
+- [x] #3 The image holds no vendor software and only components whose licences allow redistribution with EUPL-1.2; a document says how an operator mounts a vendor's module, and what was verified of each vendor's terms
+- [x] #4 A spike drives SoftHSM2 through the sidecar's PKCS#11 path and records what worked as specified and what did not: the mechanisms, associated data, who makes the IV, key attributes
+- [x] #5 Tests that connect a vendor's module exist and say how they are run where the vendor's software may be used, with what was found for each vendor that was tried
+- [x] #6 docs/design/servers.md rule 6 says what crosses the channel to a key provider in the workload's own trust domain, and the vendor's module is loaded as a library pinned by its SHA-256 (rule 7)
+- [x] #7 It is recorded which token the simulator mode brings and what becomes of ngx_pep's hsm_sim
+- [ ] #8 The sidecar serves gematik.zetaguard.hsmproxy.v1.HsmProxyService and grpc.health.v1 on a Unix domain socket or over TCP as servers.md rule 29 allows, and the clients there are (ngx_pep, gematik's Java provider, the notification service's keychain generator, zeta-pdp-go) work against it unchanged
+- [x] #9 Simulator mode starts with one command, without an account; natively on macOS and Linux on arm64, on Linux x86_64 in the simulator image (no CI, maintainer 2026-12-04); a test needs no provisioning step; keys can be made deterministic
+- [x] #10 A conformance suite of the interface runs with one command against the bundled token (just hsm-proxy-softhsm2), as a gated suite before every release (no public CI, maintainer 2026-12-04), and can be pointed at a vendor's simulator or device; it covers an IV the HSM generates, associated data, signing a digest and signing a message, and the curves asked for
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -121,4 +121,6 @@ Sources of the licence research of 2026-11-19. Utimaco: https://utimaco.com/data
 2026-12-04, maintainer: certificates for the simulator come from its configuration: an entry of keys.json may name key_path and certificate_path (key and certificate imported) or certificate_path alone (for the key derived from the seed); a certificate whose public key is not the key's stops the start. No new dependency. Branch feat/hsm-sim-certificates.
 
 2026-12-04, #1 for the Java provider done: hsm-provision imports signing keys and certificates from HSM_PROVISION_IMPORT_DIR (<key_id>.key.pem PKCS#8, <key_id>.crt.pem; a certificate alone certifies the key made or derived; refused before the token: names of neither kind, keys not listed or not signing, wrong curve, a certificate for another key, a key file group/others can write (rule 27, secret_mode moved into the library); dot names skipped for mounted Secrets). A separate directory, not fields in keys.json, because hsm-proxy reads keys.json in production and must not learn the simulator's fields. Tests: task_389_1_a_directory_of_imports_is_checked_before_the_token (ungated), task_389_1_an_imported_key_and_its_certificate_are_served and task_389_1_a_certificate_alone_certifies_the_derived_key_or_is_refused (SoftHSM2); just hsm-proxy-softhsm2 green three runs in a row (the suite loads the module once and provisions one token at a time: SoftHSM2 has one free slot). gematik/zeta-guard-java-hsm-proxy-provider at da81758 (Release 1.0.3), unchanged, mvn verify -Pit against just hsm-proxy-simulator with a TEST-ONLY key and certificate made by openssl in a scratch directory: HsmSimIntegrationTest 7 of 7 (KeyStore with GetCertificate, signature verified, public key matches the certificate, encrypt/decrypt, wrong AAD refused, JCA cipher). Still open for #1: the notification service's keychain generator, zeta-pdp-go and zeta-authserver-go as clients; the criterion's wording on Unix sockets. Maintainer 2026-12-04: no GitHub Actions, so #5 (public CI) and x86_64 natively in #3 cannot be met as written.
+
+2026-12-04, maintainer: criteria #1, #3 and #5 rewritten (now #8, #9, #10): TCP beside the Unix socket, as every real client speaks it, and the Java provider named; x86_64 in the image and the suite as a gated one, since the repository has no CI. #9 and #10 met as written: macOS and Linux arm64 natively, Linux x86_64 in the image; just hsm-proxy-softhsm2 is the gated suite of ti-hsm-proxy in rust/docs/development.md, and the same suites ran against Utimaco's simulator (just hsm-proxy-utimaco). Open: #8 for the notification service's keychain generator and zeta-pdp-go.
 <!-- SECTION:NOTES:END -->
