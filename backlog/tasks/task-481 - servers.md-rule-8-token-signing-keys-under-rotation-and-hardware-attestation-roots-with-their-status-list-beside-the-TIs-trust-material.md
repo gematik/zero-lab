@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-03 14:39'
-updated_date: '2026-12-04 19:18'
+updated_date: '2026-12-04 19:36'
 labels:
   - docs
 dependencies: []
@@ -33,4 +33,6 @@ Asked by zeta-authserver-go (TASK-159). Rule 8 (TASK-395) lets only the TI's tru
 
 <!-- SECTION:NOTES:BEGIN -->
 Rule 8: hardware attestation roots with their status lists (2) and a token signing key set under rotation (3) are refreshed at run time under the same conditions as the TI's trust material (verified before use, swapped whole, failure keeps the old set, age as a metric, reported as it changes).
+
+2026-12-04: rule 8 merged to main. #3 open: zeta-authserver-go TASK-159 is to be told; the maintainer leaves that repository alone for now.
 <!-- SECTION:NOTES:END -->

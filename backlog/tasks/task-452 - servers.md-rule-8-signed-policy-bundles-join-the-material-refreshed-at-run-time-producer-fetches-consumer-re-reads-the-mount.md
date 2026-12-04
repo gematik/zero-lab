@@ -3,10 +3,10 @@ id: TASK-452
 title: >-
   servers.md rule 8: signed policy bundles become a second kind of material
   refreshed at run time, beside the TI's trust material
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-28T16:45:00Z'
-updated_date: '2026-12-04 19:18'
+updated_date: '2026-12-04 19:36'
 labels:
   - docs
 dependencies: []
@@ -31,3 +31,9 @@ Asked by zeta-authserver-go (TASK-239, its decision-22, proposed). gemSpec_ZETA 
 <!-- SECTION:NOTES:BEGIN -->
 Rule 8 lists four kinds of material refreshed at run time; signed policy bundles are the fourth, read from a mount (decision-22 accepted, option 3). Rules 7 and 22 got a sentence each; rule 21 already carries the policy hash per decision. Rule numbers unchanged.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+servers.md rule 8 names the four kinds of material refreshed at run time and the conditions they share; decision-22 accepted with option 3. Merged to main.
+<!-- SECTION:FINAL_SUMMARY:END -->

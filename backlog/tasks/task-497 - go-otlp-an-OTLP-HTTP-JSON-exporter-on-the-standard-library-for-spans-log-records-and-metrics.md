@@ -3,10 +3,10 @@ id: TASK-497
 title: >-
   go/otlp: an OTLP/HTTP-JSON exporter on the standard library for spans, log
   records and metrics
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-04 17:31'
-updated_date: '2026-12-04 18:50'
+updated_date: '2026-12-04 19:36'
 labels:
   - observability
   - go
@@ -49,3 +49,9 @@ Asked by zeta-authserver-go (its TASK-252 for alpha.2; also zeta-policy-engine a
 <!-- SECTION:NOTES:BEGIN -->
 Implemented on feat/go-otlp: config.go (rule 29, ConfigFromHost, secretFileMode copy), encode.go (OTLP/JSON, slog.Attr conversion, 64 attributes, 4096-byte values), exporter.go (bounded queues, batching, Shutdown flush, Stats), trace.go (W3C traceparent, Start, Middleware), logs.go (Handler tee, eventName), metrics.go (Counter/Gauge/Histogram, MaxSeries overflow). Tests named after #1-#6 with -race; FuzzParseTraceparent (2.1M execs, no finding); gated just otlp-collector-test against otelcol-contrib 0.166.0 pinned by digest passes. just check-changed green.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+go/otlp v0.1.0: an OTLP/HTTP JSON exporter of traces, logs and metrics on the standard library for the ZETA servers; caller-supplied http.Client, typed Config with FromEnv for hosts; gated against the OpenTelemetry collector (just otlp-collector-test). Merged to main, tagged go/otlp/v0.1.0.
+<!-- SECTION:FINAL_SUMMARY:END -->
