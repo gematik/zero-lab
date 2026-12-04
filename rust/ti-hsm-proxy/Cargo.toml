@@ -21,6 +21,11 @@ name = "hsm-provision"
 path = "src/bin/hsm-provision.rs"
 required-features = ["simulator"]
 
+[[bin]]
+name = "hsm-forward"
+path = "src/bin/hsm-forward.rs"
+required-features = ["simulator"]
+
 [features]
 default = ["grpc"]
 # What every transport shares: the listener (Unix socket, TLS, plaintext) and the sidecar's own TLS.
