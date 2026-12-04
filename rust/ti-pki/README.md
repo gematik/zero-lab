@@ -101,10 +101,10 @@ Production validation needs three things the quick start leaves out:
   builds the store from both.
 - **Revocation.** [`ocsp::OcspChecker`](src/ocsp.rs) (feature `load`) asks the end
   entity's responder over the host's transport and caches the answer; pass it in place of
-  `Unchecked`. A profile's validator judges the response by A_23225 for a nonQES
-  certificate (`producedAt` up to an hour old) and by GS-A_5215 for QES (37.5 s);
-  `with_time_rule` names the rule instead. A response older than 37.5 s that is accepted
-  leaves the warning `ocsp_response_old`.
+  `Unchecked`. The certificate decides the response's time rule: A_23225
+  for every certificate but QES (`producedAt` up to an hour old) and GS-A_5215 for QES
+  (37.5 s); nothing chooses another. A QES certificate's response older than 37.5 s that
+  is accepted under a raised maximum age leaves the warning `ocsp_response_old`.
 - **Current trust material.** The TSL changes; a long-running host reloads it (below).
 
 ## Offline

@@ -37,8 +37,8 @@ keyCertSign and the path length constraint), the certificate-type table of gemSp
 (key usage, extended key usage, policies, role OIDs), OCSP signature verification,
 CertID verification (serial and issuer hashes; requests use SHA-1 CertIDs, which TI
 responders require), certHash verification (required by default, unlike gempki), and
-the time window: GS-A_5215's 37.5 s on producedAt, thisUpdate and nextUpdate, or for
-nonQES certificates A_23225's hour on producedAt.
+the time window: A_23225's hour on producedAt for every certificate but QES, and
+GS-A_5215's 37.5 s on producedAt, thisUpdate and nextUpdate for QES.
 
 Critical extensions: `ti-pki` applies RFC 5280 §4.2 to every certificate of the chain but
 the root, rejecting a critical extension it does not process

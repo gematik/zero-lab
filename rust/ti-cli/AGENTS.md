@@ -245,9 +245,9 @@ SM-B (SMC-B, HSM-B) `C.HCI.*`.
     how old it is) rather than from the responder now.
     Under hard-fail an unreachable responder leaves no answer but an
     `ocsp_unavailable` error naming its URL.
-  - `ocsp` is present with `--ocsp-responder`, `--ocsp-max-age` or `--ocsp-time-rule`:
-    the responder every request went to (`null`: each certificate's own), `time_rule`
-    (`GS-A_5215` or `A_23225`) and `max_response_age_ms`.
+  - `ocsp` is present with `--ocsp-responder` or `--ocsp-max-age`: the responder every
+    request went to (`null`: each certificate's own), `time_rule` (the end entity's:
+    `GS-A_5215` for QES, else `A_23225`) and `max_response_age_ms`.
   - The warning `ocsp_response_old` means the response was accepted, under A_23225 or a
     raised maximum age, although it was more than 37.5 s old when fetched.
   - `environment.detection` says how `--env auto` chose the environment. Pass `--env`

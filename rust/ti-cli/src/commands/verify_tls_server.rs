@@ -111,7 +111,6 @@ fn ti_only(args: &VerifyArgs) -> Option<&'static str> {
         (args.nist_only, "--nist-only"),
         (args.ocsp_responder.is_some(), "--ocsp-responder"),
         (args.ocsp_max_age.is_some(), "--ocsp-max-age"),
-        (args.ocsp_time_rule.is_some(), "--ocsp-time-rule"),
         (args.ocsp != OcspMode::Check, "--ocsp"),
     ]
     .into_iter()

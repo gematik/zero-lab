@@ -39,7 +39,6 @@ use std::sync::Arc;
 use const_oid::ObjectIdentifier;
 
 use crate::cert_type::{CertificateType, detect_certificate_type};
-use crate::ocsp::TimeRule;
 use crate::revocation::RevocationMode;
 use crate::validate::Validator;
 use crate::{Certificate, TrustConfig, TrustStore, oid};
@@ -280,21 +279,7 @@ impl Profile {
         validator.required_role_oids = self.effective_role_oids(t).to_vec();
         validator.accepted_types = self.accepts_types.to_vec();
         validator.revocation = self.revocation_mode(config);
-        validator.ocsp_time_rule = Some(Self::ocsp_time_rule(t));
         validator
-    }
-
-    /// The time rule of a fetched OCSP response for a certificate of type `t` under a
-    /// profile: A_23225 for nonQES certificates, which every profile serves (gemSpec_PKI
-    /// V2.28.0; TASK-460), GS-A_5215 for `C.CH.QES` and `C.HP.QES`, which A_23225 does not
-    /// cover.
-    #[must_use]
-    pub fn ocsp_time_rule(t: CertificateType) -> TimeRule {
-        if matches!(t, CertificateType::ChQes | CertificateType::HpQes) {
-            TimeRule::GsA5215
-        } else {
-            TimeRule::A23225
-        }
     }
 
     /// The revocation mode under `config`: the configuration's unless the profile is
@@ -793,29 +778,6 @@ mod tests {
                 "the only profile that accepts type C.FD.AUT"
             )
         );
-    }
-
-    /// A_23225, GS-A_5215, OCSP-006: every profile judges a nonQES certificate's fetched
-    /// OCSP response by A_23225 and a QES certificate's by GS-A_5215.
-    #[test]
-    fn a_23225_every_profile_for_nonqes_gs_a_5215_for_qes() {
-        let pki = TestPki::new();
-        let store = Arc::new(TrustStore::new([pki.rca7.clone()]));
-        let config = TrustConfig::for_anchor(pki.rca7.der().to_vec());
-        for profile in PROFILES {
-            for t in [
-                CertificateType::HciAut,
-                CertificateType::FdAut,
-                CertificateType::FdSig,
-            ] {
-                let v = profile.validator(&config, store.clone(), t);
-                assert_eq!(v.ocsp_time_rule, Some(TimeRule::A23225), "{profile} {t:?}");
-            }
-            for t in [CertificateType::ChQes, CertificateType::HpQes] {
-                let v = profile.validator(&config, store.clone(), t);
-                assert_eq!(v.ocsp_time_rule, Some(TimeRule::GsA5215), "{profile} {t:?}");
-            }
-        }
     }
 
     #[test]

@@ -130,7 +130,7 @@
       "description": "-k: TLS of downloads not verified"
     },
     "ocsp": {
-      "description": "The OCSP settings given with --ocsp-responder, --ocsp-max-age or --ocsp-time-rule; absent with the defaults.",
+      "description": "The OCSP settings given with --ocsp-responder or --ocsp-max-age; absent with the defaults.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -147,7 +147,7 @@
           ]
         },
         "time_rule": {
-          "description": "The rule responses were judged by: the call's, else the profile's, else GS-A_5215.",
+          "description": "The rule the end entity's responses were judged by: GS-A_5215 for a QES certificate, A_23225 for every other (OCSP-006).",
           "enum": [
             "GS-A_5215",
             "A_23225"

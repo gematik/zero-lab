@@ -568,29 +568,14 @@ pub struct VerifyArgs {
     /// own, e.g. a relay where the TI responders are not reachable directly
     #[arg(long, value_name = "URL", value_parser = http_url, conflicts_with = "offline")]
     pub ocsp_responder: Option<String>,
-    /// Accept OCSP responses up to this old (ms, s, m or h, e.g. 5m) under the rule in
-    /// force; default 37.5s under GS-A_5215, 1h under A_23225
+    /// Accept OCSP responses up to this old (ms, s, m or h, e.g. 5m) under the certificate's
+    /// rule; default 1h under A_23225, 37.5s under GS-A_5215 for a QES certificate
     #[arg(long, value_name = "DURATION", value_parser = duration, conflicts_with = "offline")]
     pub ocsp_max_age: Option<Duration>,
-    /// Judge OCSP responses by this rule instead of the profile's (A_23225 for nonQES
-    /// certificates, GS-A_5215 for QES)
-    #[arg(long, value_enum, value_name = "RULE", conflicts_with = "offline")]
-    pub ocsp_time_rule: Option<OcspTimeRule>,
     /// The OCSP check, TUC_PKI_018's parameters; set here, it holds over the profile and
     /// in production too
     #[arg(long, value_enum, value_name = "MODE", default_value_t = OcspMode::Check, conflicts_with = "offline")]
     pub ocsp: OcspMode,
-}
-
-/// `ti pki verify --ocsp-time-rule`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum OcspTimeRule {
-    /// GS-A_5215: producedAt within 37.5 s, thisUpdate and nextUpdate checked
-    #[value(name = "gs-a-5215")]
-    GsA5215,
-    /// A_23225: producedAt at most an hour old and five minutes ahead
-    #[value(name = "a-23225")]
-    A23225,
 }
 
 /// `ti pki verify --ocsp`.

@@ -114,10 +114,10 @@ The checks always run in this order:
 7. **Revocation:** OCSP for the end entity, only if nothing above has failed. A CA's standing is its status in
    the verified TSL (steps 4 and 6); no responder is asked about a CA (VALID-008). A responder is the issuing
    CA or its RFC 6960 delegate, or one the verified TSL lists as an OCSP service, which is accepted with the
-   warning `ocsp_responder_not_rfc6960` (OCSP-001). A profile's validator judges the response by A_23225 for
-   a nonQES certificate, `producedAt` up to an hour old, and by GS-A_5215 for QES, 37.5 s; `OCSPChecker.TimeRule`
-   names the rule instead (OCSP-006). A response older than 37.5 s that is accepted leaves the warning
-   `ocsp_response_old` (VALID-010).
+   warning `ocsp_responder_not_rfc6960` (OCSP-001). The certificate decides the response's time rule (OCSP-006):
+   A_23225 for every certificate but QES, `producedAt` up to an hour old, and GS-A_5215 for QES, 37.5 s; nothing
+   chooses another. A QES certificate's response older than 37.5 s that is accepted under a raised maximum age
+   leaves the warning `ocsp_response_old` (VALID-010).
 8. **Roles:** the admission roles, only for a certificate valid otherwise.
 
 Step 7 is late on purpose: a responder's address comes from the certificate, so a forged certificate must

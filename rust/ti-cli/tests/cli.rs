@@ -708,7 +708,6 @@ fn verify_usage_errors() {
     for ocsp in [
         ["--ocsp-responder", "http://ocsp.example/"],
         ["--ocsp-max-age", "5m"],
-        ["--ocsp-time-rule", "a-23225"],
     ] {
         let offline = ti(&["pki", "verify", "--offline", &ee, ocsp[0], ocsp[1]]);
         assert_eq!(offline.status.code(), Some(2), "{ocsp:?} needs the network");
@@ -727,9 +726,12 @@ fn verify_usage_errors() {
     let bad_age = ti(&["pki", "verify", &ee, "--ocsp-max-age", "5"]);
     assert_eq!(bad_age.status.code(), Some(2));
     assert!(stderr(&bad_age).contains("500ms, 30s, 5m or 1h"));
-    let bad_rule = ti(&["pki", "verify", &ee, "--ocsp-time-rule", "a23225"]);
-    assert_eq!(bad_rule.status.code(), Some(2));
-    assert!(stderr(&bad_rule).contains("gs-a-5215"));
+    let no_rule = ti(&["pki", "verify", &ee, "--ocsp-time-rule", "gs-a-5215"]);
+    assert_eq!(
+        no_rule.status.code(),
+        Some(2),
+        "TASK-495: the certificate decides the rule, no option chooses it"
+    );
     let bad_url = ti(&["pki", "verify", &ee, "--ocsp-responder", "ocsp.example"]);
     assert_eq!(bad_url.status.code(), Some(2));
 }

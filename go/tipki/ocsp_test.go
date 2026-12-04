@@ -590,40 +590,44 @@ func FuzzVerifyResponse(f *testing.F) {
 	})
 }
 
-// OCSP-006: the rule the checker was given wins over the profile's, and without either GS-A_5215 applies; a
-// result reused from the cache stays aged.
-func TestOCSP006TheCallBeforeTheProfileBeforeGSA5215(t *testing.T) {
-	leaf, issuer := pkiCert(t, "ee-arzt.pem"), pkiCert(t, "sub-ca-hba.pem")
-	now := time.Unix(ocspNow+50, 0)
-	for _, test := range []struct {
-		call, profile TimeRule
-		want          RevocationStatus
-	}{
-		{TimeRuleUnset, TimeRuleUnset, RevocationUnknown},
-		{TimeRuleUnset, TimeRuleA23225, RevocationGood},
-		{TimeRuleGSA5215, TimeRuleA23225, RevocationUnknown},
-		{TimeRuleA23225, TimeRuleGSA5215, RevocationGood},
-	} {
-		checker := checkerAt(&fakeTransport{answers: [][]byte{goodFixture(t)}}, &now)
-		checker.TimeRule = test.call
-		result, err := checker.CheckFor(context.Background(), leaf, issuer, nil, test.profile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if result.Status != test.want {
-			t.Errorf("call %v, profile %v: %s (%s)", test.call, test.profile, result.Status, result.Reason)
+// OCSP-006: the certificate decides the rule, A_23225 for every type but QES and for an unknown one, GS-A_5215
+// for C.CH.QES and C.HP.QES; a check without a certificate is A_23225's.
+func TestOCSP006A23225ByDefaultGSA5215ForQES(t *testing.T) {
+	for _, typ := range []CertificateType{CertHpAut, CertHciAut, CertFdAut, CertFdSig, CertFdTLSS, CertTslSig} {
+		if rule := TimeRuleForType(typ, true); rule != TimeRuleA23225 {
+			t.Errorf("%s: %v", typ, rule)
 		}
 	}
+	if rule := TimeRuleForType("", false); rule != TimeRuleA23225 {
+		t.Errorf("unknown type: %v", rule)
+	}
+	for _, typ := range []CertificateType{CertChQes, CertHpQes} {
+		if rule := TimeRuleForType(typ, true); rule != TimeRuleGSA5215 {
+			t.Errorf("%s: %v", typ, rule)
+		}
+	}
+	if rule := TimeRuleFor(pkiCert(t, "ee-arzt.pem")); rule != TimeRuleA23225 {
+		t.Errorf("ee-arzt: %v", rule)
+	}
+	if check := NewResponseCheck(time.Unix(ocspNow, 0)); check.Rule != TimeRuleA23225 || check.MaxResponseAge != A23225MaxResponseAge {
+		t.Errorf("%+v", check)
+	}
+}
 
+// A_23225, OCSP-006: a checker judges a nonQES certificate's response by A_23225: 50 s after producedAt it is
+// good and not aged, also when reused from the cache.
+func TestA23225ACheckerJudgesANonQESResponseByItsRule(t *testing.T) {
+	leaf, issuer := pkiCert(t, "ee-arzt.pem"), pkiCert(t, "sub-ca-hba.pem")
+	now := time.Unix(ocspNow+50, 0)
 	transport := &fakeTransport{answers: [][]byte{goodFixture(t)}}
 	checker := checkerAt(transport, &now)
-	first, err := checker.CheckFor(context.Background(), leaf, issuer, nil, TimeRuleA23225)
-	if err != nil || !first.Aged {
+	first, err := checker.Check(context.Background(), leaf, issuer, nil)
+	if err != nil || first.Status != RevocationGood || first.Aged {
 		t.Fatalf("%+v %v", first, err)
 	}
 	now = now.Add(10 * time.Minute)
-	cached, err := checker.CheckFor(context.Background(), leaf, issuer, nil, TimeRuleA23225)
-	if err != nil || !cached.FromCache || !cached.Aged || len(transport.posts) != 1 {
+	cached, err := checker.Check(context.Background(), leaf, issuer, nil)
+	if err != nil || !cached.FromCache || cached.Aged || len(transport.posts) != 1 {
 		t.Errorf("%+v %v, %d posts", cached, err, len(transport.posts))
 	}
 }
@@ -637,7 +641,7 @@ func TestA23225ACachedResponseIsReusedUntilProducedAtPlusD(t *testing.T) {
 	checker := checkerAt(transport, &now)
 	check := func() *RevocationResult {
 		t.Helper()
-		result, err := checker.CheckFor(context.Background(), leaf, issuer, nil, TimeRuleA23225)
+		result, err := checker.Check(context.Background(), leaf, issuer, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
