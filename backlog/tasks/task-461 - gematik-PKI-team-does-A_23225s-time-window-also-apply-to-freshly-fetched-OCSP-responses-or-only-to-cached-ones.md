@@ -3,10 +3,10 @@ id: TASK-461
 title: >-
   gematik PKI team: does A_23225's time window also apply to freshly fetched
   OCSP responses, or only to cached ones?
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-30 09:27'
-updated_date: '2026-12-04 08:55'
+updated_date: '2026-12-04 08:56'
 labels:
   - ti-pki
   - spec
@@ -29,7 +29,7 @@ A_23225 (gemSpec_PKI V2.28.0) is titled as local caching. Point 4 says that in T
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 gematik's PKI team answered which reading applies, the answer is recorded here with date and source
+- [x] #1 gematik's PKI team answered which reading applies, the answer is recorded here with date and source
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -40,3 +40,9 @@ Answer of gematik's PKI team, 2026-12-04, passed on by the maintainer:
 - b) How long a client caches before it asks again: not settled ('depends on the client'); the team's reading: GS-A_4685-01 lets the responder (TSL-Dienst, gematik Root-CA, TSP-X.509 nonQES) cache an answer for at most 30 s, so a client normally gets a response at most about 30 s old and then reuses it for about an hour (A_23225 1. to 3.), asking for the same certificate at most once an hour.
 - Both parts agree with the literal reading of A_23225 2. and 4.: temporal validity is s - D <= producedAt <= s + 5 min for every response, fetched or cached, and the step 6 consistency check of TUC_PKI_006 (GS-A_5215) is not done for nonQES OCSP responses. The team states it with reservation ('oder ich habe irgendwas noch nicht richtig verstanden').
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Answered by gematik's PKI team on 2026-12-04: clients under A_23225 accept OCSP responses up to one hour old, fetched or cached (s - D <= producedAt <= s + 5 min, no GS-A_5215 consistency check for nonQES); responders cache at most 30 s (GS-A_4685-01). TASK-460 builds on it.
+<!-- SECTION:FINAL_SUMMARY:END -->
