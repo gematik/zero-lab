@@ -1,10 +1,10 @@
 ---
 id: TASK-500
 title: 'dpop: an Error says which check of Section 4.3 refused the proof'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-04 21:10'
-updated_date: '2026-12-04 21:16'
+updated_date: '2026-12-04 21:27'
 labels: []
 dependencies: []
 ordinal: 499000
@@ -27,3 +27,9 @@ zeta-pep-proxy-go (its TASK-14) checks proofs with Verifier.Verify. gemSpec_ZETA
 <!-- SECTION:NOTES:BEGIN -->
 Error.Check with eight stable values (form, signature, htm, htu, nonce, age, binding, replay); every refusal sets one, and every refusal test asserts it through requireRefused. Request.URI documents dot-segment removal on both sides and the caller's duty. Tests TestTASK500ARefusalNamesItsCheck, TestTASK500DotSegmentsAreRemovedOnBothSides; just check-changed green (dpop and its dependents).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+go/dpop v1.0.0-beta.5: Error.Check names the refusing check with stable values (form, signature, htm, htu, nonce, age, binding, replay), so zeta-pep-proxy-go answers a wrong htu with 403 (A_29676) and the rest with 401 without reading text; Request.URI documents dot-segment removal and the caller's duty. Merged to main, tagged go/dpop/v1.0.0-beta.5.
+<!-- SECTION:FINAL_SUMMARY:END -->
