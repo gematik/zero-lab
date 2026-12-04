@@ -4,7 +4,7 @@ title: 'Images: the pure Go images on Docker Hub for linux/arm64 too, metsubushi
 status: In Progress
 assignee: []
 created_date: '2026-11-26 14:26'
-updated_date: '2026-12-04 15:09'
+updated_date: '2026-12-04 17:03'
 labels: []
 dependencies: []
 ordinal: 449000
@@ -28,4 +28,6 @@ Found by zeta-authserver-go TASK-201 (2026-11-26): its chart brings metsubushi a
 2026-12-04: metsubushi, zero-pep-proxy and zero-caddy build with FROM --platform=$BUILDPLATFORM and GOOS/GOARCH from TARGETOS/TARGETARCH: Go cross-compiles, the target stage is scratch with COPY only, so no emulator. just docker-push pushes one index per image through docker buildx (_platforms: linux/amd64,linux/arm64; zero-epa amd64, it carries ti's x86_64 binary; zero-pdp amd64, frozen). Shown: all three build for both platforms into an OCI index (amd64, arm64 and their attestations); the arm64 metsubushi runs on the arm64 node and answers 200. #2 waits for the merge and the push.
 
 2026-12-04: released go/metsubushi/v0.3.2; docker.io/spilikin/metsubushi:0.3.2 (and latest) is an index of linux/amd64 and linux/arm64, sha256:c84078bca20334e81c3e104f91344857717fa188b27a5ae3516c794be91cd387. Open: zeta-authserver-go's chart names 0.3.2.
+
+2026-12-04: zeta-authserver-go's chart names 0.3.2 on its branch chore/metsubushi-0.3.2 (87b64ef, its TASK-263), not merged; the maintainer takes it from there.
 <!-- SECTION:NOTES:END -->
