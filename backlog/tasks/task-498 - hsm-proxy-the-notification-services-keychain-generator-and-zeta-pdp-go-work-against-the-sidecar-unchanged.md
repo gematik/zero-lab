@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-04 18:33'
+updated_date: '2026-12-04 19:26'
 labels:
   - rust
   - keys
@@ -25,3 +26,9 @@ Split from TASK-389 #8 (maintainer 2026-12-04: later). ngx_pep (ossl_hsm, over m
 - [ ] #1 The notification service's keychain generator, unchanged, runs against the simulator image and its results are recorded
 - [ ] #2 zeta-pdp-go, unchanged, runs against the simulator image and its results are recorded
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-04: zeta-pdp-go has no HSM proxy client yet (its README: the keychain's key comes from configuration until an HSM holds it), so #2 waits on one, such as go/hsmproxy (TASK-450). The notification service's keychain generator (module keychain-generator, Gradle) speaks plaintext gRPC through gematik's HsmProxyGrpcClient; running it unchanged against the simulator image needs that image built and the Gradle build run.
+<!-- SECTION:NOTES:END -->
