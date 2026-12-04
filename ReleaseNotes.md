@@ -1,5 +1,15 @@
 # Release Notes
 
+# Release go/dpop v1.0.0-beta.5
+
+### added
+- `Error.Check` names the check that refused a request (`CheckForm`, `CheckSignature`, `CheckHTM`, `CheckHTU`,
+  `CheckNonce`, `CheckAge`, `CheckBinding`, `CheckReplay`), with values stable across releases, so a PEP can
+  answer a wrong htu with 403 and every other fault with 401 (gemSpec_ZETA A_29676) without reading the
+  description (TASK-500).
+- `Request.URI` says that dot segments are removed on both sides before the comparison, and what a server
+  that hands the path on as it was sent owes.
+
 # Release go/hsmproxy v0.1.0
 
 ### added

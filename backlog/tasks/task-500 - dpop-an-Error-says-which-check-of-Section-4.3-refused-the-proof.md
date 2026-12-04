@@ -1,9 +1,10 @@
 ---
 id: TASK-500
 title: 'dpop: an Error says which check of Section 4.3 refused the proof'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-04 21:10'
+updated_date: '2026-12-04 21:16'
 labels: []
 dependencies: []
 ordinal: 499000
@@ -17,6 +18,12 @@ zeta-pep-proxy-go (its TASK-14) checks proofs with Verifier.Verify. gemSpec_ZETA
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An Error names the check that refused
-- [ ] #2 Request.URI says what the caller owes for paths with dot segments
+- [x] #1 An Error names the check that refused
+- [x] #2 Request.URI says what the caller owes for paths with dot segments
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Error.Check with eight stable values (form, signature, htm, htu, nonce, age, binding, replay); every refusal sets one, and every refusal test asserts it through requireRefused. Request.URI documents dot-segment removal on both sides and the caller's duty. Tests TestTASK500ARefusalNamesItsCheck, TestTASK500DotSegmentsAreRemovedOnBothSides; just check-changed green (dpop and its dependents).
+<!-- SECTION:NOTES:END -->

@@ -23,6 +23,7 @@ package dpop
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -100,7 +101,7 @@ func TestRFC9449_8_AuthorizationServerNonceError(t *testing.T) {
 // Section 5: an invalid proof at the token endpoint is invalid_dpop_proof, 400.
 func TestRFC9449_5_InvalidProofTokenError(t *testing.T) {
 	w := httptest.NewRecorder()
-	WriteTokenError(w, proofError("DPoP proof is too old"))
+	WriteTokenError(w, proofError(CheckAge, "DPoP proof is too old"))
 	var body map[string]string
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
@@ -114,7 +115,7 @@ func TestRFC9449_5_InvalidProofTokenError(t *testing.T) {
 // rather than taking the server down.
 func TestRFC9449_5_ATokenErrorWithInvalidUTF8StaysJSON(t *testing.T) {
 	w := httptest.NewRecorder()
-	WriteTokenError(w, proofError("proof from Gr\xfc\xdfe"))
+	WriteTokenError(w, proofError(CheckForm, "proof from Gr\xfc\xdfe"))
 	var body map[string]string
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
@@ -138,4 +139,33 @@ func TestRFC9110_5_6_4_ChallengeValuesAreQuotedStrings(t *testing.T) {
 			t.Errorf("quote(%q) = %s, want %s", in, got, want)
 		}
 	}
+}
+
+// TASK-500, gemSpec_ZETA A_29676: a PEP answers 403 where htu is not the URL it was called at
+// and 401 otherwise, so the htu check is told apart from the others by its value, not by the
+// description's text.
+func TestTASK500ARefusalNamesItsCheck(t *testing.T) {
+	k := newTestKey(t)
+	v := newTestVerifier(t, Config{})
+	for claim, want := range map[string]Check{"htu": CheckHTU, "htm": CheckHTM} {
+		c := validClaims()
+		c[claim] = map[string]string{"htu": "https://other.example.test/token", "htm": "DELETE"}[claim]
+		_, err := v.Verify(t.Context(), withProof(k.sign(t, k.header(), c)), testRequest())
+		var e *Error
+		if !errors.As(err, &e) || e.Check != want {
+			t.Fatalf("%s: %v, want the check %q", claim, err, want)
+		}
+	}
+}
+
+// TASK-500 #2: dot segments are removed on both sides, so a proof for a path covers a request
+// whose path reaches it through them; Request.URI says what a caller that hands the path on owes.
+func TestTASK500DotSegmentsAreRemovedOnBothSides(t *testing.T) {
+	k := newTestKey(t)
+	v := newTestVerifier(t, Config{})
+	c := validClaims()
+	c["htu"] = "https://as.example.test/token"
+	req := testRequest()
+	req.URI = "https://as.example.test/a/../token"
+	mustVerify(t, v, withProof(k.sign(t, k.header(), c)), req)
 }

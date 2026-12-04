@@ -151,7 +151,10 @@ type Request struct {
 	Method string
 	// URI is the request's target URI as the server is configured to be reached, e.g. its
 	// token endpoint from its metadata: never derived from Host or X-Forwarded-* headers,
-	// which the client controls. Its query and fragment are ignored (check 9).
+	// which the client controls. Its query and fragment are ignored (check 9). Both it and
+	// htu have their dot segments removed before they are compared (RFC 3986 Section 6.2.2.3),
+	// so a proof for /b covers a request for /a/../b: a server that hands the path on as it
+	// was sent refuses paths with dot segments before it asks, or hands on the normalized one.
 	URI string
 	// AccessToken is the access token presented with the request, if any; the proof must
 	// then carry its hash (check 12, Section 7.1).
@@ -185,20 +188,20 @@ type Proof struct {
 func (v *Verifier) Verify(ctx context.Context, header http.Header, req Request) (*Proof, error) {
 	values := header.Values(HeaderName)
 	if len(values) == 0 {
-		return nil, proofError("no DPoP proof")
+		return nil, proofError(CheckForm, "no DPoP proof")
 	}
 	// Check 1: not more than one DPoP header field.
 	if len(values) > 1 {
-		return nil, proofError("more than one DPoP header")
+		return nil, proofError(CheckForm, "more than one DPoP header")
 	}
 	raw := values[0]
 	if len(raw) > v.maxSize {
-		return nil, proofError("DPoP proof too large")
+		return nil, proofError(CheckForm, "DPoP proof too large")
 	}
 	// Check 2: a single, well-formed JWT in the token68 syntax (Section 4.1). A compact JWS
 	// has exactly one signature.
 	if !IsToken68(raw) {
-		return nil, proofError("DPoP header is not a single token68 value")
+		return nil, proofError(CheckForm, "DPoP header is not a single token68 value")
 	}
 	// Checks 2 and 7 on the header before parsing, so the refusal names them: go-jose also
 	// refuses a member named twice, invalid UTF-8 and an embedded private key, but without
@@ -210,26 +213,26 @@ func (v *Verifier) Verify(ctx context.Context, header http.Header, req Request) 
 	// asymmetric, are accepted; none never is.
 	jws, err := jose.ParseSignedCompact(raw, v.algorithms)
 	if err != nil {
-		return nil, proofError("DPoP proof is not a well-formed JWS with an accepted algorithm")
+		return nil, proofError(CheckForm, "DPoP proof is not a well-formed JWS with an accepted algorithm")
 	}
 	protected := jws.Signatures[0].Protected
 	// Check 4: typ is dpop+jwt.
 	if !isProofType(protected.ExtraHeaders[jose.HeaderType]) {
-		return nil, proofError("DPoP proof typ is not dpop+jwt")
+		return nil, proofError(CheckForm, "DPoP proof typ is not dpop+jwt")
 	}
 	// Check 3 for the header (Section 4.2): jwk is present and a valid key.
 	jwk := protected.JSONWebKey
 	if jwk == nil || !jwk.Valid() {
-		return nil, proofError("DPoP proof has no valid jwk header")
+		return nil, proofError(CheckForm, "DPoP proof has no valid jwk header")
 	}
 	// Check 7: jwk does not contain a private key.
 	if !jwk.IsPublic() {
-		return nil, proofError("DPoP proof jwk contains a private key")
+		return nil, proofError(CheckForm, "DPoP proof jwk contains a private key")
 	}
 	// Check 6: the signature verifies with the key from jwk.
 	payload, err := jws.Verify(jwk)
 	if err != nil {
-		return nil, proofError("DPoP proof signature does not verify with its jwk")
+		return nil, proofError(CheckSignature, "DPoP proof signature does not verify with its jwk")
 	}
 	// Check 3 for the payload: jti, htm, htu and iat are present.
 	c, err := parseClaims(payload)
@@ -246,12 +249,12 @@ func (v *Verifier) Verify(ctx context.Context, header http.Header, req Request) 
 		Key:             *jwk,
 	}
 	if proof.Thumbprint, err = thumbprintOf(*jwk); err != nil {
-		return nil, proofError("DPoP proof jwk has no thumbprint")
+		return nil, proofError(CheckForm, "DPoP proof jwk has no thumbprint")
 	}
 	// Check 8: htm matches the request's method. Methods are case-sensitive (RFC 9110
 	// Section 9.1).
 	if proof.Method != req.Method {
-		return nil, proofError("DPoP proof htm does not match the request method")
+		return nil, proofError(CheckHTM, "DPoP proof htm does not match the request method")
 	}
 	// Check 9: htu matches the request's URI, ignoring query and fragment, after RFC 3986
 	// normalization.
@@ -265,10 +268,10 @@ func (v *Verifier) Verify(ctx context.Context, header http.Header, req Request) 
 	// Check 11: iat within the window (Section 11.1).
 	now := v.clock.Now()
 	if proof.IssuedAt.Before(now.Add(-v.maxAge)) {
-		return nil, proofError("DPoP proof is too old")
+		return nil, proofError(CheckAge, "DPoP proof is too old")
 	}
 	if proof.IssuedAt.After(now.Add(v.leeway)) {
-		return nil, proofError("DPoP proof is issued in the future")
+		return nil, proofError(CheckAge, "DPoP proof is issued in the future")
 	}
 	// Check 12: with an access token, ath is its hash and the token is bound to this key
 	// (Section 7.1); without one, a binding the server knows of (Section 10) still holds.
@@ -283,7 +286,7 @@ func (v *Verifier) Verify(ctx context.Context, header http.Header, req Request) 
 			return nil, fmt.Errorf("dpop: replays: %w", err)
 		}
 		if seen {
-			return nil, proofError("DPoP proof was used before")
+			return nil, proofError(CheckReplay, "DPoP proof was used before")
 		}
 	}
 	return proof, nil
@@ -314,7 +317,7 @@ func checkHeader(raw string) error {
 	}
 	for _, member := range privateKeyMembers {
 		if _, ok := header.JWK[member]; ok {
-			return proofError("DPoP proof jwk contains a private key")
+			return proofError(CheckForm, "DPoP proof jwk contains a private key")
 		}
 	}
 	return nil
@@ -327,10 +330,10 @@ func checkHeader(raw string) error {
 // follows.
 func checkJSON(part string, data []byte) error {
 	if !utf8.Valid(data) {
-		return proofError("DPoP proof " + part + " is not UTF-8")
+		return proofError(CheckForm, "DPoP proof "+part+" is not UTF-8")
 	}
 	if _, err := jsontext.NewDecoder(bytes.NewReader(data)).ReadValue(); errors.Is(err, jsontext.ErrDuplicateName) {
-		return proofError("DPoP proof " + part + " names a member twice")
+		return proofError(CheckForm, "DPoP proof "+part+" names a member twice")
 	}
 	return nil
 }
@@ -372,39 +375,39 @@ func parseClaims(payload []byte) (parsedClaims, error) {
 	}
 	var members map[string]jsontext.Value
 	if err := json.Unmarshal(payload, &members); err != nil {
-		return parsedClaims{}, proofError("DPoP proof payload is not a JSON object")
+		return parsedClaims{}, proofError(CheckForm, "DPoP proof payload is not a JSON object")
 	}
 	var c parsedClaims
 	var ok bool
 	if c.ID, ok = stringMember(members, "jti"); !ok || c.ID == "" {
-		return c, proofError("DPoP proof has no jti")
+		return c, proofError(CheckForm, "DPoP proof has no jti")
 	}
 	if c.Method, ok = stringMember(members, "htm"); !ok || c.Method == "" {
-		return c, proofError("DPoP proof has no htm")
+		return c, proofError(CheckForm, "DPoP proof has no htm")
 	}
 	if c.URI, ok = stringMember(members, "htu"); !ok || c.URI == "" {
-		return c, proofError("DPoP proof has no htu")
+		return c, proofError(CheckForm, "DPoP proof has no htu")
 	}
 	iat, ok := members["iat"]
 	if !ok {
-		return c, proofError("DPoP proof has no iat")
+		return c, proofError(CheckForm, "DPoP proof has no iat")
 	}
 	// A NumericDate may have a fraction (RFC 7519 Section 2). Times outside 1970 to 9999 are
 	// refused here rather than overflowing the conversion below.
 	var seconds float64
 	if err := json.Unmarshal(iat, &seconds); err != nil || seconds < 0 || seconds > maxNumericDate {
-		return c, proofError("DPoP proof iat is not a NumericDate")
+		return c, proofError(CheckForm, "DPoP proof iat is not a NumericDate")
 	}
 	whole, fraction := math.Modf(seconds)
 	c.IssuedAt = time.Unix(int64(whole), int64(fraction*1e9))
 	if _, present := members["ath"]; present {
 		if c.ATH, ok = stringMember(members, "ath"); !ok {
-			return c, proofError("DPoP proof ath is not a string")
+			return c, proofError(CheckForm, "DPoP proof ath is not a string")
 		}
 	}
 	if _, present := members["nonce"]; present {
 		if c.Nonce, ok = stringMember(members, "nonce"); !ok {
-			return c, proofError("DPoP proof nonce is not a string")
+			return c, proofError(CheckForm, "DPoP proof nonce is not a string")
 		}
 	}
 	return c, nil
@@ -431,7 +434,7 @@ func (v *Verifier) checkURI(htu, requestURI string) error {
 	}
 	got, err := normalizeHTU(htu)
 	if err != nil || got != want {
-		return proofError("DPoP proof htu does not match the request URI")
+		return proofError(CheckHTU, "DPoP proof htu does not match the request URI")
 	}
 	return nil
 }
@@ -459,28 +462,28 @@ func (v *Verifier) checkNonce(ctx context.Context, nonce string) error {
 	if nonce != "" {
 		description = "DPoP proof nonce is not current"
 	}
-	return &Error{Code: CodeUseNonce, Description: description, Nonce: fresh}
+	return &Error{Code: CodeUseNonce, Check: CheckNonce, Description: description, Nonce: fresh}
 }
 
 // checkBinding is check 12 of Section 4.3 and the binding of Sections 6, 7.1 and 10.
 func checkBinding(proof *Proof, req Request) error {
 	if req.AccessToken != "" {
 		if req.Thumbprint == "" {
-			return &Error{Code: CodeInvalidToken, Description: "access token is not DPoP-bound"}
+			return &Error{Code: CodeInvalidToken, Check: CheckBinding, Description: "access token is not DPoP-bound"}
 		}
 		if proof.AccessTokenHash == "" {
-			return proofError("DPoP proof has no ath")
+			return proofError(CheckBinding, "DPoP proof has no ath")
 		}
 		if subtle.ConstantTimeCompare([]byte(proof.AccessTokenHash), []byte(AccessTokenHash(req.AccessToken))) != 1 {
-			return proofError("DPoP proof ath does not match the access token")
+			return proofError(CheckBinding, "DPoP proof ath does not match the access token")
 		}
 	}
 	if req.Thumbprint != "" && subtle.ConstantTimeCompare([]byte(proof.Thumbprint), []byte(req.Thumbprint)) != 1 {
 		if req.AccessToken != "" {
 			// Figure 16.
-			return &Error{Code: CodeInvalidToken, Description: "Invalid DPoP key binding"}
+			return &Error{Code: CodeInvalidToken, Check: CheckBinding, Description: "Invalid DPoP key binding"}
 		}
-		return proofError("DPoP proof key is not the key the grant is bound to")
+		return proofError(CheckBinding, "DPoP proof key is not the key the grant is bound to")
 	}
 	return nil
 }

@@ -41,11 +41,40 @@ const (
 	CodeInvalidRequest = "invalid_request"
 )
 
+// Check is the check that refused a request. Its values are stable across releases, so a
+// caller can answer by it: gemSpec_ZETA A_29676 has a PEP answer 403 when htu is not the URL
+// it was called at, and 401 for every other fault (Section 7.1).
+type Check string
+
+// The checks a request is refused by.
+const (
+	// CheckForm: the header, the JWS or its claims are malformed or missing, or the jwk holds a
+	// private key (checks 1 to 5, 7).
+	CheckForm Check = "form"
+	// CheckSignature: the signature does not verify with the jwk header (check 6).
+	CheckSignature Check = "signature"
+	// CheckHTM: htm is not the request's method (check 8).
+	CheckHTM Check = "htm"
+	// CheckHTU: htu is not the request's URI (check 9).
+	CheckHTU Check = "htu"
+	// CheckNonce: the proof lacks the server's current nonce (check 10).
+	CheckNonce Check = "nonce"
+	// CheckAge: iat is outside the accepted window (check 11).
+	CheckAge Check = "age"
+	// CheckBinding: the access token or grant is not bound to the proof's key, or ath is not
+	// its hash (check 12, Sections 6, 7.1, 10).
+	CheckBinding Check = "binding"
+	// CheckReplay: the proof's jti was seen before (Section 11.1).
+	CheckReplay Check = "replay"
+)
+
 // Error is why a request was refused, in the vocabulary the RFC's responses use.
 type Error struct {
 	// Code is one of the Code constants; empty when the request carried no credentials at
 	// all, which a resource server answers with a challenge but no error (Figure 15).
 	Code string
+	// Check is the check that refused; empty with an empty Code.
+	Check Check
 	// Description is a short, fixed explanation for developers (RFC 6749 Section 5.2). It
 	// never echoes request content.
 	Description string
@@ -61,8 +90,8 @@ func (e *Error) Error() string {
 	return "dpop: " + e.Code + ": " + e.Description
 }
 
-func proofError(description string) *Error {
-	return &Error{Code: CodeInvalidProof, Description: description}
+func proofError(check Check, description string) *Error {
+	return &Error{Code: CodeInvalidProof, Check: check, Description: description}
 }
 
 // WriteTokenError answers a token request the authorization server refuses because of its

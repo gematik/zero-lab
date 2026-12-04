@@ -195,7 +195,32 @@ func requireRefused(t *testing.T, err error, code, description string) Error {
 	if e.Code != code || e.Description != description {
 		t.Fatalf("got %s: %s, want %s: %s", e.Code, e.Description, code, description)
 	}
+	want, ok := checkOf[description]
+	if !ok && code != "" {
+		want = CheckForm
+	}
+	if e.Check != want {
+		t.Fatalf("%s: check %q, want %q", description, e.Check, want)
+	}
 	return *e
+}
+
+// checkOf is the check each refusal names, beside the form check every other refusal names
+// (TASK-500): every test that is refused through requireRefused checks it.
+var checkOf = map[string]Check{
+	"DPoP proof signature does not verify with its jwk":   CheckSignature,
+	"DPoP proof htm does not match the request method":    CheckHTM,
+	"DPoP proof htu does not match the request URI":       CheckHTU,
+	"DPoP proof has no nonce":                             CheckNonce,
+	"DPoP proof nonce is not current":                     CheckNonce,
+	"DPoP proof is too old":                               CheckAge,
+	"DPoP proof is issued in the future":                  CheckAge,
+	"DPoP proof was used before":                          CheckReplay,
+	"DPoP proof has no ath":                               CheckBinding,
+	"DPoP proof ath does not match the access token":      CheckBinding,
+	"DPoP proof key is not the key the grant is bound to": CheckBinding,
+	"access token is not DPoP-bound":                      CheckBinding,
+	"Invalid DPoP key binding":                            CheckBinding,
 }
 
 // mustVerify is v.Verify of header and req, failing the test on a refusal.
