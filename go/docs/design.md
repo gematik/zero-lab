@@ -249,7 +249,9 @@ The [server rules](../../docs/design/servers.md), in Go terms:
   version; bounded TTL; invalidated on trust-material reload; single-flight against
   stampedes), the same rules as `ti-cache` on the Rust side.
 - Telemetry through one internal instrumentation interface with an OpenTelemetry or
-  Prometheus exporter chosen in `cmd/`, and `slog` JSON to stdout; cloud services (KMS,
+  Prometheus exporter chosen in `cmd/`, and `slog` JSON to stdout. `go/otlp` is the OTLP
+  exporter on the standard library: a library declares the one method it calls, with
+  `slog.Attr` attributes, and the command passes the exporter's instrument; cloud services (KMS,
   attestation, managed databases) behind interfaces with an adapter per provider.
 - A helper ships in the same image under `libexec/telematik` and runs as a child over
   stdio or as a sidecar container from the same image over a Unix socket; OPA and a key

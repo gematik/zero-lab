@@ -89,6 +89,7 @@ file its row names.
 | [`go/nonce`](go/nonce) | library | Nonces that verify themselves (AES-256-GCM), no store | | `nonce.go` |
 | [`go/dpop`](go/dpop) | library | DPoP (RFC 9449) for clients and for servers that check proofs | | [README](go/dpop/README.md) |
 | [`go/openid`](go/openid) | library | OpenID Connect login by authorization code with PKCE; `providers`, the list of identity providers a server offers | | `openid.go` |
+| [`go/otlp`](go/otlp) | library | A server's spans, log records (events by `eventName`) and metrics to an OpenTelemetry collector over OTLP/HTTP JSON, on the standard library: bounded queues that drop and count, a flush on shutdown, W3C trace context; for the servers of other repositories | | `doc.go` |
 | [`go/oidf`](go/oidf) | library | Relying party of the gematik OpenID Federation: entity statement, verified fetches, logins at federated providers | openid | `oidf.go` |
 | [`go/oidftest`](go/oidftest) | test | A federation master and a sektoral IDP on one test server; imported by tests only | oidf, openid | `oidftest.go` |
 | [`go/idpd`](go/idpd) | library | Client of the IDP-Dienst: relying party of its code flow, and the Authenticator that answers its challenge | brainpool, egress, openid, pkcs12, tipki | `client.go` |
