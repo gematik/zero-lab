@@ -100,6 +100,10 @@ green, so Kubernetes takes the pod out of the Service without restarting it, and
 once the HSM answers (TASK-480). A module that reconnects by itself never gets there. The log
 says `the module lost the HSM and is initialised again` or `… which is not back yet`.
 
+A module that waits on its HSM without answering at all is another case: its calls block and
+cannot be cancelled. Once one background check has stayed without an answer for three rounds,
+the sidecar exits 1 and Kubernetes starts it again (TASK-492, [README](../README.md#health-in-a-pod)).
+
 ## Test HSM, not for production
 
 For development and test operation there is a central test HSM, SoftHSM2 behind one p11-kit

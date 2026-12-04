@@ -96,6 +96,10 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   and socat's blocking read on it left the client's next request unread, so provisioning or a sidecar waited
   forever. A TCP leg that does not connect within 5 s now closes the client's connection. The forwarder image
   (Debian, socat, a shell) is gone.
+- A sidecar whose module call never returns ends and is started again (TASK-492): once one background check
+  has stayed without an answer for three rounds (about 13 s by default), hsm-proxy exits 1 with the reason,
+  without waiting for the calls in flight or for the thread blocked in the module. Before, the blocked call held
+  its session for good while liveness stayed green. A token that answers with an error keeps the sidecar up.
 - A start while the HSM is away or just starting ends within `HSM_PROXY_START_TIMEOUT_MS` (default
   10 s) with a message naming the module and the token, instead of waiting in the module until the
   startup probe kills it; `opening the token` is logged before (TASK-483). hsm-provision bounds its
