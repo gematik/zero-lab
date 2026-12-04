@@ -129,6 +129,12 @@ of the allowlist:
   and otherwise exits 1 with a message naming the module and the token. The platform starts it
   again with its back-off, so keep the bound below what the startup probe allows (60 s in the
   examples). Once started, a lost HSM is the pool's to recover (TASK-480), not a restart's.
+- A check that stays blocked ends the sidecar (TASK-492). A module call that never returns
+  holds its session for good and cannot be cancelled, so once one background check has stayed
+  without an answer for three rounds (3 s, then two more intervals: about 13 s by default) the
+  sidecar exits 1 with `the token has not answered one check for 3 rounds`, without waiting
+  for the calls in flight, and the platform starts it again. A token that answers with an
+  error, as one whose HSM is away, is not a blocked call: the sidecar stays up, NOT_SERVING.
 - On SIGTERM the sidecar reports NOT_SERVING before its listener closes, ends every `Watch`
   of `grpc.health.v1` with it, and lets the calls in flight finish. Beside a TCP listener
   the health socket answers until the process ends.

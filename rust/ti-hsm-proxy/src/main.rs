@@ -239,18 +239,20 @@ fn run(config: &Config) -> Result<(), String> {
             ("listener", mode.into()),
         ],
     );
-    runtime
-        .block_on(ti_hsm_proxy::transport::grpc::serve(
-            Arc::new(proxy),
-            listener,
-            config.health_interval,
-            |change: &ti_hsm_proxy::Change| {
-                let (level, attrs) = health_changed(change);
-                log::log(level, "health changed", &attrs);
-            },
-            shutdown(),
-        ))
-        .map_err(|e| e.to_string())
+    let served = runtime.block_on(ti_hsm_proxy::transport::grpc::serve(
+        Arc::new(proxy),
+        listener,
+        config.health_interval,
+        |change: &ti_hsm_proxy::Change| {
+            let (level, attrs) = health_changed(change);
+            log::log(level, "health changed", &attrs);
+        },
+        shutdown(),
+    ));
+    // Dropping the runtime would wait for its blocking threads, and one blocked in the module
+    // never returns (TASK-492).
+    runtime.shutdown_background();
+    served.map_err(|e| e.to_string())
 }
 
 #[cfg(feature = "grpc")]

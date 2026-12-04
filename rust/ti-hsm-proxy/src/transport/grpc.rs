@@ -230,6 +230,11 @@ pub const SERVICE_NAME: &str = "gematik.zetaguard.hsmproxy.v1.HsmProxyService";
 /// zeta-authserver-go bounds its checks; shorter where the interval is.
 const MAX_ROUND: Duration = Duration::from_secs(3);
 
+/// How many rounds in a row one check may stay without an answer before the sidecar ends
+/// (TASK-492): the call is blocked in the module, holds its session and cannot be cancelled,
+/// and the module cannot be initialised again beside it, so only a new process recovers.
+const STUCK_ROUNDS: u32 = 3;
+
 /// How often a `Watch` of `grpc.health.v1` looks at the kept state, at most.
 const MAX_WATCH_PERIOD: Duration = Duration::from_secs(1);
 
@@ -240,7 +245,9 @@ const MAX_WATCH_PERIOD: Duration = Duration::from_secs(1);
 /// The health is kept, never asked of the token by a probe (servers.md rule 31): every
 /// `health_interval` a background check asks the token whether it answers
 /// ([`HsmProxy::check`]), bounded to the interval and at most 3 s; a check still running at
-/// the next tick is not started again but counts as no answer. `grpc.health.v1`, for the
+/// the next tick is not started again but counts as no answer, and one still running after
+/// three rounds ends `serve` with an error, without waiting for the requests in flight, for
+/// the platform to start the sidecar again (TASK-492). `grpc.health.v1`, for the
 /// overall status (`""`) and for [`SERVICE_NAME`], and the interface's `HealthCheck` read
 /// that state ([`HealthState`]); a state older than three intervals is `NOT_SERVING`. The
 /// first check is made once the listener is bound and before it serves, so a probe never
@@ -252,7 +259,7 @@ const MAX_WATCH_PERIOD: Duration = Duration::from_secs(1);
 ///
 /// # Errors
 ///
-/// If a listener cannot be bound or the server fails.
+/// If a listener cannot be bound, the server fails, or a check stays without an answer.
 pub async fn serve(
     proxy: Arc<HsmProxy>,
     listener: Listener,
@@ -268,16 +275,21 @@ pub async fn serve(
         state: Arc::clone(&state),
         round: health_interval.min(MAX_ROUND),
         running: None,
+        stuck: 0,
         changed: Arc::clone(&changed),
     };
     checks.round().await;
+    let (stuck_sender, stuck) = tokio::sync::oneshot::channel();
     let watcher = tokio::spawn(async move {
         let mut ticks = tokio::time::interval(health_interval);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         ticks.tick().await;
         loop {
             ticks.tick().await;
-            checks.round().await;
+            if let Some(reason) = checks.round().await {
+                let _ = stuck_sender.send(reason);
+                return;
+            }
         }
     });
     let shutdown = {
@@ -295,6 +307,24 @@ pub async fn serve(
     });
     let service = HsmProxyServiceServer::new(Service { proxy, state })
         .max_decoding_message_size(MAX_MESSAGE_LEN);
+    let served = serve_bound(bound, health, service, shutdown);
+    // A request blocked in the module would hold a graceful end forever.
+    let served = tokio::select! {
+        served = served => served.map_err(io::Error::other),
+        Ok(reason) = stuck => Err(io::Error::other(reason)),
+    };
+    watcher.abort();
+    served
+}
+
+/// The server on `bound` until `shutdown` completes, beside a TCP listener with
+/// `grpc.health.v1` alone on the probe's Unix socket.
+async fn serve_bound(
+    bound: Bound,
+    health: HealthServer<HealthService>,
+    service: HsmProxyServiceServer<Service>,
+    shutdown: impl Future<Output = ()> + Send,
+) -> Result<(), tonic::transport::Error> {
     let probe_only = |probe: UnixListener| {
         let health = health.clone();
         tokio::spawn(async move {
@@ -304,7 +334,7 @@ pub async fn serve(
                 .await
         })
     };
-    let served = match bound {
+    match bound {
         Bound::Unix(socket) => {
             tonic::transport::Server::builder()
                 .add_service(health)
@@ -347,9 +377,7 @@ pub async fn serve(
             prober.abort();
             served
         }
-    };
-    watcher.abort();
-    served.map_err(io::Error::other)
+    }
 }
 
 /// The background check: one round per tick, each bounded, never two at once.
@@ -360,11 +388,15 @@ struct Checks {
     /// A check that did not answer within its round and is still running: a token that hangs
     /// is not asked again on top of it.
     running: Option<tokio::task::JoinHandle<Outcome>>,
+    /// The rounds in a row the running check has not answered.
+    stuck: u32,
     changed: Arc<dyn Fn(&Change) + Send + Sync>,
 }
 
 impl Checks {
-    async fn round(&mut self) {
+    /// One round; `Some` with the reason once a check has stayed without an answer for
+    /// [`STUCK_ROUNDS`] rounds.
+    async fn round(&mut self) -> Option<String> {
         let mut check = self.running.take().unwrap_or_else(|| {
             let proxy = Arc::clone(&self.proxy);
             tokio::task::spawn_blocking(move || proxy.check())
@@ -377,15 +409,27 @@ impl Checks {
             },
             Err(_) => {
                 self.running = Some(check);
+                self.stuck += 1;
+                if self.stuck >= STUCK_ROUNDS {
+                    return Some(format!(
+                        "the token has not answered one check for {STUCK_ROUNDS} rounds of {:?}: \
+                         the call is blocked in the module and cannot be cancelled",
+                        self.round
+                    ));
+                }
                 Outcome {
                     serving: false,
                     reason: format!("the token did not answer within {:?}", self.round),
                 }
             }
         };
+        if self.running.is_none() {
+            self.stuck = 0;
+        }
         if let Some(change) = self.state.record(outcome, Instant::now()) {
             (self.changed)(&change);
         }
+        None
     }
 }
 
@@ -698,6 +742,24 @@ mod tests {
             [(None, true), (Some(true), false), (Some(false), true)]
         );
         running.stop().await;
+    }
+
+    /// TASK-492: a check that stays without an answer for three rounds ends the sidecar
+    /// with the reason, without waiting for the blocked call, so the platform starts it again.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn task_492_a_check_blocked_for_three_rounds_ends_the_sidecar() {
+        let running = start("stuck", Listener::Unix).await;
+        running.checking.close();
+        let served = tokio::time::timeout(INTERVAL * 20 + MAX_ROUND, running.served)
+            .await
+            .expect("the sidecar ends")
+            .unwrap();
+        running.checking.open();
+        let reason = served.expect_err("ends with an error").to_string();
+        assert!(
+            reason.contains("has not answered one check for 3 rounds"),
+            "{reason}"
+        );
     }
 
     /// TASK-426 #3: the interface's `HealthCheck` reads the kept state: it answers at once
