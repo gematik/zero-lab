@@ -1,5 +1,17 @@
 # Release Notes
 
+# Release go/hsmproxy v0.1.0
+
+### added
+- A new module: a client of gematik's HSM proxy interface (gemSpec_ZETA A_28829) as rust/ti-hsm-proxy
+  serves it. `Wrap` and `Unwrap` have the shapes of a keychain's wrapper and unwrapper (AES-256-GCM with
+  associated data), `Signer` returns a `crypto.Signer` for an ECDSA key on P-256 or P-384 whose
+  signatures are DER and verified against the key before they are returned, and `Health` asks the proxy.
+- The connection follows servers.md rule 29: a Unix socket, TLS, mTLS by which the proxy tells callers
+  apart (A_28830), and plaintext TCP only on loopback or with `PlaintextAccepted`. A refusal is an `Error`
+  that names the operation and the key_id, never the data.
+- Requires google.golang.org/grpc, an exception to the standard-library rule for library modules.
+
 # Release go/otlp v0.1.0
 
 ### added

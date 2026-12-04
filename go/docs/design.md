@@ -135,6 +135,12 @@ routes and policy files (`pep`).
 - Duplicates are removed: one YAML library, one JOSE library, one way to make IDs.
 - `go.mod` follows the latest Go release and the latest release of every requirement;
   no `replace` directives on `main`. Weigh the tree with `go mod graph`.
+- Exception: `go/hsmproxy` requires `google.golang.org/grpc` and `google.golang.org/protobuf`,
+  with the `genproto` modules the contract's imports bring (maintainer's decision, TASK-450).
+  gematik's HSM proxy interface is gRPC; a hand-written HTTP/2 framing and protowire
+  encoding would be a second, unevaluated gRPC stack. The cost stays in that module: only
+  a program that talks to the proxy carries it. Its code is generated from the contract in
+  `rust/ti-hsm-proxy/proto` (`go/hsmproxy/buf.gen.yaml`, tools pinned) and never edited.
 
 ## 9. Crossing languages
 
