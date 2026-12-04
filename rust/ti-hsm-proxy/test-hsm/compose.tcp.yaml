@@ -1,6 +1,6 @@
 # The test HSM across "pods" (TASK-482): as compose.yaml, but the HSM and every connector sit in
 # network namespaces of their own, as pods on different nodes, joined only by forwarders on an
-# internal network in plaintext the operator accepts (forwarder.sh, servers.md rule 29). Each
+# internal network in plaintext the operator accepts (hsm-forward, servers.md rule 29). Each
 # "pod" is an application container without a network and a forwarder sharing its /run/p11.
 # Development and test operation only. `just hsm-proxy-test-hsm tcp` runs it; by hand, from rust/:
 #
@@ -13,10 +13,11 @@ x-build: &build
   dockerfile: ti-hsm-proxy/test-hsm/Dockerfile
 
 x-forwarder: &forwarder
-  image: hsm-proxy-forwarder:local
+  image: hsm-proxy-connector:local
   build:
     <<: *build
-    target: forwarder
+    target: connector
+  entrypoint: ["/usr/local/bin/hsm-forward"]
   read_only: true
   networks: [hsm]
 

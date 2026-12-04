@@ -37,7 +37,7 @@ Features:
 |---|---|---|---|
 | `transport` | with `grpc` | what every transport shares: the listener (Unix, TLS, plaintext) and the TLS on rustls | every build that serves |
 | `grpc` | on | the gRPC transport and `hsm-proxy health` | every build that serves |
-| `simulator` | off | the module `provision` and the binary `hsm-provision`: a software token provisioned with TEST-ONLY PINs and its keys | the simulator image and the tests only |
+| `simulator` | off | the module `provision` and the binary `hsm-provision`: a software token provisioned with TEST-ONLY PINs and its keys; the binary `hsm-forward`, the test HSM's forwarder ([test-hsm](test-hsm/README.md)) | the simulator image and the tests only |
 | `conformance` | off | the probes the token suite asks a token with: a misuse it must refuse, a secret value it must not give out, a given GCM IV; implies `simulator` | the test suite only |
 
 A production build has neither `simulator` nor `conformance` (servers.md rule 17). `hsm-proxy`

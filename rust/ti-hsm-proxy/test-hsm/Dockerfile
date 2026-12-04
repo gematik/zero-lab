@@ -3,7 +3,6 @@
 #
 #   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target hsm -t hsm-proxy-test-hsm .
 #   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target connector -t hsm-proxy-connector .
-#   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target forwarder -t hsm-proxy-forwarder .
 #
 # hsm: SoftHSM2, held by one p11-kit server process that serves it on the Unix socket
 # /run/p11/hsm.sock. One process holds the token, so every connector sees the same keys and
@@ -14,8 +13,8 @@
 #
 # p11-kit forwards a module to trusted processes on one host; its RPC has no authentication, so
 # who reaches the socket uses the token. That fits a socket shared on one host (compose, one
-# pod). Across pods, forwarder carries the socket over TCP in plaintext the operator accepts
-# (TASK-482, forwarder.sh).
+# pod). Across pods, hsm-forward in the connector image carries the socket over TCP in plaintext
+# the operator accepts (TASK-482, TASK-491).
 #
 # SoftHSM2 2.7.0 and p11-kit 0.26.6, the latest releases, built from their pinned archives on
 # trixie, the base of the production image (Dockerfile), so p11-kit-client.so can be mounted
@@ -82,28 +81,18 @@ ENTRYPOINT ["/usr/bin/p11-kit", "server", "--foreground", "--name", "/run/p11/hs
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS connector
 COPY --from=native /out/usr/ /usr/
-COPY --from=build /src/target/release/hsm-proxy /src/target/release/hsm-provision /usr/local/bin/
-# The sidecar's socket and the provisioned PIN: a tmpfs or emptyDir each, the group 0's.
+COPY --from=build /src/target/release/hsm-proxy /src/target/release/hsm-provision \
+     /src/target/release/hsm-forward /usr/local/bin/
+# The sidecar's socket, the provisioned PIN and hsm-forward's socket: a tmpfs or emptyDir each,
+# the group 0's.
 USER 65532:0
 # distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
 # not start there.
 WORKDIR /
 COPY --from=native --chown=65532:0 --chmod=0775 /out/run/hsm /run/hsm
 COPY --from=native --chown=65532:0 --chmod=0775 /out/run/pin /run/pin
+COPY --from=native --chown=65532:0 --chmod=0775 /out/run/p11 /run/p11
 ENV HSM_PROXY_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
     P11_KIT_SERVER_ADDRESS=unix:path=/run/p11/hsm.sock \
     HSM_PROXY_GCM_IV=random
 ENTRYPOINT ["/usr/local/bin/hsm-proxy"]
-
-# socat (GPL-2.0, a tool beside the code, not linked) with forwarder.sh; a shell is needed for
-# the acceptance check, so this one is not distroless. Test-only, like everything here.
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS forwarder
-RUN apt-get update \
- && apt-get install -y --no-install-recommends socat \
- && rm -rf /var/lib/apt/lists/* \
- && mkdir -p /run/p11 \
- && chown 65532:0 /run/p11 \
- && chmod 0775 /run/p11
-COPY ti-hsm-proxy/test-hsm/forwarder.sh /usr/local/bin/forwarder
-USER 65532:0
-ENTRYPOINT ["/usr/local/bin/forwarder"]

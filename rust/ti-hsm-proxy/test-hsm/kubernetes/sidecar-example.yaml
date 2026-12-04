@@ -28,7 +28,8 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         - name: forwarder
-          image: hsm-proxy-forwarder
+          image: hsm-proxy-connector
+          command: [/usr/local/bin/hsm-forward]
           restartPolicy: Always
           args: [connect]
           env:

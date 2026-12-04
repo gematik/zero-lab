@@ -62,7 +62,7 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   and sidecars that load `p11-kit-client.so` and only connect, as to a vendor's network HSM; two
   sidecars serve the same keys. All of it may be redistributed. Not production.
 - The test HSM across pods and nodes (`just hsm-proxy-test-hsm tcp`, `test-hsm/kubernetes`;
-  TASK-482): socat forwarders carry p11-kit's socket over TCP in plaintext the operator accepts
+  TASK-482): forwarders (`hsm-forward`, TASK-491) carry p11-kit's socket over TCP in plaintext the operator accepts
   (`TEST_HSM_PLAINTEXT_ACCEPTED=true`, servers.md rule 29), protected by a NetworkPolicy and the
   cluster's encryption; kustomize manifests for a GKE test namespace.
 - The sidecar recovers from an HSM that restarts or a link that drops (TASK-480): when no
@@ -84,12 +84,18 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 
 #### changed
 - The images are built on Debian 13 (`rust:1.99-trixie`) and run on `gcr.io/distroless/cc-debian13:nonroot`,
-  the test HSM's forwarder on `debian:trixie-slim`, all pinned as tag and digest; `just images-current` names a
+  all pinned as tag and digest; `just images-current` names a
   pin whose tag has moved (TASK-479). Every image runs as `65532:0` and under any UID with group 0, as on
   OpenShift (servers.md rule 27): the directories it writes are the group 0's, and it works in `/` instead of
   distroless's `/home/nonroot`, which no other UID may enter. Shown by the test HSM's suites, and by the
   simulator image and the test HSM run as UID 1000770000 with a read-only root filesystem. The Utimaco harness
   on trixie is not yet shown (TASK-490).
+- The test HSM's forwarder is `hsm-forward`, a binary of the crate on the standard library alone, in the
+  connector image, with a thread for each direction (TASK-491). socat, the forwarder before it, lost a request when
+  a connection came up while the HSM's Service had no ready endpoint: the TCP socket polled readable without data
+  and socat's blocking read on it left the client's next request unread, so provisioning or a sidecar waited
+  forever. A TCP leg that does not connect within 5 s now closes the client's connection. The forwarder image
+  (Debian, socat, a shell) is gone.
 - A start while the HSM is away or just starting ends within `HSM_PROXY_START_TIMEOUT_MS` (default
   10 s) with a message naming the module and the token, instead of waiting in the module until the
   startup probe kills it; `opening the token` is logged before (TASK-483). hsm-provision bounds its

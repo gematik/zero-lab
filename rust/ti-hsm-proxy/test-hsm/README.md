@@ -67,16 +67,26 @@ would be ours to put in front (stage 2, below).
 
 ## Across pods and nodes (TASK-482)
 
-p11-kit has no TCP transport, so a forwarder carries the socket across the network: socat
-beside the HSM (TCP 5541 to its Unix socket) and socat in each connector's pod (a Unix socket
-for `p11-kit-client.so` to the HSM's address). `hsm-proxy` is unchanged.
+p11-kit has no TCP transport, so a forwarder carries the socket across the network:
+`hsm-forward serve` beside the HSM (TCP 5541 to its Unix socket) and `hsm-forward connect` in each
+connector's pod (a Unix socket for `p11-kit-client.so` to the HSM's address). `hsm-forward` is a
+binary of this crate in the connector image, built with the feature `simulator` only, and uses
+the standard library alone. `hsm-proxy` is unchanged.
+
+Each direction of a connection has a thread of its own, so a read waiting on one side never holds
+up the other. socat, the forwarder before it, copied both directions in one loop and lost
+requests: after a connect that took several SYNs, because the Service had no ready endpoint yet,
+the TCP socket polled readable without data, and socat's blocking read on it kept the client's
+next request unread while the HSM waited for it (TASK-491). A TCP leg that does not connect
+within 5 s closes the client's connection, so `p11-kit-client.so` fails and `hsm-proxy` or
+`hsm-provision` exits and is started again, instead of waiting.
 
 ```
 pod test-hsm                                pod of a workload (any node)
   hsm: p11-kit server ── /run/p11 ── forwarder serve :5541 ◄──── plaintext ──── forwarder connect ── /run/p11 ── hsm-proxy ── /run/hsm ── workload
 ```
 
-The leg is **plaintext the operator accepts** (servers.md rule 29): `forwarder.sh` does not start
+The leg is **plaintext the operator accepts** (servers.md rule 29): `hsm-forward` does not start
 without `TEST_HSM_PLAINTEXT_ACCEPTED=true`, and says so in its log. What protects it is the
 deployment's:
 
@@ -88,7 +98,7 @@ p11-kit authenticates nobody: every pod with the label uses the token. Test keys
 or mTLS on the leg would be needed to tell callers apart, or once a deployment runs
 confidential, when rule 29's allowance for accepted plaintext ends.
 
-`forwarder.sh` sets `nodelay` on both TCP ends: every PKCS#11 call is a small request and answer,
+`hsm-forward` sets `TCP_NODELAY` on both TCP ends: every PKCS#11 call is a small request and answer,
 and without it Nagle's algorithm with delayed acknowledgements made the token suite take 8.3 s
 instead of 0.2 s.
 
@@ -105,14 +115,12 @@ Result on 2026-12-03: shared 1/1, token 15/15, grpc 8/8, recovery 1/1, tcp 2/2.
 
 ### On GKE, in a test namespace
 
-1. Build the three images and push them to the test project's registry (they hold nothing
+1. Build the two images and push them to the test project's registry (they hold nothing
    proprietary and may be pushed):
 
    ```console
-   for target in hsm connector forwarder; do
-     docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target "$target" \
-       -t "$REGISTRY/hsm-proxy-$( [ $target = hsm ] && echo test-hsm || echo $target ):$TAG" .
-   done
+   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target hsm -t "$REGISTRY/hsm-proxy-test-hsm:$TAG" .
+   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target connector -t "$REGISTRY/hsm-proxy-connector:$TAG" .
    ```
 
 2. In [kubernetes/kustomization.yaml](kubernetes/kustomization.yaml): the namespace, `REGISTRY` and
@@ -126,7 +134,7 @@ provisioning as a Job, its forwarder a native sidecar (Kubernetes 1.29) so the J
 forwarder, to which a workload is added as a container mounting the volume `hsm`; the
 NetworkPolicies; the PIN as a Secret and the keys as a ConfigMap. Everything runs as 65532, with
 a read-only root and no capabilities. The manifests validate (`kubeconform -strict`, Kubernetes
-1.33); they have not been applied to a cluster yet.
+1.33) and run in kind (TASK-483, TASK-491).
 
 Production is different: a vendor's network HSM brings its own authentication, TLS and high
 availability, and the sidecar loads the vendor's module ([operating](../docs/operating.md)).

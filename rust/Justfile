@@ -894,7 +894,7 @@ images-current:
 # current Docker, natively (linux/arm64 or linux/amd64). Then: the two sidecars serve the same
 # keys (shared_pkcs11), and the suites against a token pass through p11-kit-client.so. All goes
 # at the end; `docker compose -f ti-hsm-proxy/test-hsm/compose.yaml up` keeps it running.
-# With `tcp`, the HSM and each connector are separate "pods" joined only by socat forwarders in
+# With `tcp`, the HSM and each connector are separate "pods" joined only by hsm-forward in
 # plaintext the operator accepts (compose.tcp.yaml, TASK-482), as across nodes in a cluster.
 hsm-proxy-test-hsm transport="unix":
     #!/usr/bin/env bash

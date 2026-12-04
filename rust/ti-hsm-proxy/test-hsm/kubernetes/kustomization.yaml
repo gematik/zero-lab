@@ -1,5 +1,5 @@
 # The test HSM across pods in a Kubernetes test namespace (TASK-482), e.g. on GKE. Test keys
-# only, never production. Set the namespace, the registry the three images were pushed to, and
+# only, never production. Set the namespace, the registry the two images were pushed to, and
 # the SHA-256 of p11-kit-client.so in hsm-proxy-connector (README), then:
 #
 #   kubectl --context <test cluster> apply -k ti-hsm-proxy/test-hsm/kubernetes
@@ -18,9 +18,6 @@ images:
     newTag: TAG
   - name: hsm-proxy-connector
     newName: REGISTRY/hsm-proxy-connector
-    newTag: TAG
-  - name: hsm-proxy-forwarder
-    newName: REGISTRY/hsm-proxy-forwarder
     newTag: TAG
 
 configMapGenerator:

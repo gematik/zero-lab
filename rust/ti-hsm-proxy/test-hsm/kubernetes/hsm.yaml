@@ -36,7 +36,8 @@ spec:
             requests: {cpu: 50m, memory: 32Mi}
             limits: {memory: 128Mi}
         - name: forwarder
-          image: hsm-proxy-forwarder
+          image: hsm-proxy-connector
+          command: [/usr/local/bin/hsm-forward]
           args: [serve]
           env:
             - {name: TEST_HSM_LISTEN_PORT, value: "5541"}
