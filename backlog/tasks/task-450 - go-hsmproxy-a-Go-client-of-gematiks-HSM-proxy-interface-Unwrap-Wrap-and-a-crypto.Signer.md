@@ -3,9 +3,10 @@ id: TASK-450
 title: >-
   go/hsmproxy: a Go client of gematik's HSM proxy interface: Unwrap, Wrap and a
   crypto.Signer
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-27 12:30'
+updated_date: '2026-12-04 19:41'
 labels:
   - go
   - security
@@ -27,7 +28,13 @@ Found by zeta-authserver-go TASK-141 (2026-11-27): the authorization server is t
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Unwrap, Wrap and Signer against rust/ti-hsm-proxy in its simulator mode, in CI, with associated data and a key_id of A_28831's scheme
-- [ ] #2 A value of the client's type is a kv.Unwrapper and its Signer a crypto.Signer, shown by a compile-time assertion in a test, without the module importing kv
-- [ ] #3 Unix socket, TLS, mTLS and accepted plaintext as rule 29 has them; a refusal of the proxy is an error naming the operation and key_id, never the data
+- [x] #1 Unwrap, Wrap and Signer against rust/ti-hsm-proxy in its simulator mode, in CI, with associated data and a key_id of A_28831's scheme
+- [x] #2 A value of the client's type is a kv.Unwrapper and its Signer a crypto.Signer, shown by a compile-time assertion in a test, without the module importing kv
+- [x] #3 Unix socket, TLS, mTLS and accepted plaintext as rule 29 has them; a refusal of the proxy is an error naming the operation and key_id, never the data
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-04: dependency decided by the maintainer: google.golang.org/grpc (with protobuf and the genproto modules the contract imports), not gRPC by hand over net/http; reason in go/docs/design.md section 8. Code generated from rust/ti-hsm-proxy/proto with buf v1.76.0, protoc-gen-go v1.36.12, protoc-gen-go-grpc v1.6.2 (go/hsmproxy/buf.gen.yaml) into internal/pb, excluded in .dependencyLicenses and from modernize like the fiat code. #1: just hsmproxy-sidecar-test (gated, SoftHSM2) passes against the sidecar's simulator mode over its Unix socket. #2: compile-time assertions against restated kv shapes, no kv import. #3: Unix, loopback plaintext, accepted plaintext, TLS, mTLS with PERMISSION_DENIED as Error naming operation and key_id; signatures verified before they are returned; FuzzFromP1363.
+<!-- SECTION:NOTES:END -->

@@ -1,0 +1,16 @@
+# The gRPC client of gematik's HSM proxy interface, generated from the proto files of
+# rust/ti-hsm-proxy/proto (just hsmproxy-codegen); regenerated, never edited.
+version: v2
+plugins:
+  - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]
+    out: go/hsmproxy/internal/pb
+    opt:
+      - paths=import
+      - module=github.com/gematik/zero-lab/go/hsmproxy/internal/pb
+      - Mgematik/zetaguard/hsmproxy/v1/hsm-proxy.proto=github.com/gematik/zero-lab/go/hsmproxy/internal/pb;pb
+  - local: ["go", "run", "google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2"]
+    out: go/hsmproxy/internal/pb
+    opt:
+      - paths=import
+      - module=github.com/gematik/zero-lab/go/hsmproxy/internal/pb
+      - Mgematik/zetaguard/hsmproxy/v1/hsm-proxy.proto=github.com/gematik/zero-lab/go/hsmproxy/internal/pb;pb

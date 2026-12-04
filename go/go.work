@@ -5,6 +5,7 @@ use (
 	./dpop
 	./egress
 	./epa
+	./hsmproxy
 	./httpguard
 	./idpd
 	./kv
