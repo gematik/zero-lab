@@ -3,10 +3,10 @@ id: TASK-450
 title: >-
   go/hsmproxy: a Go client of gematik's HSM proxy interface: Unwrap, Wrap and a
   crypto.Signer
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-27 12:30'
-updated_date: '2026-12-04 19:41'
+updated_date: '2026-12-04 20:00'
 labels:
   - go
   - security
@@ -38,3 +38,9 @@ Found by zeta-authserver-go TASK-141 (2026-11-27): the authorization server is t
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-04: dependency decided by the maintainer: google.golang.org/grpc (with protobuf and the genproto modules the contract imports), not gRPC by hand over net/http; reason in go/docs/design.md section 8. Code generated from rust/ti-hsm-proxy/proto with buf v1.76.0, protoc-gen-go v1.36.12, protoc-gen-go-grpc v1.6.2 (go/hsmproxy/buf.gen.yaml) into internal/pb, excluded in .dependencyLicenses and from modernize like the fiat code. #1: just hsmproxy-sidecar-test (gated, SoftHSM2) passes against the sidecar's simulator mode over its Unix socket. #2: compile-time assertions against restated kv shapes, no kv import. #3: Unix, loopback plaintext, accepted plaintext, TLS, mTLS with PERMISSION_DENIED as Error naming operation and key_id; signatures verified before they are returned; FuzzFromP1363.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+go/hsmproxy v0.1.0: Wrap/Unwrap in the shapes of kv's Wrapper/Unwrapper, a crypto.Signer whose signatures are verified before they are returned, Health; Unix socket, TLS, mTLS and accepted plaintext (rule 29); errors name operation and key_id, never data. google.golang.org/grpc by the maintainer's decision, code generated into internal/pb with pinned tools. Gated: just hsmproxy-sidecar-test against rust/ti-hsm-proxy's simulator mode. Merged to main, tagged go/hsmproxy/v0.1.0.
+<!-- SECTION:FINAL_SUMMARY:END -->
