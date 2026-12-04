@@ -94,13 +94,14 @@ everything outside the workload untrusted.
    Third-party code that runs in the workload, a sidecar such as OPA included, is rebuilt
    reproducibly from source like our own, never taken as the vendor's image
    ([decision-17](../../backlog/decisions/)). Configuration that changes behaviour is
-   part of the measurement or hashed and reported. A workload exposes its version and
+   part of the measurement or hashed and reported; material refreshed at run time (rule 8)
+   is reported by its hash or identifiers each time it changes. A workload exposes its version and
    build digest, and verifies the attestation of peers where hardware binding matters.
 8. **Kubernetes, Docker and sidecars as untrusted neighbours.** Run as non-root with a
    read-only root filesystem, no capabilities, seccomp `RuntimeDefault`, resource limits;
    every container, sidecars included, is probed as rule 31 has it;
    SIGTERM drains and shuts down gracefully; what a process runs with is read at start and
-   changed by a rollout, with the TI's trust material as the one exception (below). Trust
+   changed by a rollout, with the kinds of material listed below as the exceptions. Trust
    material comes one of two ways, outside the request path, and consumers keep nothing of it
    on disk: from mounted files written by a producer (a CronJob from the same image that
    fetches, verifies and exports the set; an operator's import on an air-gapped site), or, for
@@ -114,15 +115,33 @@ everything outside the workload untrusted.
      or ConfigMap changes (a checksum annotation, a reloader, cert-manager's renewal), and
      the PodDisruptionBudget and rule 22 keep that free of dropped requests. No server
      watches or polls such a file, and none re-reads it on the request path.
-   - **Refreshed at run time: the TI's trust material, and nothing else.** The TSL and the
-     TI roots, OCSP responses, federation entity statements and their JWKS, and the
-     discovery documents of IdPs are valid for less than a deployment cycle, and a
-     restart does not make them newer. They are verification data, not configuration: the
-     core verifies each before use (rule 4), a verified set replaces the old one as a
-     whole, a failed refresh keeps the old set and raises a metric, and the age of the set
-     in force is a metric (rule 14). They are refreshed outside the request path, by the
-     background check that loads them. Other material joins this list only by a change of
-     this rule, with the reason its validity is shorter than a rollout.
+   - **Refreshed at run time: four kinds of material, and nothing else.** Each changes
+     more often than a deployment cycle allows, and a restart does not make it newer:
+     1. **The TI's trust material.** The TSL and the TI roots, OCSP responses, federation
+        entity statements and their JWKS, and the discovery documents of IdPs.
+     2. **Hardware attestation roots and their status lists**, such as Apple's and
+        Google's roots and Google's attestation status list (gemSpec_ZETA 5.6.4). The
+        status list revokes attestation keys and changes daily: it is revocation data,
+        like an OCSP response. A producer writes the set from its signed sources.
+     3. **A token signing key set under rotation** (gemSpec_ZETA A_26281-01): the keys a
+        server signs with, the one that signs now and the public keys published beside it.
+        A rotation is several steps, each on every replica before the next (rule 22), and
+        the consumers' key-set caches set the pace, not a rollout. Where the keys are in an
+        HSM, only their identifiers change.
+     4. **Signed policy bundles** of a policy engine (gemSpec_ZETA A_25739-02, a new bundle
+        every 60 s). A producer pulls them from the registry and mounts each as a file; the
+        engine never fetches them ([decision-22](../../backlog/decisions/)).
+
+     They are verification data or signed material, not configuration, and the same
+     conditions hold for all four. Each is verified before use: by the core (rule 4), a
+     policy bundle by its author and release signatures (A_28832), a key set by each key
+     parsing and the key that signs being one that has been published. A verified set
+     replaces the old one as a whole. A failed refresh keeps the old set and raises a
+     metric, and the age of the set in force is a metric (rule 14). What is in force is
+     reported as it changes (rule 7): a hash of the set, or the key identifiers. Each is
+     refreshed outside the request path, by the background check that loads it, and a
+     mounted file is read again when it changes. Other material joins this list only by a
+     change of this rule, with the reason its validity is shorter than a rollout.
    - **One image, several deployments.** A helper ships in the product's image
      (`libexec/telematik`, [git and releases](../conventions/git-and-releases.md)) and
      runs either as a child process over stdio inside the container or as a sidecar
@@ -141,8 +160,9 @@ everything outside the workload untrusted.
      are part of the measured workload: their digests are in the same signed manifest and
      in the pod policy that attestation measures; native sidecar containers order their
      start, and their probes follow rule 31. Policy engines
-     run only this way, never as a service in another pod, and their policies are
-     configuration under rule 7, mounted at start and never loaded at run time.
+     run only this way, never as a service in another pod. Their policies are signed
+     bundles refreshed at run time as above, read from a mount; a policy engine never
+     fetches or accepts a policy over the network.
    - Platform services (workload identity, mesh TLS, attestation) are consumed through
      their standard interfaces and never provided here. A sidecar outside the enclave
      gets only ciphertext or data that is public anyway. Mesh mTLS ends in a proxy that
@@ -307,7 +327,10 @@ everything outside the workload untrusted.
 22. **Mixed versions work.** During a rolling deploy versions N and N+1 run side by side:
     tokens, sealed values, stored records and messages from either are readable by the
     other; schema changes go expand, migrate, contract; keys rotate with an overlap in
-    which old and new both verify.
+    which old and new both verify. Replicas may hold different versions of material
+    refreshed at run time (rule 8) for as long as a mounted file takes to reach them all;
+    each version in force was verified, and the producer keeps an overlap so that either
+    is acceptable.
     - **A server does not change its schema.** A server's database role may read and write
       rows and nothing else: it cannot create, alter or drop a table, so a compromised
       server cannot either. Schema steps are numbered and recorded in the database, and a

@@ -3,9 +3,10 @@ id: TASK-481
 title: >-
   servers.md rule 8: token signing keys under rotation, and hardware attestation
   roots with their status list, beside the TI's trust material
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-03 14:39'
+updated_date: '2026-12-04 19:18'
 labels:
   - docs
 dependencies: []
@@ -23,7 +24,13 @@ Asked by zeta-authserver-go (TASK-159). Rule 8 (TASK-395) lets only the TI's tru
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Rule 8 says for the signing key set under rotation whether it is refreshed at run time, with the reason
-- [ ] #2 Rule 8 says for attestation roots and revocation status lists whether they are refreshed at run time, with the reason
+- [x] #1 Rule 8 says for the signing key set under rotation whether it is refreshed at run time, with the reason
+- [x] #2 Rule 8 says for attestation roots and revocation status lists whether they are refreshed at run time, with the reason
 - [ ] #3 zeta-authserver-go TASK-159 is told the outcome
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Rule 8: hardware attestation roots with their status lists (2) and a token signing key set under rotation (3) are refreshed at run time under the same conditions as the TI's trust material (verified before use, swapped whole, failure keeps the old set, age as a metric, reported as it changes).
+<!-- SECTION:NOTES:END -->
