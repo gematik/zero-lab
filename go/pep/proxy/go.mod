@@ -6,9 +6,9 @@ require (
 	github.com/gematik/zero-lab/go/dpop v1.0.0-beta.4
 	github.com/gematik/zero-lab/go/egress v0.2.0
 	github.com/gematik/zero-lab/go/httpguard v0.2.0
-	github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261204174831-900610f5b424
+	github.com/gematik/zero-lab/go/idpd v0.4.0
 	github.com/gematik/zero-lab/go/kv v0.14.0
-	github.com/gematik/zero-lab/go/kv/postgres v0.14.1-0.20261204174831-900610f5b424
+	github.com/gematik/zero-lab/go/kv/postgres v0.15.0
 	github.com/gematik/zero-lab/go/oidf v0.55.0
 	github.com/gematik/zero-lab/go/oidftest v0.1.0
 	github.com/gematik/zero-lab/go/openid v0.55.1
