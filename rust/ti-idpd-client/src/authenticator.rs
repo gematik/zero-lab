@@ -102,6 +102,8 @@ pub async fn authenticate<T: Transport, C: CertificateTrust>(
         checked: discovery.signer_checked,
     }];
     let metadata = &discovery.metadata;
+    // TASK-372: nothing is fetched from an authorization URL outside the IDP-Dienst.
+    challenge::at_idp(authorization_url, &metadata.authorization_endpoint)?;
     let puk_idp_sig = discovery::parse_key(
         "PuK_IDP_SIG",
         &send(

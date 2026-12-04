@@ -39,15 +39,19 @@ func NewStep(version int, name string, contract bool, sql string) Step {
 // ReleasedSteps are the steps of this release.
 func ReleasedSteps() []Step { return steps }
 
-// The statements that list keys, for their plans, on each table.
+// The statements that list keys under a prefix with a successor, for their plans, on each table, and those of
+// the empty prefix.
 var (
-	KeysSQL             = forTable(keysSQL, "kv")
-	MarkedOtherSQL      = forTable(markedOtherSQL, "kv")
-	CacheKeysSQL        = forTable(keysSQL, "kv_cache")
-	CacheMarkedOtherSQL = forTable(markedOtherSQL, "kv_cache")
+	KeysSQL             = forTable(keysSQL(underPrefix), "kv")
+	MarkedOtherSQL      = forTable(markedOtherSQL(underPrefix), "kv")
+	CacheKeysSQL        = forTable(keysSQL(underPrefix), "kv_cache")
+	CacheMarkedOtherSQL = forTable(markedOtherSQL(underPrefix), "kv_cache")
+	AllKeysSQL          = forTable(keysSQL(fromPrefix), "kv")
+	CacheAllKeysSQL     = forTable(keysSQL(fromPrefix), "kv_cache")
 )
 
-func LikePrefix(prefix string) []byte { return likePrefix(prefix) }
+// Successor is the first byte string after every one that starts with the prefix, if there is one.
+func Successor(prefix string) ([]byte, bool) { return successor(prefix) }
 
 func LockingRead(key string) string { return lockingRead(key) }
 

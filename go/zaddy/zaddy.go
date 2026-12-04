@@ -258,7 +258,7 @@ func (a *App) loadNonceKeys() error {
 		a.nonceKeys = keys
 		return nil
 	}
-	keys, err := loadNonceKeys(a.DPoPNonceKeyringPath)
+	keys, err := loadNonceKeys(a.DPoPNonceKeyringPath, a.logger)
 	if err != nil {
 		return fmt.Errorf("dpop_nonce_keyring_path: %w", err)
 	}

@@ -55,7 +55,7 @@ initContainers:
     image: registry.internal/hsm-proxy@sha256:…
     restartPolicy: Always            # a native sidecar: the workload starts after its startup probe
     env:
-      - { name: HSM_PROXY_LISTEN_URL, value: unix:///run/hsm/proxy.sock }
+      - { name: HSM_PROXY_LISTEN_URL, value: unix:///run/hsm-proxy/proxy.sock }
       - { name: HSM_PROXY_PKCS11_MODULE_PATH, value: /opt/hsm/libvendorpkcs11.so }
       - { name: HSM_PROXY_PKCS11_MODULE_SHA256, value: "…" }
       - { name: LD_LIBRARY_PATH, value: /opt/hsm }
@@ -65,7 +65,7 @@ initContainers:
       - { name: HSM_PROXY_GCM_IV, value: token }
     volumeMounts:
       - { name: hsm-module, mountPath: /opt/hsm, readOnly: true }
-      - { name: hsm-socket, mountPath: /run/hsm }
+      - { name: hsm-socket, mountPath: /run/hsm-proxy }
       - { name: hsm-pin, mountPath: /run/secrets/hsm, readOnly: true }
       - { name: hsm-keys, mountPath: /etc/hsm-proxy, readOnly: true }
     startupProbe:   { exec: { command: ["/hsm-proxy", "health", "ready"] } }

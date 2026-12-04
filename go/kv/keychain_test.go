@@ -22,11 +22,13 @@
 package kv_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -432,5 +434,72 @@ func TestKeychainEntryWaitsForTheOtherReplicas(t *testing.T) {
 	agreed = map[string]bool{}
 	if id, key := chain.Current(); id != "" || key != nil {
 		t.Errorf("with nothing agreed: current %q", id)
+	}
+}
+
+// recordingWrapper wraps under its own key and records what it was asked to bind, as a key service in an
+// HSM would see it.
+type recordingWrapper struct {
+	kek    kv.LocalKEK
+	kekIDs []string
+	aad    [][]byte
+}
+
+func (w *recordingWrapper) Wrap(ctx context.Context, kekID string, plaintext, associatedData []byte) (iv, ciphertext, tag []byte, err error) {
+	w.kekIDs = append(w.kekIDs, kekID)
+	w.aad = append(w.aad, slices.Clone(associatedData))
+	return w.kek.Wrap(ctx, kekID, plaintext, associatedData)
+}
+
+// TASK-451: a keychain entry is made through any wrapper, an HSM's as well as a LocalKEK; the wrapper is
+// asked under the entry's key ID with the entry's associated data, and the entry opens through the
+// matching unwrapper alone.
+func TestTASK451ExtendWrapsThroughAnyWrapper(t *testing.T) {
+	ctx := context.Background()
+	wrapper := &recordingWrapper{kek: newKEK(t)}
+	start := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	file, err := kv.Extend(ctx, nil, purpose, "hsm-kek-1", start.Add(-time.Hour), false, wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file, err = kv.Extend(ctx, file, purpose, "hsm-kek-2", start.Add(time.Hour), true, wrapper); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(wrapper.kekIDs, " "); got != "hsm-kek-1 hsm-kek-2" {
+		t.Fatalf("key IDs asked: %s", got)
+	}
+	for i, aad := range wrapper.aad {
+		if !bytes.Contains(aad, []byte(purpose)) {
+			t.Fatalf("entry %d: associated data %q does not bind the purpose", i+1, aad)
+		}
+	}
+	if bytes.Equal(wrapper.aad[0], wrapper.aad[1]) {
+		t.Fatal("two entries were bound to the same associated data")
+	}
+	chain, err := kv.ParseKeychain(ctx, file, purpose, wrapper.kek, kv.WithKeychainClock(func() time.Time { return start }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := nameIDs(chain); got != "v1 v2" {
+		t.Fatalf("name keys: %s", got)
+	}
+	if _, err := kv.ParseKeychain(ctx, file, purpose, newKEK(t)); err == nil {
+		t.Fatal("the entries opened under another key-encryption key")
+	}
+}
+
+// shortWrapper returns an IV of the wrong size, as a key service that is misconfigured might.
+type shortWrapper struct{ kv.LocalKEK }
+
+func (w shortWrapper) Wrap(ctx context.Context, kekID string, plaintext, associatedData []byte) (iv, ciphertext, tag []byte, err error) {
+	iv, ciphertext, tag, err = w.LocalKEK.Wrap(ctx, kekID, plaintext, associatedData)
+	return iv[:8], ciphertext, tag, err
+}
+
+// TASK-451: what a wrapper returns is checked against AES-256-GCM's sizes before it is written, so that a
+// file no unwrapper could open is never made.
+func TestTASK451AWrapperOutsideAESGCMSizesIsRefused(t *testing.T) {
+	if _, err := kv.Extend(context.Background(), nil, purpose, "hsm-kek-1", time.Now(), false, shortWrapper{newKEK(t)}); err == nil {
+		t.Fatal("an 8-byte IV was written")
 	}
 }

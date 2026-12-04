@@ -1,7 +1,7 @@
 # The pattern of a workload's pod with the test HSM: hsm-proxy, unchanged, loads
 # p11-kit-client.so by its SHA-256, which reaches the HSM through the forwarder beside it (a
 # native sidecar, running before and as long as the others). A workload is added as a container
-# that mounts the volume hsm and calls unix:///run/hsm/proxy.sock; in a workload's own pod,
+# that mounts the volume hsm and calls unix:///run/hsm-proxy/proxy.sock; in a workload's own pod,
 # hsm-proxy becomes a native sidecar too.
 apiVersion: apps/v1
 kind: Deployment
@@ -41,7 +41,7 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
           volumeMounts:
-            - {name: p11, mountPath: /run/p11}
+            - {name: p11, mountPath: /run/p11-kit}
           resources:
             requests: {cpu: 10m, memory: 16Mi}
             limits: {memory: 64Mi}
@@ -51,8 +51,8 @@ spec:
           env:
             - {name: HSM_PROXY_TOKEN_LABEL, value: test-hsm}
             - {name: HSM_PROXY_KEYS_PATH, value: /etc/hsm-proxy/keys.json}
-            - {name: HSM_PROXY_USER_PIN_PATH, value: /run/pin/user-pin}
-            - {name: HSM_PROXY_LISTEN_URL, value: "unix:///run/hsm/proxy.sock"}
+            - {name: HSM_PROXY_USER_PIN_PATH, value: /run/secrets/hsm-proxy/pin/user-pin}
+            - {name: HSM_PROXY_LISTEN_URL, value: "unix:///run/hsm-proxy/proxy.sock"}
             - name: HSM_PROXY_PKCS11_MODULE_SHA256
               valueFrom:
                 configMapKeyRef: {name: test-hsm-module, key: p11-kit-client-sha256}
@@ -68,9 +68,9 @@ spec:
             exec: {command: [/usr/local/bin/hsm-proxy, health, live]}
             periodSeconds: 10
           volumeMounts:
-            - {name: p11, mountPath: /run/p11}
-            - {name: hsm, mountPath: /run/hsm}
-            - {name: pin, mountPath: /run/pin, readOnly: true}
+            - {name: p11, mountPath: /run/p11-kit}
+            - {name: hsm, mountPath: /run/hsm-proxy}
+            - {name: pin, mountPath: /run/secrets/hsm-proxy/pin, readOnly: true}
             - {name: keys, mountPath: /etc/hsm-proxy, readOnly: true}
           resources:
             requests: {cpu: 20m, memory: 32Mi}

@@ -7,7 +7,7 @@ production (TASK-389 #2, #8). What was found is in [docs/utimaco.md](../../docs/
 ```
 one container, --network none
 ├─ bl_sim5           the simulator, port 3001 on the container's loopback, never exposed
-├─ hsm-provision → hsm-proxy   on unix:///run/hsm/proxy.sock (tmpfs)
+├─ hsm-provision → hsm-proxy   on unix:///run/hsm-proxy/proxy.sock (tmpfs)
 └─ the suites        run with docker exec, in process
 /opt/hsm  (a volume, read-only)
    libcs_pkcs11_R3.so  cs_pkcs11_R3.cfg  keys.json  bin/{hsm-proxy, hsm-provision, *_pkcs11}

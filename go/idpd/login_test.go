@@ -325,6 +325,40 @@ func TestAuthenticateJudgesTheChallengeBeforeSigningIt(t *testing.T) {
 	}
 }
 
+// TASK-372: an authorization URL outside the origin of the signed authorization_endpoint is refused before a key or
+// the challenge is fetched, and the card signs nothing.
+func TestTASK372TheChallengeComesOnlyFromTheIDPDienst(t *testing.T) {
+	idp := newFakeIDP(t)
+	host := strings.TrimPrefix(idp.URL, "https://")
+	for _, authURL := range []string{
+		"https://rp.example/auth?client_id=c",
+		"https://" + host + ".evil.example/auth",
+		"https://user@" + host + "/auth",
+		"http://" + host + "/auth",
+		"/auth?client_id=c",
+		"",
+	} {
+		var fetched atomic.Int64
+		authenticator := challengeFlow(t, idp, josebp.AlgorithmNameBP256R1, validChallenge(), redirectTo("https://rp.example/cb?code=code-value"))
+		authorization := idp.authorization
+		idp.authorization = func(w http.ResponseWriter, r *http.Request) {
+			fetched.Add(1)
+			authorization(w, r)
+		}
+		signed := false
+		authenticator.signerFunc = func(Challenge) (string, error) {
+			signed = true
+			return "", errors.New("not to be signed")
+		}
+		if _, err := authenticator.Authenticate(authURL); err == nil || !strings.Contains(err.Error(), "authorization URL") {
+			t.Errorf("%q: %v", authURL, err)
+		}
+		if fetched.Load() != 0 || signed {
+			t.Errorf("%q: fetched %d, signed %v", authURL, fetched.Load(), signed)
+		}
+	}
+}
+
 func TestTheIDPIsReadWithinABound(t *testing.T) {
 	huge := strings.Repeat(" ", maxIDPResponseBytes+1)
 	t.Run("a key", func(t *testing.T) {

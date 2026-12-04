@@ -73,6 +73,9 @@ func loadOIDFKeys(files oidf.KeyFiles) (oidf.Keys, error) {
 
 // readECPrivateKey reads the one EC private key of a file, SEC 1 or PKCS #8. Errors name the file, never its content.
 func readECPrivateKey(path string) (*ecdsa.PrivateKey, error) {
+	if err := checkSecretPath(path); err != nil {
+		return nil, err
+	}
 	block, err := readPEM(path, "EC PARAMETERS")
 	if err != nil {
 		return nil, err

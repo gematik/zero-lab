@@ -149,6 +149,9 @@ func serverTLS(getenv func(string) string, now time.Time) (*tls.Config, string, 
 	if certPath == "" || keyPath == "" {
 		return nil, "", fmt.Errorf("https needs %s and %s", listenCertPathEnv, listenKeyPathEnv)
 	}
+	if err := checkSecretPath(keyPath); err != nil {
+		return nil, "", fmt.Errorf("%s: %w", listenKeyPathEnv, err)
+	}
 	certificate, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
 		return nil, "", fmt.Errorf("%s and %s: %w", listenCertPathEnv, listenKeyPathEnv, err)

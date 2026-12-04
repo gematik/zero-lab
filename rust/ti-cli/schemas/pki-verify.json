@@ -183,6 +183,10 @@
             "format": "date-time",
             "description": "RFC 3339, UTC"
           },
+          "key": {
+            "type": "string",
+            "description": "The key in words, the curve or the RSA modulus' bits, e.g. ECDSA brainpoolP256r1 or RSA 2048"
+          },
           "revocation": {
             "oneOf": [
               {
@@ -261,6 +265,7 @@
           "subject",
           "common_name",
           "not_after",
+          "key",
           "revocation",
           "pem"
         ],

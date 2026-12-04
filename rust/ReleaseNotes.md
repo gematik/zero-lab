@@ -16,6 +16,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 ### ti-cli
 
 #### added
+- The chain tree of `ti pki verify` (with `--connect` too) and `ti pki inspect` names every
+  certificate's key, the curve or the RSA modulus' bits, CAs and root included; the chain
+  entries of `ti pki verify`'s JSON carry it as `key` (TASK-494).
 - `ti pki verify --ocsp-time-rule gs-a-5215|a-23225` judges OCSP responses by the named rule
   instead of the profile's, A_23225 for nonQES certificates and GS-A_5215 for QES (TASK-460).
   `--ocsp-max-age` sets the maximum age under that rule. The OCSP line and `ocsp.time_rule` in
@@ -29,6 +32,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 ### ti-hsm-proxy
 
 #### added
+- The PIN file and the TLS listener's key are checked at start (servers.md rule 27, TASK-446):
+  one that group or others can write stops the start, one others can read is a warning,
+  both naming the file and its mode.
 - New crate, not published: the HSM proxy sidecar (TASK-389). gematik's
   `gematik.zetaguard.hsmproxy.v1.HsmProxyService` (gemSpec_ZETA A_28829) and `grpc.health.v1`
   on a Unix socket, every key reached over PKCS#11 alone (`cryptoki`); the gRPC transport is
@@ -89,6 +95,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   (rule 31, TASK-405). No metrics: the calling workload counts what it used.
 
 #### changed
+- The examples and the test HSM's harness use the container paths of naming-and-config.md:
+  the PIN under `/run/secrets/hsm-proxy/pin/`, the sidecar's socket in `/run/hsm-proxy/`, the
+  test HSM's in `/run/p11-kit/` (`hsm-forward` follows), TASK-445.
 - The images are built on Debian 13 (`rust:1.99-trixie`) and run on `gcr.io/distroless/cc-debian13:nonroot`,
   all pinned as tag and digest; `just images-current` names a
   pin whose tag has moved (TASK-479). Every image runs as `65532:0` and under any UID with group 0, as on
@@ -274,6 +283,14 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 - `pki::verify::Request` has `ocsp_time_rule`, the rule OCSP responses are judged by instead
   of the profile's, and `OcspSettings` reports it as `time_rule`; without `--ocsp-max-age` its
   `max_response_age_ms` is the rule's default (TASK-460).
+
+### ti-idpd-client
+
+#### changed
+- `authenticator::authenticate` refuses an authorization URL whose origin is not that of the
+  IDP-Dienst's `authorization_endpoint` in its signed discovery document, before a key or the
+  challenge is fetched (TASK-372), as ti-directory-client did already; `challenge::at_idp`
+  is the check. `ti idpd authenticate`, which zero-epa runs, follows.
 
 ### ti-tls
 

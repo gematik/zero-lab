@@ -56,6 +56,38 @@ pub struct Challenge {
     pub claims: Value,
 }
 
+/// `authorization_url` must have the origin of the IDP-Dienst's `authorization_endpoint`
+/// in its signed discovery document: the card signs for that IDP only, and nothing is
+/// fetched from another.
+///
+/// # Errors
+///
+/// [`Error::Malformed`] naming both URLs' origins otherwise.
+pub fn at_idp(authorization_url: &str, authorization_endpoint: &str) -> Result<(), Error> {
+    let (given, expected) = (origin(authorization_url), origin(authorization_endpoint));
+    if !given.is_empty() && given.eq_ignore_ascii_case(expected) {
+        Ok(())
+    } else {
+        Err(Error::malformed(
+            "authorization URL",
+            format!("{given} is not the IDP-Dienst's authorization endpoint at {expected}"),
+        ))
+    }
+}
+
+/// The scheme and authority of `url`, user information included, so that a URL naming
+/// a user before the IDP's host never matches it.
+fn origin(url: &str) -> &str {
+    let Some(scheme) = url.find("://") else {
+        return "";
+    };
+    let after = scheme + 3;
+    let end = url[after..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |i| after + i);
+    &url[..end]
+}
+
 /// The request for the challenge: the relying party's authorization URL, fetched
 /// without following redirects.
 pub fn request(authorization_url: &str) -> Request {

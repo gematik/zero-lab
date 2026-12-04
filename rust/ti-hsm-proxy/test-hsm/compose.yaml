@@ -23,7 +23,7 @@ x-connector: &connector
   environment: &connector-environment
     HSM_PROXY_TOKEN_LABEL: test-hsm
     HSM_PROXY_KEYS_PATH: /etc/hsm-proxy/keys.json
-    HSM_PROXY_USER_PIN_PATH: /run/pin/user-pin
+    HSM_PROXY_USER_PIN_PATH: /run/secrets/hsm-proxy/pin/user-pin
 
 services:
   hsm:
@@ -36,7 +36,7 @@ services:
     read_only: true
     # The tokens outlive a restart of the server, as an HSM keeps its keys.
     volumes:
-      - p11:/run/p11
+      - p11:/run/p11-kit
       - tokens:/var/lib/softhsm/tokens
 
   provision:
@@ -48,8 +48,8 @@ services:
       hsm:
         condition: service_started
     volumes:
-      - p11:/run/p11
-      - pin:/run/pin
+      - p11:/run/p11-kit
+      - pin:/run/secrets/hsm-proxy/pin
       - ../simulator/keys.json:/etc/hsm-proxy/keys.json:ro
 
   sidecar-a:
@@ -60,11 +60,11 @@ services:
     environment:
       <<: *connector-environment
       HSM_PROXY_PKCS11_MODULE_SHA256: ${P11_KIT_CLIENT_SHA256:?the SHA-256 of p11-kit-client.so}
-      HSM_PROXY_LISTEN_URL: unix:///run/hsm/proxy.sock
+      HSM_PROXY_LISTEN_URL: unix:///run/hsm-proxy/proxy.sock
     volumes:
-      - p11:/run/p11
-      - pin:/run/pin:ro
-      - socket-a:/run/hsm
+      - p11:/run/p11-kit
+      - pin:/run/secrets/hsm-proxy/pin:ro
+      - socket-a:/run/hsm-proxy
       - ../simulator/keys.json:/etc/hsm-proxy/keys.json:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/hsm-proxy", "health", "ready"]
@@ -79,11 +79,11 @@ services:
     environment:
       <<: *connector-environment
       HSM_PROXY_PKCS11_MODULE_SHA256: ${P11_KIT_CLIENT_SHA256:?the SHA-256 of p11-kit-client.so}
-      HSM_PROXY_LISTEN_URL: unix:///run/hsm/proxy.sock
+      HSM_PROXY_LISTEN_URL: unix:///run/hsm-proxy/proxy.sock
     volumes:
-      - p11:/run/p11
-      - pin:/run/pin:ro
-      - socket-b:/run/hsm
+      - p11:/run/p11-kit
+      - pin:/run/secrets/hsm-proxy/pin:ro
+      - socket-b:/run/hsm-proxy
       - ../simulator/keys.json:/etc/hsm-proxy/keys.json:ro
     healthcheck:
       test: ["CMD", "/usr/local/bin/hsm-proxy", "health", "ready"]

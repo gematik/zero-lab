@@ -237,6 +237,8 @@ SM-B (SMC-B, HSM-B) `C.HCI.*`.
   - `revocation_checked: false` means revocation was not checked (`--offline` or
     `--ocsp off`), and the warning `revocation_not_checked` says which. A valid result
     then says nothing about revocation.
+  - `chain[].key` names each certificate's key, the curve or the RSA bits (`ECDSA
+    brainpoolP256r1`, `RSA 3072`), CAs and root included.
   - `chain[].revocation` holds the OCSP answer for the end entity. Only its responder
     is asked: a CA's standing is its status in the verified TSL, so CAs have none.
     `cached: true` when it came from the cache of an earlier run (`produced_at` says

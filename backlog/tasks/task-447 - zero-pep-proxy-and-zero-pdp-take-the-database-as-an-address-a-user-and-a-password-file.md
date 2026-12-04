@@ -3,9 +3,10 @@ id: TASK-447
 title: >-
   zero-pep-proxy and zero-pdp take the database as an address, a user and a
   password file
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-27T09:19:00Z'
+updated_date: '2026-12-04 15:07'
 labels:
   - kv
   - pep
@@ -21,6 +22,20 @@ go/kv/docs/hosts.md says the DSN is the address and nothing else, user and passw
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 zero-pep-proxy takes PEP_DATABASE_URL as the address alone (refused with user information), PEP_DATABASE_USER and PEP_DATABASE_PASSWORD_PATH; its docs and compose follow
-- [ ] #2 zero-pdp's frozen host is recorded as an exception or changed the same way
+- [x] #1 zero-pep-proxy takes PEP_DATABASE_URL as the address alone (refused with user information), PEP_DATABASE_USER and PEP_DATABASE_PASSWORD_PATH; its docs and compose follow
+- [x] #2 zero-pdp's frozen host is recorded as an exception or changed the same way
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-04: zero-pep-proxy: PEP_DATABASE_URL is the address alone (a URL with user information is refused without repeating it), PEP_DATABASE_USER and PEP_DATABASE_PASSWORD_PATH (trailing newline dropped, empty refused, mode checked per rule 27); migrate uses the same variables with a user that may change the schema. CONFIG.md, DOCKERHUB.md, .env.example, e2e README follow. zero-pdp: recorded as an exception in its CONFIG.md (frozen). zaddy's revocations_database_url has the same gap: own task.
+
+Correction: zaddy keeps no database since TASK-443 (revocations_database_url is refused at start); TASK-493 closed without change.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged with fix/go-hosts on 2026-12-04; full just check in rust/ and go/ green; see the notes.
+<!-- SECTION:FINAL_SUMMARY:END -->

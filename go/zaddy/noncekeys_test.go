@@ -60,7 +60,7 @@ func provision(t *testing.T, content string) error {
 }
 
 func TestNonceKeys_TheFirstKeyIsCurrentAndAllOpen(t *testing.T) {
-	keys, err := loadNonceKeys(writeNonceKeys(t, "# rotation\n\nk2 "+keyB64(2, 32)+"\nk1 "+keyB64(1, 32)+"\n"))
+	keys, err := loadNonceKeys(writeNonceKeys(t, "# rotation\n\nk2 "+keyB64(2, 32)+"\nk1 "+keyB64(1, 32)+"\n"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestNonceKeys_CurrentAndLookupReturnCopiesTheCallerOwns(t *testing.T) {
 }
 
 func TestNonceKeys_ABareKeyIsTheDefaultKey(t *testing.T) {
-	keys, err := loadNonceKeys(writeNonceKeys(t, keyB64(7, 32)+"\n"))
+	keys, err := loadNonceKeys(writeNonceKeys(t, keyB64(7, 32)+"\n"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

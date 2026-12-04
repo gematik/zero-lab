@@ -8,7 +8,7 @@ sidecar finds them, none makes any (TASK-478). Never production.
 hsm (one container)                          provision (once)          sidecar-a, sidecar-b, …
   SoftHSM2 2.7.0                               hsm-provision             hsm-proxy, unchanged
   └─ p11-kit server 0.26.6, ONE process        └─ p11-kit-client.so      └─ p11-kit-client.so (by SHA-256)
-       unix:/run/p11/hsm.sock  ◄──────────────────── volume p11 ─────────────────┘
+       unix:/run/p11-kit/hsm.sock  ◄──────────────── volume p11 ─────────────────┘
   tokens in a volume (they outlive a restart)  PIN → volume pin ──────► read-only
 ```
 
@@ -83,7 +83,7 @@ within 5 s closes the client's connection, so `p11-kit-client.so` fails and `hsm
 
 ```
 pod test-hsm                                pod of a workload (any node)
-  hsm: p11-kit server ── /run/p11 ── forwarder serve :5541 ◄──── plaintext ──── forwarder connect ── /run/p11 ── hsm-proxy ── /run/hsm ── workload
+  hsm: p11-kit server ── /run/p11-kit ── forwarder serve :5541 ◄──── plaintext ──── forwarder connect ── /run/p11-kit ── hsm-proxy ── /run/hsm-proxy ── workload
 ```
 
 The leg is **plaintext the operator accepts** (servers.md rule 29): `hsm-forward` does not start

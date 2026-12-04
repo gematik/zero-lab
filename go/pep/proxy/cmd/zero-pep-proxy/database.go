@@ -26,7 +26,9 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 
 	"github.com/gematik/zero-lab/go/kv/postgres"
 )
@@ -34,9 +36,11 @@ import (
 // The variables of the connection to the database (servers.md rule 29, naming-and-config.md), beside
 // PEP_DATABASE_URL.
 const (
-	databasePlaintextEnv = "PEP_DATABASE_PLAINTEXT_ACCEPTED"
-	databaseCAPathEnv    = "PEP_DATABASE_TLS_CA_PATH"
-	databaseMigrateEnv   = "PEP_DATABASE_MIGRATE"
+	databaseUserEnv         = "PEP_DATABASE_USER"
+	databasePasswordPathEnv = "PEP_DATABASE_PASSWORD_PATH" //nolint:gosec // the name of the variable, not a password
+	databasePlaintextEnv    = "PEP_DATABASE_PLAINTEXT_ACCEPTED"
+	databaseCAPathEnv       = "PEP_DATABASE_TLS_CA_PATH"
+	databaseMigrateEnv      = "PEP_DATABASE_MIGRATE"
 )
 
 // database is where the store and the revocation bus are and how they are reached.
@@ -48,27 +52,47 @@ type database struct {
 	migrate bool
 }
 
-// databaseOf reads the peer from PEP_DATABASE_URL, one URL with the user and the password in it, which the
-// store takes apart, and how the connection is protected from the variables beside it. The connection is
+// databaseOfEnv reads the peer from PEP_DATABASE_URL, the address alone, its user from PEP_DATABASE_USER and
+// its password from the file PEP_DATABASE_PASSWORD_PATH names (kv/docs/hosts.md: a password is no variable),
+// and how the connection is protected from the variables beside them. The connection is
 // TLS with the server's certificate verified: under the system's roots, or under the CA bundle of
 // PEP_DATABASE_TLS_CA_PATH. Plaintext is the operator's acceptance, PEP_DATABASE_PLAINTEXT_ACCEPTED=true, as
 // for the listener; the URL itself says nothing of it, and one that names sslmode is refused by the store.
 // PEP_DATABASE_MIGRATE=true lets the server apply the schema itself (servers.md rule 22: off unless set).
 func databaseOfEnv(getenv func(string) string) (database, error) {
 	dsn, err := databaseURL(getenv)
-	if err != nil {
+	if err != nil || dsn == "" {
 		return database{}, err
+	}
+	if path := getenv(databasePasswordPathEnv); path != "" {
+		if err := checkSecretPath(path); err != nil {
+			return database{}, fmt.Errorf("%s: %w", databasePasswordPathEnv, err)
+		}
 	}
 	return databaseOf(dsn, getenv, readOperatorFile)
 }
 
-// databaseOf is databaseOfEnv for a URL already read.
-func databaseOf(dsn string, getenv func(string) string, readFile func(string) ([]byte, error)) (database, error) {
-	address, user, password, err := postgres.SplitURL(dsn)
-	if err != nil {
-		return database{}, err
+// databaseOf is databaseOfEnv for an address already read.
+func databaseOf(address string, getenv func(string) string, readFile func(string) ([]byte, error)) (database, error) {
+	if parsed, err := url.Parse(address); err != nil || parsed.User != nil {
+		// The error of url.Parse would repeat the URL, and with it a password.
+		return database{}, fmt.Errorf("%s is the address alone, postgres://host:port/database; the user is %s and the password the file of %s",
+			databaseURLEnv, databaseUserEnv, databasePasswordPathEnv)
 	}
-	db := database{address: address, user: user, password: password}
+	user, passwordPath := getenv(databaseUserEnv), getenv(databasePasswordPathEnv)
+	if user == "" || passwordPath == "" {
+		return database{}, fmt.Errorf("%s needs %s and %s", databaseURLEnv, databaseUserEnv, databasePasswordPathEnv)
+	}
+	password, err := readFile(passwordPath)
+	if err != nil {
+		return database{}, fmt.Errorf("%s: %w", databasePasswordPathEnv, err)
+	}
+	// A file written by an editor or echo ends with a newline that is no part of the password.
+	db := database{address: address, user: user, password: strings.TrimRight(string(password), "\r\n")}
+	clear(password)
+	if db.password == "" {
+		return database{}, fmt.Errorf("%s: the file is empty", databasePasswordPathEnv)
+	}
 	switch getenv(databaseMigrateEnv) {
 	case "":
 	case "true":

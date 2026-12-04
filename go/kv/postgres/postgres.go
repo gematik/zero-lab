@@ -30,8 +30,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -113,10 +113,41 @@ const (
 	expired = `(expires_at IS NOT NULL AND expires_at <= now())`
 )
 
-// underPrefix is the condition of the keys with a literal prefix, $1, whose LIKE pattern is $2. The first
-// half bounds the range of the index even where the plan does not know the pattern; the second is the
-// prefix itself.
-const underPrefix = `key COLLATE "C" >= $1 AND key COLLATE "C" LIKE $2`
+// underPrefix is the condition of the keys with a literal prefix: from the prefix, $1, to the first string
+// after every key under it, $2. Both bounds are parameters rather than a LIKE pattern, so that a generic plan,
+// which does not see the pattern, still reads only the prefix's range of the index.
+const underPrefix = `key COLLATE "C" >= $1 AND key COLLATE "C" < $2`
+
+// fromPrefix is the condition for a prefix with no string after its keys, the empty one or one of U+10FFFF
+// alone: every key from it on is under it. $2 is NULL and named only so that the parameters after it keep
+// their numbers.
+const fromPrefix = `key COLLATE "C" >= $1 AND $2::text IS NULL`
+
+// prefixRange is the condition of the keys under prefix and its two parameters.
+func prefixRange(prefix string) (condition string, lower string, upper any) {
+	if after, ok := successor(prefix); ok {
+		return underPrefix, prefix, after
+	}
+	return fromPrefix, prefix, nil
+}
+
+// successor is the first string, in the order of code points that the "C" collation of UTF-8 keeps, after
+// every string that starts with prefix: the prefix up to its last code point that can grow, grown by one.
+// There is none when every code point is U+10FFFF, or none is there.
+func successor(prefix string) (string, bool) {
+	runes := []rune(prefix)
+	for i := len(runes) - 1; i >= 0; i-- {
+		next := runes[i] + 1
+		if next == 0xD800 {
+			next = 0xE000
+		}
+		if next <= unicode.MaxRune {
+			runes[i] = next
+			return string(runes[:i+1]), true
+		}
+	}
+	return "", false
+}
 
 // byKey is the order of keys: by their bytes, as in memory.
 const byKey = `ORDER BY key COLLATE "C"`
@@ -339,15 +370,21 @@ func (s *store) keys(ctx context.Context, op, query string, args ...any) ([]stri
 	return out, nil
 }
 
-// keysSQL lists the keys under a prefix; a statement of its own so that a test can ask for its plan.
-const keysSQL = `SELECT key FROM @kv WHERE ` + live + ` AND ` + underPrefix + ` ` + byKey
+// keysSQL lists the keys under a prefix, of the condition prefixRange gives; a statement of its own so that a
+// test can ask for its plan.
+func keysSQL(condition string) string {
+	return `SELECT key FROM @kv WHERE ` + live + ` AND ` + condition + ` ` + byKey
+}
 
 // markedOtherSQL lists the keys under a prefix whose mark is another one, after a key.
-const markedOtherSQL = `SELECT key FROM @kv WHERE ` + live + ` AND ` + underPrefix + ` AND ` + markedOther + `
+func markedOtherSQL(condition string) string {
+	return `SELECT key FROM @kv WHERE ` + live + ` AND ` + condition + ` AND ` + markedOther + `
 	AND key COLLATE "C" > $4 ` + byKey + ` LIMIT $5`
+}
 
 func (s *store) Keys(ctx context.Context, prefix string) ([]string, error) {
-	return s.keys(ctx, "keys", keysSQL, prefix, likePrefix(prefix))
+	condition, lower, upper := prefixRange(prefix)
+	return s.keys(ctx, "keys", keysSQL(condition), lower, upper)
 }
 
 // cleanupBatch is how many expired records one statement of Cleanup deletes: a backlog of them is removed
@@ -405,7 +442,8 @@ func (s *store) MarkedOther(ctx context.Context, prefix, mark, after string, lim
 	if s.mark == nil {
 		return nil, kv.ErrNotMarker
 	}
-	return s.keys(ctx, "marked other", markedOtherSQL, prefix, likePrefix(prefix), mark, after, limit)
+	condition, lower, upper := prefixRange(prefix)
+	return s.keys(ctx, "marked other", markedOtherSQL(condition), lower, upper, mark, after, limit)
 }
 
 // Marks implements kv.Marker.
@@ -413,9 +451,10 @@ func (s *store) Marks(ctx context.Context, prefix string) (map[string]int, error
 	if s.mark == nil {
 		return nil, kv.ErrNotMarker
 	}
+	condition, lower, upper := prefixRange(prefix)
 	rows, err := s.query(ctx,
 		`SELECT CASE WHEN marked_at IS DISTINCT FROM created_at THEN '' ELSE coalesce(mark, '') END, count(*)
-		   FROM @kv WHERE `+live+` AND `+underPrefix+` GROUP BY 1`, prefix, likePrefix(prefix))
+		   FROM @kv WHERE `+live+` AND `+condition+` GROUP BY 1`, lower, upper)
 	if err != nil {
 		return nil, fmt.Errorf("kv/postgres: marks: %w", err)
 	}
@@ -437,17 +476,12 @@ func (s *store) CountMarkedOther(ctx context.Context, prefix, mark string) (int,
 		return 0, kv.ErrNotMarker
 	}
 	var n int
+	condition, lower, upper := prefixRange(prefix)
 	err := s.queryRow(ctx,
-		`SELECT count(*) FROM @kv WHERE `+live+` AND `+underPrefix+` AND `+markedOther,
-		prefix, likePrefix(prefix), mark).Scan(&n)
+		`SELECT count(*) FROM @kv WHERE `+live+` AND `+condition+` AND `+markedOther,
+		lower, upper, mark).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("kv/postgres: count marked other: %w", err)
 	}
 	return n, nil
-}
-
-// likePrefix escapes LIKE wildcards in a literal prefix (Postgres LIKE uses backslash as the default
-// escape character) and appends '%' so the query matches "<prefix>...".
-func likePrefix(prefix string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
 }

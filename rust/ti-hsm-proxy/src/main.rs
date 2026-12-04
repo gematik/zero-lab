@@ -50,6 +50,34 @@ fn main() -> ExitCode {
     }
 }
 
+/// A secret file's bytes after the start check of servers.md rule 27: refused when group or
+/// others can write it, a warning when others can read it.
+fn read_secret(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let fail = |e: std::io::Error| format!("{}: {e}", path.display());
+    let mode = std::fs::metadata(path).map_err(fail)?.permissions().mode();
+    if let Some(mode) = config::secret_mode(path, mode)? {
+        log::warn(
+            "others can read a secret file (servers.md rule 27)",
+            &[
+                ("file", path.display().to_string().into()),
+                ("mode", mode.into()),
+            ],
+        );
+    }
+    std::fs::read(path).map_err(fail)
+}
+
+/// The user PIN of `path`, without the line end an editor or `echo` leaves.
+fn user_pin(path: &std::path::Path) -> Result<cryptoki::types::AuthPin, String> {
+    let pin =
+        String::from_utf8(read_secret(path).map_err(|e| format!("HSM_PROXY_USER_PIN_PATH {e}"))?)
+            .map_err(|_| "HSM_PROXY_USER_PIN_PATH: the PIN is not UTF-8".to_owned())?;
+    Ok(cryptoki::types::AuthPin::from(
+        pin.trim_end_matches(['\n', '\r']),
+    ))
+}
+
 fn serve() -> ExitCode {
     let config = match Config::from_vars(
         |name| std::env::var(name).ok(),
@@ -139,7 +167,6 @@ fn run(_: &Config) -> Result<(), String> {
 fn run(config: &Config) -> Result<(), String> {
     use std::sync::Arc;
 
-    use cryptoki::types::AuthPin;
     use sha2::Digest as _;
     use ti_hsm_proxy::{HsmProxy, Module, Pkcs11Backend};
 
@@ -162,9 +189,7 @@ fn run(config: &Config) -> Result<(), String> {
             let _ = write!(hex, "{byte:02x}");
             hex
         });
-    let pin = std::fs::read_to_string(&config.user_pin)
-        .map_err(|e| format!("HSM_PROXY_USER_PIN_PATH {}: {e}", config.user_pin.display()))?;
-    let user_pin = AuthPin::from(pin.trim_end_matches(['\n', '\r']));
+    let user_pin = user_pin(&config.user_pin)?;
     log::info(
         "opening the token",
         &[
@@ -286,7 +311,7 @@ fn listener(
             let ca = clients.as_ref().map(|(ca, _)| read(ca)).transpose()?;
             let tls = TlsListener::new(
                 &read(cert)?,
-                &read(key)?,
+                &read_secret(key).map_err(|e| format!("HSM_PROXY_LISTEN_TLS_KEY_PATH {e}"))?,
                 clients
                     .as_ref()
                     .zip(ca.as_deref())

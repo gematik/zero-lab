@@ -55,13 +55,16 @@ func OpenSteps(ctx context.Context, dsn, user, password string, steps []Step, op
 	return open(ctx, dsn, user, password, steps, opts...)
 }
 
-// The statements that read by prefix, for tests that ask the database for their plan.
+// The statements that read by a prefix that has a successor, for tests that ask the database for their plan.
 var (
-	KeysSQL             = strings.ReplaceAll(keysSQL, "@kv", "kv")
-	MarkedOtherSQL      = strings.ReplaceAll(markedOtherSQL, "@kv", "kv")
-	CacheKeysSQL        = strings.ReplaceAll(keysSQL, "@kv", "kv_cache")
-	CacheMarkedOtherSQL = strings.ReplaceAll(markedOtherSQL, "@kv", "kv_cache")
+	KeysSQL             = strings.ReplaceAll(keysSQL(underPrefix), "@kv", "kv")
+	MarkedOtherSQL      = strings.ReplaceAll(markedOtherSQL(underPrefix), "@kv", "kv")
+	CacheKeysSQL        = strings.ReplaceAll(keysSQL(underPrefix), "@kv", "kv_cache")
+	CacheMarkedOtherSQL = strings.ReplaceAll(markedOtherSQL(underPrefix), "@kv", "kv_cache")
 )
+
+// Successor is the first string after every one that starts with the prefix, if there is one.
+func Successor(prefix string) (string, bool) { return successor(prefix) }
 
 // CommitOfWrites is the synchronous_commit setting a write of the store runs under: the write path is asked
 // to return it instead of writing.
@@ -79,9 +82,6 @@ func CommitOfTx(ctx context.Context, s kv.Store) (string, error) {
 	})
 	return setting, err
 }
-
-// LikePrefix is the LIKE pattern of a literal prefix.
-func LikePrefix(prefix string) string { return likePrefix(prefix) }
 
 // CleanupLock is the advisory lock of a replica that deletes expired records.
 const CleanupLock = int64(cleanupLock)

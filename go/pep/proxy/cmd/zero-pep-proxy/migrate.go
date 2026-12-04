@@ -33,7 +33,7 @@ import (
 
 // migrateCommand applies the schema steps of the session store and stops: what a migration job runs before a
 // rollout (servers.md rule 22), with the image of the server and the configuration of its database, but with
-// a PEP_DATABASE_URL whose user may change the schema, which no server holds. "migrate contract" applies the
+// a PEP_DATABASE_USER that may change the schema, which no server holds. "migrate contract" applies the
 // steps that remove what an older release uses as well, once no replica of it is left.
 func migrateCommand(ctx context.Context, args []string, getenv func(string) string, out io.Writer) error {
 	contract := false

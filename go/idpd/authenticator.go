@@ -34,6 +34,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gematik/zero-lab/go/brainpool"
@@ -145,6 +146,25 @@ func NewAuthenticator(config AuthenticatorConfig, httpClient *http.Client) (*Aut
 	}, nil
 }
 
+// atIDP requires authURL to have the origin of the IDP-Dienst's authorization_endpoint from its signed discovery
+// document, as ti-idpd-client does: the card signs for that IDP only, and nothing is fetched from another
+// (TASK-372). A URL with user information has no origin to compare and is refused.
+func atIDP(authURL, endpoint string) error {
+	given, err := url.Parse(authURL)
+	if err != nil {
+		return errors.New("the authorization URL is not a URL")
+	}
+	expected, err := url.Parse(endpoint)
+	if err != nil {
+		return errors.New("the IDP-Dienst's authorization endpoint is not a URL")
+	}
+	if given.User != nil || given.Scheme == "" || !strings.EqualFold(given.Scheme, expected.Scheme) || !strings.EqualFold(given.Host, expected.Host) {
+		return fmt.Errorf("the authorization URL is at %s://%s, not at the IDP-Dienst's authorization endpoint at %s://%s",
+			given.Scheme, given.Host, expected.Scheme, expected.Host)
+	}
+	return nil
+}
+
 // CodeRedirectURL is the URL to which the user is redirected after authenticating
 type CodeRedirectURL struct {
 	*url.URL
@@ -157,6 +177,9 @@ type CodeRedirectURL struct {
 // The challenge from the gematik IDP-Dienst is signed using the
 // signer function in the AuthenticatorConfig.
 func (a *Authenticator) Authenticate(authURL string) (*CodeRedirectURL, error) {
+	if err := atIDP(authURL, a.Metadata.AuthorizationEndpoint); err != nil {
+		return nil, err
+	}
 	// fetch fresh keys
 	// encrypt the signed challenge response for the idp
 	idpEncKey, err := fetchEncryptionKey(context.Background(), a.Metadata.EncryptionKeyURI, a.httpClient)

@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"slices"
 )
@@ -49,12 +50,19 @@ type nonceKeys struct {
 }
 
 // loadNonceKeys reads the key file at path. Its errors name line numbers, never the content of a line.
-func loadNonceKeys(path string) (*nonceKeys, error) {
+func loadNonceKeys(path string, logger *slog.Logger) (*nonceKeys, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err := secretFileMode(logger, path, info.Mode()); err != nil {
+		return nil, err
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxNonceKeyFile+1))
 	defer clear(data)
 	if err != nil {

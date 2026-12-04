@@ -130,6 +130,32 @@ func Store(t *testing.T, open func(t *testing.T) kv.Store) {
 		}
 	})
 
+	run("a prefix that ends in the highest code point, and the empty one, list every key under them", func(t *testing.T, s kv.Store, p string) {
+		top := "\U0010ffff"
+		under := []string{p + top, p + top + "a", p + top + top}
+		for _, k := range append([]string{p + "\U0010fffe"}, under...) {
+			if err := s.Set(ctx, k, []byte("v"), 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, err := s.Keys(ctx, p+top); err != nil || !slices.Equal(got, under) {
+			t.Errorf("prefix ending in U+10FFFF: got %q, want %q, err %v", got, under, err)
+		}
+		all, err := s.Keys(ctx, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mine []string
+		for _, k := range all {
+			if strings.HasPrefix(k, p) {
+				mine = append(mine, k)
+			}
+		}
+		if want := append([]string{p + "\U0010fffe"}, under...); !slices.Equal(mine, want) {
+			t.Errorf("the empty prefix: got %q of this test's keys, want %q", mine, want)
+		}
+	})
+
 	run("keys are in the order of their bytes, whatever a language would say", func(t *testing.T, s kv.Store, p string) {
 		// By their bytes: B (0x42), Z (0x5a), a (0x61), ä (0xc3 0xa4). A dictionary has a, ä, B, Z.
 		want := []string{p + "B", p + "Z", p + "a", p + "ä"}

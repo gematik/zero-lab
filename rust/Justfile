@@ -972,7 +972,7 @@ hsm-proxy-test-hsm transport="unix":
     for name in token_pkcs11 grpc_pkcs11 recovery_pkcs11 tcp_pkcs11; do
         echo "==> $name through p11-kit-client.so"
         threads=(); [ "$name" = token_pkcs11 ] && threads=(--test-threads 1)
-        suite "$name" -v "${project}_${p11}:/run/p11" -e TI_HSM_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
+        suite "$name" -v "${project}_${p11}:/run/p11-kit" -e TI_HSM_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
             -- ${threads[@]+"${threads[@]}"} || status=1
     done
     exit "$status"
@@ -1033,15 +1033,15 @@ hsm-proxy-utimaco:
     docker --context "$run" rm "$name-fill" >/dev/null
     echo "==> hsm-proxy and the simulator in one container, --network none, /opt/hsm read-only"
     docker --context "$run" run -d --name "$name" --network none \
-        -v "$name":/opt/hsm:ro --tmpfs /run/hsm:mode=0700 \
+        -v "$name":/opt/hsm:ro --tmpfs /run/hsm-proxy:mode=0700 --tmpfs /run/secrets/hsm-proxy/pin:mode=0700 \
         -e TI_HSM_PKCS11_MODULE_PATH=/opt/hsm/libcs_pkcs11_R3.so \
         -e HSM_PROXY_PKCS11_MODULE_PATH=/opt/hsm/libcs_pkcs11_R3.so \
         -e HSM_PROXY_PKCS11_MODULE_SHA256="$module_sha256" \
         -e HSM_PROXY_TOKEN_LABEL=hsm-proxy \
-        -e HSM_PROXY_USER_PIN_PATH=/run/hsm/user-pin \
+        -e HSM_PROXY_USER_PIN_PATH=/run/secrets/hsm-proxy/pin/user-pin \
         -e HSM_PROXY_KEYS_PATH=/opt/hsm/keys.json \
         -e HSM_PROXY_GCM_IV=random \
-        -e HSM_PROXY_LISTEN_URL=unix:///run/hsm/proxy.sock \
+        -e HSM_PROXY_LISTEN_URL=unix:///run/hsm-proxy/proxy.sock \
         hsm-proxy-utimaco:local /opt/hsm/bin/hsm-provision -- /opt/hsm/bin/hsm-proxy >/dev/null
     tries=0
     until docker --context "$run" exec "$name" /opt/hsm/bin/hsm-proxy health ready >/dev/null 2>&1; do

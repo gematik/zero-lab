@@ -27,6 +27,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
@@ -137,7 +138,7 @@ func (e *EnforcerSessionCookie) Apply(ctx Context, next HandlerFunc) {
 		ctx.Deny(ErrSessionRequired)
 		return
 	}
-	keys, err := e.ensureKeys()
+	keys, err := e.ensureKeys(ctx.Slogger())
 	if err != nil {
 		ctx.Slogger().Error("session cookie keys unavailable", "error", err)
 		ctx.Deny(ErrSessionRequired)
@@ -174,7 +175,7 @@ func (e *EnforcerSessionCookie) Apply(ctx Context, next HandlerFunc) {
 // ensureKeys loads the keys from the configured paths on the first request, when none were injected (the JSON and
 // Caddyfile path). It is no sync.Once, which would keep a failed read for good: a key file mounted after the start is
 // picked up by the next request.
-func (e *EnforcerSessionCookie) ensureKeys() ([][]byte, error) {
+func (e *EnforcerSessionCookie) ensureKeys(logger *slog.Logger) ([][]byte, error) {
 	e.keysMu.Lock()
 	defer e.keysMu.Unlock()
 	if len(e.keys) > 0 {
@@ -183,13 +184,13 @@ func (e *EnforcerSessionCookie) ensureKeys() ([][]byte, error) {
 	if e.KeyPath == "" {
 		return nil, errors.New("no session cookie key configured")
 	}
-	k, err := loadSessionCookieKey(e.KeyPath)
+	k, err := loadSessionCookieKey(logger, e.KeyPath)
 	if err != nil {
 		return nil, err
 	}
 	keys := [][]byte{k}
 	if e.PrevKeyPath != "" {
-		p, err := loadSessionCookieKey(e.PrevKeyPath)
+		p, err := loadSessionCookieKey(logger, e.PrevKeyPath)
 		if err != nil {
 			return nil, err
 		}
@@ -199,7 +200,10 @@ func (e *EnforcerSessionCookie) ensureKeys() ([][]byte, error) {
 	return keys, nil
 }
 
-func loadSessionCookieKey(path string) ([]byte, error) {
+func loadSessionCookieKey(logger *slog.Logger, path string) ([]byte, error) {
+	if err := checkSecretPath(logger, path); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read %q: %w", path, err)

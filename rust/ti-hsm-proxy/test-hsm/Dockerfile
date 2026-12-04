@@ -5,7 +5,7 @@
 #   docker build -f ti-hsm-proxy/test-hsm/Dockerfile --target connector -t hsm-proxy-connector .
 #
 # hsm: SoftHSM2, held by one p11-kit server process that serves it on the Unix socket
-# /run/p11/hsm.sock. One process holds the token, so every connector sees the same keys and
+# /run/p11-kit/hsm.sock. One process holds the token, so every connector sees the same keys and
 # SoftHSM2's file store has one writer.
 # connector: hsm-proxy and hsm-provision with p11-kit-client.so, the module that forwards every
 # PKCS#11 call to that socket (P11_KIT_SERVER_ADDRESS). hsm-proxy loads it as it loads a
@@ -57,7 +57,7 @@ RUN curl -fsSL -o p11-kit.tar.xz \
  && meson compile -C build \
  && DESTDIR=/out meson install -C build \
  && rm -rf /out/usr/include /out/usr/share \
- && mkdir -p /out/run/p11 /out/run/hsm /out/run/pin /out/var/lib/softhsm/tokens /out/usr/local/lib \
+ && mkdir -p /out/run/p11-kit /out/run/hsm-proxy /out/run/secrets/hsm-proxy/pin /out/var/lib/softhsm/tokens /out/usr/local/lib \
  && ln -s "/$(cd /out && ls -d usr/lib/*/pkcs11/p11-kit-client.so)" /out/usr/local/lib/p11-kit-client.so \
  && printf 'directories.tokendir = /var/lib/softhsm/tokens\nobjectstore.backend = file\nlog.level = ERROR\nslots.removable = false\n' > /out/softhsm2.conf
 
@@ -66,17 +66,17 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a8
 COPY --from=native /out/usr/ /usr/
 COPY --from=native /opt/softhsm/lib/softhsm/libsofthsm2.so /opt/softhsm/lib/libsofthsm2.so
 COPY --from=native /out/softhsm2.conf /etc/softhsm2.conf
-COPY --from=native --chown=65532:0 --chmod=0775 /out/run/p11 /run/p11
+COPY --from=native --chown=65532:0 --chmod=0775 /out/run/p11-kit /run/p11-kit
 COPY --from=native --chown=65532:0 --chmod=0775 /out/var/lib/softhsm/tokens /var/lib/softhsm/tokens
 ENV SOFTHSM2_CONF=/etc/softhsm2.conf
 # The socket and the token directory are the paths it writes: a volume shared with the
-# connectors over /run/p11, a volume over /var/lib/softhsm/tokens that outlives a restart. They
+# connectors over /run/p11-kit, a volume over /var/lib/softhsm/tokens that outlives a restart. They
 # are the group 0's, so that any UID the platform assigns (OpenShift) can write them.
 USER 65532:0
 # distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
 # not start there.
 WORKDIR /
-ENTRYPOINT ["/usr/bin/p11-kit", "server", "--foreground", "--name", "/run/p11/hsm.sock", \
+ENTRYPOINT ["/usr/bin/p11-kit", "server", "--foreground", "--name", "/run/p11-kit/hsm.sock", \
             "--provider", "/opt/softhsm/lib/libsofthsm2.so", "pkcs11:"]
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS connector
@@ -89,10 +89,10 @@ USER 65532:0
 # distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
 # not start there.
 WORKDIR /
-COPY --from=native --chown=65532:0 --chmod=0775 /out/run/hsm /run/hsm
-COPY --from=native --chown=65532:0 --chmod=0775 /out/run/pin /run/pin
-COPY --from=native --chown=65532:0 --chmod=0775 /out/run/p11 /run/p11
+COPY --from=native --chown=65532:0 --chmod=0775 /out/run/hsm-proxy /run/hsm-proxy
+COPY --from=native --chown=65532:0 --chmod=0775 /out/run/secrets/hsm-proxy/pin /run/secrets/hsm-proxy/pin
+COPY --from=native --chown=65532:0 --chmod=0775 /out/run/p11-kit /run/p11-kit
 ENV HSM_PROXY_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
-    P11_KIT_SERVER_ADDRESS=unix:path=/run/p11/hsm.sock \
+    P11_KIT_SERVER_ADDRESS=unix:path=/run/p11-kit/hsm.sock \
     HSM_PROXY_GCM_IV=random
 ENTRYPOINT ["/usr/local/bin/hsm-proxy"]

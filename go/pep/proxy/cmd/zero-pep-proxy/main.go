@@ -52,14 +52,15 @@
 //	PEP_SESSION_STORE_KEY_PATH  key file (`<id> <base64 of 32 bytes>` per line) → seals everything in the kv store,
 //	                         read at start; a changed file takes effect with a rollout. Required with
 //	                         PEP_DATABASE_URL. See docs/at-rest-encryption.md.
-//	PEP_DATABASE_URL         Postgres URL of the session store (postgres://user:password@host:port/database);
+//	PEP_DATABASE_URL         Postgres address of the session store (postgres://host:port/database), without
+//	                         user or password; PEP_DATABASE_USER and the password file PEP_DATABASE_PASSWORD_PATH beside it;
 //	                         durable + shared across replicas. When unset, an in-memory store is used (dev only —
 //	                         sessions are lost on restart, not shared). The connection is TLS with the server's
 //	                         certificate verified, under the system's roots or the CA bundle of
 //	                         PEP_DATABASE_TLS_CA_PATH; plaintext only with PEP_DATABASE_PLAINTEXT_ACCEPTED=true
 //	                         (servers.md rule 29). The URL names no sslmode. The schema is applied before a
 //	                         rollout by `zero-pep-proxy migrate` (`migrate contract` once no older replica is
-//	                         left), with a URL whose user may change it; PEP_DATABASE_MIGRATE=true lets the
+//	                         left), with a PEP_DATABASE_USER that may change it; PEP_DATABASE_MIGRATE=true lets the
 //	                         server apply it itself (servers.md rule 22).
 //
 // Usage: zero-pep-proxy [-w workdir]

@@ -1,6 +1,9 @@
-FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS builder
+# Go cross-compiles for the target platform on the build host: the image of each platform is
+# only copied onto scratch, so neither arm64 nor amd64 needs an emulator.
+FROM --platform=$BUILDPLATFORM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS builder
 
 ARG VERSION=dev
+ARG TARGETOS TARGETARCH
 
 WORKDIR /src
 
@@ -8,7 +11,7 @@ WORKDIR /src
 COPY . ./
 
 # Build
-RUN CGO_ENABLED=0 GOOS=linux go build \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
 	-ldflags "-X main.Version=${VERSION}" \
 	./zaddy/cmd/zero-caddy
 

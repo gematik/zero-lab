@@ -24,7 +24,7 @@ image's `ca-certificates`); there is no setting that turns it off.
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | the forward proxy of requests to the OpenID providers and the federation: https by CONNECT only, so TLS ends at the origin; a proxy URL with user information is refused. Logged at start | direct |
 | `PDP_EGRESS_PROXY_CREDENTIALS_PATH` | file with the proxy's `user:password`; refused without a proxy | — |
 | `PDP_EGRESS_OCSP_TIMEOUT`, `PDP_EGRESS_CRL_TIMEOUT` | how long a handshake to a provider waits for its OCSP responders and its CRL, each a duration up to `30s`; logged at start. A provider accepted without a revocation status is logged at Warn with `revocation_unavailable` | `3s`, `5s` |
-| `DATABASE_URL` | Postgres kv store; requires `PDP_STORE_KEY_PATH`. Unset → in-memory, for a single replica | in-memory |
+| `DATABASE_URL` | Postgres kv store; requires `PDP_STORE_KEY_PATH`. Unset → in-memory, for a single replica. One URL with the user and the password in it, an exception to [kv's hosts guide](../../../kv/docs/hosts.md), which takes the address alone and the password from a file: zero-pdp is frozen and keeps it (TASK-447). Set it from a Secret, never in a manifest or a Compose file in the clear | in-memory |
 | `PDP_STORE_KEY_PATH` | key file sealing the kv store and the replay nonces, the same on all replicas. **Required with `DATABASE_URL`**: the server refuses to start without it. Without `DATABASE_URL` and without it, nonces use a key of this process alone, with a warning at start | — |
 
 `sign_jwk_path` is required: without a readable EC P-256 private key the server does not start

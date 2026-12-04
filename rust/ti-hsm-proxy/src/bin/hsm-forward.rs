@@ -27,8 +27,8 @@
 //! deployment protects the connection and the operator says so: without
 //! `TEST_HSM_PLAINTEXT_ACCEPTED=true` it does not start. Test keys only, never production.
 //!
-//! - `hsm-forward serve`: TCP port `TEST_HSM_LISTEN_PORT` to the HSM's socket `/run/p11/hsm.sock`.
-//! - `hsm-forward connect`: the socket `/run/p11/hsm.sock` in a sidecar's pod to
+//! - `hsm-forward serve`: TCP port `TEST_HSM_LISTEN_PORT` to the HSM's socket `/run/p11-kit/hsm.sock`.
+//! - `hsm-forward connect`: the socket `/run/p11-kit/hsm.sock` in a sidecar's pod to
 //!   `TEST_HSM_ADDRESS` (host:port).
 //!
 //! Each direction of a connection is copied by a thread of its own, so a read that waits on one
@@ -46,7 +46,7 @@ use std::time::Duration;
 
 use ti_hsm_proxy::log;
 
-const SOCKET: &str = "/run/p11/hsm.sock";
+const SOCKET: &str = "/run/p11-kit/hsm.sock";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn main() -> ExitCode {
