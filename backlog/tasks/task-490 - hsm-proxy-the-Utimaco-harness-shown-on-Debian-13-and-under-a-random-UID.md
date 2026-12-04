@@ -4,10 +4,11 @@ title: 'hsm-proxy: the Utimaco harness shown on Debian 13 and under a random UID
 status: To Do
 assignee: []
 created_date: '2026-12-03 21:03'
-updated_date: '2026-12-04 13:58'
+updated_date: '2026-12-04 14:59'
 labels:
-  - images
   - hsm-proxy
+  - images
+  - parked
 dependencies: []
 priority: medium
 ordinal: 489000
@@ -29,4 +30,6 @@ Split from TASK-479 (2026-12-03). The images moved to Debian 13 (trixie) and USE
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-04: TASK-445 moved the recipe's tmpfs to /run/hsm-proxy and /run/secrets/hsm-proxy/pin; the run here shows them too.
+
+2026-12-04: parked by the maintainer until further notice.
 <!-- SECTION:NOTES:END -->

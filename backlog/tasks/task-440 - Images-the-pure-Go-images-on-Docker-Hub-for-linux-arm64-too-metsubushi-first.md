@@ -1,9 +1,10 @@
 ---
 id: TASK-440
 title: 'Images: the pure Go images on Docker Hub for linux/arm64 too, metsubushi first'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-26 14:26'
+updated_date: '2026-12-04 15:06'
 labels: []
 dependencies: []
 ordinal: 449000
@@ -17,6 +18,12 @@ Found by zeta-authserver-go TASK-201 (2026-11-26): its chart brings metsubushi a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 just docker-push publishes metsubushi as an index of linux/amd64 and linux/arm64 (docker buildx), and the other pure Go images the same where nothing ties them to amd64
+- [x] #1 just docker-push publishes metsubushi as an index of linux/amd64 and linux/arm64 (docker buildx), and the other pure Go images the same where nothing ties them to amd64
 - [ ] #2 A tag of metsubushi with both platforms is on Docker Hub, and zeta-authserver-go's chart names it
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-04: metsubushi, zero-pep-proxy and zero-caddy build with FROM --platform=$BUILDPLATFORM and GOOS/GOARCH from TARGETOS/TARGETARCH: Go cross-compiles, the target stage is scratch with COPY only, so no emulator. just docker-push pushes one index per image through docker buildx (_platforms: linux/amd64,linux/arm64; zero-epa amd64, it carries ti's x86_64 binary; zero-pdp amd64, frozen). Shown: all three build for both platforms into an OCI index (amd64, arm64 and their attestations); the arm64 metsubushi runs on the arm64 node and answers 200. #2 waits for the merge and the push.
+<!-- SECTION:NOTES:END -->

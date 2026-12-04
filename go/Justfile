@@ -360,20 +360,34 @@ images-current:
 docker-build name:
     #!/usr/bin/env bash
     set -euo pipefail
-    case "{{name}}" in
-        epa) mod=epa image=zero-epa file=epa/cmd/zero-epa/Dockerfile ;;
-        pdp) mod=pdp image=zero-pdp file=pdp/cmd/zero-pdp/Dockerfile ;;
-        pep) mod=pep/proxy image=zero-pep-proxy file=pep/proxy/cmd/zero-pep-proxy/Dockerfile ;;
-        caddy) mod=zaddy image=zero-caddy file=zaddy/cmd/zero-caddy/Dockerfile ;;
-        metsubushi) mod=metsubushi image=metsubushi file=metsubushi/Dockerfile ;;
-        *) echo "unknown image {{name}}" >&2; exit 1 ;;
-    esac
+    read -r mod image file < <(just _image {{name}})
     v=$(just _modver "$mod")
     tag=$v
-    docker build --platform linux/amd64 --build-arg VERSION="$v" --build-arg CADDY_VERSION="$(just _caddyver)" \
-        -t "{{DOCKER_USER}}/$image:$tag" -f "$file" .
+    docker build --platform "$(just _platforms {{name}} | cut -d, -f1)" --build-arg VERSION="$v" \
+        --build-arg CADDY_VERSION="$(just _caddyver)" -t "{{DOCKER_USER}}/$image:$tag" -f "$file" .
     docker tag "{{DOCKER_USER}}/$image:$tag" "{{DOCKER_USER}}/$image:latest"
     echo "{{DOCKER_USER}}/$image:$tag"
+
+# The module, image name and Dockerfile of an image.
+_image name:
+    #!/usr/bin/env bash
+    case "{{name}}" in
+        epa) echo epa zero-epa epa/cmd/zero-epa/Dockerfile ;;
+        pdp) echo pdp zero-pdp pdp/cmd/zero-pdp/Dockerfile ;;
+        pep) echo pep/proxy zero-pep-proxy pep/proxy/cmd/zero-pep-proxy/Dockerfile ;;
+        caddy) echo zaddy zero-caddy zaddy/cmd/zero-caddy/Dockerfile ;;
+        metsubushi) echo metsubushi metsubushi metsubushi/Dockerfile ;;
+        *) echo "unknown image {{name}}" >&2; exit 1 ;;
+    esac
+
+# The platforms an image is published for. zero-epa carries ti's x86_64 binary; zero-pdp is frozen
+# (TASK-440). The pure Go images on scratch cross-compile for both.
+_platforms name:
+    #!/usr/bin/env bash
+    case "{{name}}" in
+        epa|pdp) echo linux/amd64 ;;
+        *) echo linux/amd64,linux/arm64 ;;
+    esac
 
 # Build and push an image. An untagged module is refused: it would publish :dev and move :latest.
 docker-push name:
@@ -383,8 +397,10 @@ docker-push name:
     case "${ref##*:}" in
         dev|dev-*) echo "$ref: the module has no tag yet; tag it first, or push this build under an explicit tag by hand" >&2; exit 1 ;;
     esac
-    docker push "$ref"
-    docker push "${ref%:*}:latest"
+    # One index of every platform, built again by buildx, since the local store holds one platform.
+    read -r _ _ file < <(just _image {{name}})
+    docker buildx build --platform "$(just _platforms {{name}})" --build-arg VERSION="${ref##*:}" \
+        --build-arg CADDY_VERSION="$(just _caddyver)" -t "$ref" -t "${ref%:*}:latest" -f "$file" --push .
 
 # --- Gated suites: docs/development.md, "Gated tests" ---
 

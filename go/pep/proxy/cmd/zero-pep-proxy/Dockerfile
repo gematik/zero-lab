@@ -1,13 +1,16 @@
-FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
+# Go cross-compiles for the target platform on the build host: the image of each platform is
+# only copied onto scratch, so neither arm64 nor amd64 needs an emulator.
+FROM --platform=$BUILDPLATFORM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 
 ARG VERSION=dev
+ARG TARGETOS TARGETARCH
 
 WORKDIR /src
 
 # Copy the whole go workspace so go.work resolves the pep + provider modules.
 COPY . ./
 
-RUN CGO_ENABLED=0 GOOS=linux go build \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
 	-ldflags "-X github.com/gematik/zero-lab/go/pep.Version=${VERSION}" \
 	-o /out/zero-pep-proxy ./pep/proxy/cmd/zero-pep-proxy
 

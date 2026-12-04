@@ -1,13 +1,16 @@
-FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
+# Go cross-compiles for the target platform on the build host: the image of each platform is
+# only copied onto scratch, so neither arm64 nor amd64 needs an emulator.
+FROM --platform=$BUILDPLATFORM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
 
 ARG VERSION=dev
+ARG TARGETOS TARGETARCH
 
 WORKDIR /src
 
 # Copy the whole go workspace so go.work resolves the metsubushi module.
 COPY . ./
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o /out/metsubushi ./metsubushi
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o /out/metsubushi ./metsubushi
 
 # scratch — the lightest possible runtime (no distro, shell, or package manager).
 FROM scratch
