@@ -7,8 +7,8 @@ github.com/gematik/zero-lab/go/egress v0.2.0 h1:c/tdfAdCsgbGVJ0rkAQge9LHUy54f6mF
 github.com/gematik/zero-lab/go/egress v0.2.0/go.mod h1:vN3SZsf9yAGPEsy9ugsdQTjUts2KAPLlL3G0DIzAu9o=
 github.com/gematik/zero-lab/go/httpguard v0.2.0 h1:ltwgxNXVFqE2Y/RNuSQ3tAdXCCfdEPX5qE+SOLmtlfQ=
 github.com/gematik/zero-lab/go/httpguard v0.2.0/go.mod h1:bNxQ/6ooOHI8M1KWUgxoDhNj7BVHty0/slAv2pndPLE=
-github.com/gematik/zero-lab/go/tipki v0.37.0 h1:LpJK0gZkz9Xh3VXg6j1JqN6LbbYv+i8liw+m4rXsCz4=
-github.com/gematik/zero-lab/go/tipki v0.37.0/go.mod h1:xlscOJXIvSBxQE65ByJeM5KUNdFarJboBnOVUY0oM0E=
+github.com/gematik/zero-lab/go/tipki v0.38.0 h1:VX0wP6PBxR927ASrss5aZWOSUZaX1LhI4Z7xJ6uCwDE=
+github.com/gematik/zero-lab/go/tipki v0.38.0/go.mod h1:xlscOJXIvSBxQE65ByJeM5KUNdFarJboBnOVUY0oM0E=
 github.com/inconshreveable/mousetrap v1.1.0 h1:wN+x4NVGpMsO7ErUn/mUI3vEoE6Jt13X2s0bqwp9tc8=
 github.com/inconshreveable/mousetrap v1.1.0/go.mod h1:vpF70FUmC8bwa3OWnCshd2FqLfsEA9PFc4w1p2J65bw=
 github.com/joho/godotenv v1.5.1 h1:7eLL/+HRGLY0ldzfGMeQkb7vMd0as4CfYvUVzLqw0N0=

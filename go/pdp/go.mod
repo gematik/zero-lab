@@ -5,9 +5,9 @@ go 1.27.0
 require (
 	github.com/gematik/zero-lab/go/dpop v1.0.0-beta.4
 	github.com/gematik/zero-lab/go/egress v0.2.0
-	github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261202204301-d62dfe0037d9
-	github.com/gematik/zero-lab/go/kv v0.13.0
-	github.com/gematik/zero-lab/go/kv/postgres v0.14.0
+	github.com/gematik/zero-lab/go/idpd v0.3.1-0.20261204174831-900610f5b424
+	github.com/gematik/zero-lab/go/kv v0.14.0
+	github.com/gematik/zero-lab/go/kv/postgres v0.14.1-0.20261204174831-900610f5b424
 	github.com/gematik/zero-lab/go/nonce v0.24.0
 	github.com/gematik/zero-lab/go/oidf v0.55.0
 	github.com/gematik/zero-lab/go/oidftest v0.1.0
@@ -18,7 +18,7 @@ require (
 
 require (
 	github.com/gematik/zero-lab/go/brainpool v1.4.1 // indirect
-	github.com/gematik/zero-lab/go/tipki v0.37.0 // indirect
+	github.com/gematik/zero-lab/go/tipki v0.38.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.13.0 // indirect
