@@ -3,10 +3,10 @@ id: TASK-451
 title: >-
   kv: Extend through any wrapper, not only a LocalKEK, so that an HSM wraps new
   keychain entries
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-27 12:30'
-updated_date: '2026-12-04 13:58'
+updated_date: '2026-12-04 15:07'
 labels:
   - go
   - kv
@@ -33,3 +33,9 @@ Found by zeta-authserver-go TASK-141 (2026-11-27): kv.LocalKEK.Extend wraps a ne
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-04: kv.Wrapper (Wrap(ctx, kekID, plaintext, associatedData) (iv, ciphertext, tag, err)) and kv.Extend(ctx, file, purpose, kekID, activeFrom, names, wrapper); LocalKEK implements Wrap and its Extend calls kv.Extend, so its files are made as before and the existing tests hold. Extend checks the wrapper's IV (12), tag (16) and ciphertext length before writing. Tests TestTASK451ExtendWrapsThroughAnyWrapper (records key IDs and associated data; opens through the matching LocalKEK alone, not another) and TestTASK451AWrapperOutsideAESGCMSizesIsRefused. The HSM client (zeta-admin-tools) satisfies Wrapper by a method of that signature.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged with fix/go-hosts on 2026-12-04; full just check in rust/ and go/ green; see the notes.
+<!-- SECTION:FINAL_SUMMARY:END -->

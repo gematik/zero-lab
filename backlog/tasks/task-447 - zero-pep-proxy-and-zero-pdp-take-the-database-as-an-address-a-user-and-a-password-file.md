@@ -3,10 +3,10 @@ id: TASK-447
 title: >-
   zero-pep-proxy and zero-pdp take the database as an address, a user and a
   password file
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-27T09:19:00Z'
-updated_date: '2026-12-04 13:40'
+updated_date: '2026-12-04 15:07'
 labels:
   - kv
   - pep
@@ -33,3 +33,9 @@ go/kv/docs/hosts.md says the DSN is the address and nothing else, user and passw
 
 Correction: zaddy keeps no database since TASK-443 (revocations_database_url is refused at start); TASK-493 closed without change.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged with fix/go-hosts on 2026-12-04; full just check in rust/ and go/ green; see the notes.
+<!-- SECTION:FINAL_SUMMARY:END -->

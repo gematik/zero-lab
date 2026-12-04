@@ -3,10 +3,10 @@ id: TASK-486
 title: >-
   kv: prefix reads bound by an explicit upper key, also under a generic plan and
   for the empty prefix
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-03 19:08'
-updated_date: '2026-12-04 13:58'
+updated_date: '2026-12-04 15:07'
 labels:
   - kv
   - postgres
@@ -34,3 +34,9 @@ Found in the review of TASK-485 (2026-12-03). PostgreSQL: underPrefix bounds the
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-04: both backends bound a prefix by parameters, no LIKE: key >= prefix AND key < successor. PostgreSQL: successor by code point (C collation of UTF-8; skips surrogates), without one (empty, U+10FFFF alone) key >= $1 AND $2::text IS NULL so the later parameters keep their numbers. MariaDB: byte successor of the binary key, without one key >= ?. Tests: TestPostgres_Task486AGenericPlanReadsOnlyThePrefixsRange (PREPARE under plan_cache_mode = force_generic_plan, Index Cond >= $1 and < $2 on kv_pkey), the empty prefix's plan in TestMariaDB_Task485 (key=PRIMARY, no filesort), successor tests in both, and a kvtest contract case for a prefix ending in U+10FFFF and the empty prefix. just kv-postgres-test (PG 18) and just kv-mariadb-test (10.11, 12.3, Galera) pass.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged with fix/go-hosts on 2026-12-04; full just check in rust/ and go/ green; see the notes.
+<!-- SECTION:FINAL_SUMMARY:END -->

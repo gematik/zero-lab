@@ -3,10 +3,10 @@ id: TASK-372
 title: >-
   idpd Authenticator: the challenge comes only from the IDP-Dienst (related
   finding, parity with Rust)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-11-17T06:45:00Z'
-updated_date: '2026-12-04 13:32'
+updated_date: '2026-12-04 15:07'
 labels:
   - idpd
   - security
@@ -33,3 +33,9 @@ ordinal: 387000
 
 2026-12-04: Go idpd: atIDP before any fetch (scheme and host of the signed authorization_endpoint, no user information); test TestTASK372TheChallengeComesOnlyFromTheIDPDienst. Rust ti-idpd-client lacked it too: challenge::at_idp in authenticate right after discovery, before PuK fetches; test task_372_the_challenge_comes_only_from_the_idp_dienst. zero-epa runs ti idpd authenticate, so it follows; the real Aktensystem redirect is confirmed only by the gated epa-connect-test.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Merged with fix/go-hosts on 2026-12-04; full just check in rust/ and go/ green; see the notes.
+<!-- SECTION:FINAL_SUMMARY:END -->
