@@ -1,5 +1,21 @@
 # Release Notes
 
+# Release go/otlp v0.1.0
+
+### added
+- A new module: a server's spans, log records and metrics go to an OpenTelemetry collector over OTLP/HTTP JSON,
+  on the standard library. `New(Config)` starts the exporter, and `ConfigFromHost` reads `<PREFIX>_OTLP_URL` and
+  its TLS files. The URL is checked at start by servers.md rule 29: https with a CA; http only on a loopback
+  address or with `<PREFIX>_OTLP_PLAINTEXT_ACCEPTED=true`. Without a URL there is no exporter, and every call on
+  the nil exporter does nothing.
+- `Handler(next)` writes each record through the command's handler and also exports it, with its trace and span.
+  An `event.name` attribute (`Event`) becomes the record's `eventName`.
+- `Start`, `Middleware`, `Extract` and `Inject` carry W3C trace context. `Counter`, `Gauge` and `Histogram` are
+  cumulative, with at most `MaxSeries` attribute sets per instrument and an overflow series past that.
+- Bounded queues drop and count what does not fit (`Stats`, `otlp.exporter.dropped`), so recording never waits.
+  `Shutdown(ctx)` sends what is queued within the grace period. Verified against otelcol-contrib 0.166.0 with
+  `just otlp-collector-test` (TASK-497).
+
 # Release 2026-12-04: go/kv v0.14.0, go/kv/postgres v0.15.0, go/kv/mariadb v0.6.0, go/tipki v0.38.0, go/idpd v0.4.0, go/pep v0.30.0, go/pep/proxy v0.7.0, go/zaddy v2.11.9-zero.2, go/epa v0.31.0
 
 Every Go module with changes since its tag, except go/pdp, which is frozen and changed only in its image, its

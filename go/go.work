@@ -15,6 +15,7 @@ use (
 	./oidf
 	./oidftest
 	./openid
+	./otlp
 	./pdp
 	./pep
 	./pep/proxy
