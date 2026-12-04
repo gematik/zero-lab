@@ -1,9 +1,10 @@
 ---
 id: TASK-402
 title: 'hsm-proxy: access by calling component and key_id (A_28830)'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-19 15:42'
+updated_date: '2026-12-04 19:24'
 labels:
   - rust
   - hsm
@@ -24,6 +25,12 @@ gemSpec_ZETA A_28830: the HSM proxy must be able to restrict the operations by c
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Over mTLS a key can be restricted to named identities, and a call by another identity is refused with PERMISSION_DENIED
-- [ ] #2 A keys file that restricts keys under a mode that cannot tell callers apart does not start
+- [x] #1 Over mTLS a key can be restricted to named identities, and a call by another identity is refused with PERMISSION_DENIED
+- [x] #2 A keys file that restricts keys under a mode that cannot tell callers apart does not start
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Keys file entries take callers (identities of the mTLS allowlist); each keyed call is held to them and refused with PERMISSION_DENIED (a_28830_a_key_restricted_to_its_callers_refuses_another_with_permission_denied, SoftHSM2). Callers under unix://, TLS without client certificates or accepted plaintext, or naming an identity the listener does not admit, stop the start (a_28830_restricted_keys_need_a_listener_that_tells_callers_apart). just hsm-proxy-softhsm2 and just check-changed green.
+<!-- SECTION:NOTES:END -->

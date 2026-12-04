@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use ti_hsm_proxy::secret_mode;
-use ti_hsm_proxy::{Iv, KeySpec, parse_keys};
+use ti_hsm_proxy::{Callers, Iv, KeySpec, parse_callers, parse_keys};
 
 const DEFAULT_SESSIONS: usize = 4;
 const DEFAULT_WAIT: Duration = Duration::from_secs(2);
@@ -53,6 +53,9 @@ pub struct Config {
     pub user_pin: PathBuf,
     /// The keys to serve (`HSM_PROXY_KEYS_PATH`, a JSON file).
     pub keys: Vec<KeySpec>,
+    /// The callers each restricted key is for (A_28830), from the keys file; only an mTLS
+    /// listener can hold a call to them, and the sidecar does not start otherwise.
+    pub callers: Callers,
     /// Sessions on the token (`HSM_PROXY_SESSIONS`, default 4).
     pub sessions: NonZeroUsize,
     /// How long a call waits for a free session (`HSM_PROXY_SESSION_WAIT_MS`, default 2000).
@@ -314,6 +317,30 @@ impl Config {
                 Ok(ms) => Duration::from_millis(ms),
             },
         };
+        let callers =
+            parse_callers(&keys).map_err(|e| error(format!("HSM_PROXY_KEYS_PATH: {e}")))?;
+        // A_28830 asks for callers authenticated by mTLS: where the listener cannot tell
+        // callers apart, a restriction would not hold, and the sidecar does not start.
+        if !callers.is_empty() {
+            let Listen::Tls {
+                clients: Some((_, admitted)),
+                ..
+            } = &listen
+            else {
+                return Err(error(
+                    "HSM_PROXY_KEYS_PATH restricts keys to callers, which only an mTLS listener \
+                     (https:// with HSM_PROXY_LISTEN_TLS_CA_PATH) can tell apart",
+                ));
+            };
+            if let Some(name) = callers
+                .identities()
+                .find(|name| !admitted.iter().any(|a| a == name))
+            {
+                return Err(error(format!(
+                    "HSM_PROXY_KEYS_PATH names the caller {name}, which HSM_PROXY_LISTEN_TLS_PEER_NAME does not admit"
+                )));
+            }
+        }
         Ok(Config {
             listen,
             health_interval,
@@ -323,6 +350,7 @@ impl Config {
             token: required("HSM_PROXY_TOKEN_LABEL")?,
             user_pin,
             keys: parse_keys(&keys).map_err(|e| error(format!("HSM_PROXY_KEYS_PATH: {e}")))?,
+            callers,
             sessions,
             wait,
             iv,
@@ -345,6 +373,61 @@ mod tests {
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
         Config::from_vars(|name| vars.get(name).cloned(), |_| Ok(KEYS.to_owned()))
+    }
+
+    /// A_28830, #2: a keys file that restricts keys to callers starts only on an mTLS
+    /// listener, and names only callers that listener admits.
+    #[test]
+    fn a_28830_restricted_keys_need_a_listener_that_tells_callers_apart() {
+        const RESTRICTED: &str = r#"{"keys": [
+            {"key_id": "pep-sig", "kind": "ecdsa-p256", "callers": ["spiffe://zeta/pep"]},
+            {"key_id": "kek-v1", "kind": "aes-256-gcm"}]}"#;
+        let with = |listen: &[(&str, &str)]| {
+            let mut vars: HashMap<String, String> = VENDOR
+                .iter()
+                .chain(listen)
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            vars.remove("HSM_PROXY_LISTEN_URL");
+            for (k, v) in listen {
+                vars.insert((*k).to_owned(), (*v).to_owned());
+            }
+            Config::from_vars(
+                |name| vars.get(name).cloned(),
+                |_| Ok(RESTRICTED.to_owned()),
+            )
+        };
+        let tls = [
+            ("HSM_PROXY_LISTEN_URL", "https://0.0.0.0:50051"),
+            ("HSM_PROXY_LISTEN_TLS_CERT_PATH", "/tls/cert.pem"),
+            ("HSM_PROXY_LISTEN_TLS_KEY_PATH", "/tls/key.pem"),
+        ];
+        let mtls = |peers| {
+            let mut vars = tls.to_vec();
+            vars.push(("HSM_PROXY_LISTEN_TLS_CA_PATH", "/tls/ca.pem"));
+            vars.push(("HSM_PROXY_LISTEN_TLS_PEER_NAME", peers));
+            vars
+        };
+        let config = with(&mtls("spiffe://zeta/pep, spiffe://zeta/pdp")).unwrap();
+        assert!(!config.callers.is_empty());
+        for (listen, says) in [
+            (
+                vec![("HSM_PROXY_LISTEN_URL", "unix:///run/hsm-proxy/proxy.sock")],
+                "mTLS",
+            ),
+            (tls.to_vec(), "mTLS"),
+            (
+                vec![
+                    ("HSM_PROXY_LISTEN_URL", "http://0.0.0.0:50051"),
+                    ("HSM_PROXY_LISTEN_PLAINTEXT_ACCEPTED", "true"),
+                ],
+                "mTLS",
+            ),
+            (mtls("spiffe://zeta/pdp"), "spiffe://zeta/pep"),
+        ] {
+            let refused = with(&listen).unwrap_err();
+            assert!(refused.0.contains(says), "{listen:?}: {refused}");
+        }
     }
 
     const VENDOR: &[(&str, &str)] = &[

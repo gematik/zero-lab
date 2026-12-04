@@ -31,6 +31,7 @@
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tokio::net::{TcpListener, UnixListener};
 
@@ -72,7 +73,7 @@ pub(crate) enum Bound {
     /// The Unix socket.
     Unix(UnixListener),
     /// The TCP listener, its TLS and the health socket beside it.
-    Tls(TcpListener, TlsListener, UnixListener),
+    Tls(TcpListener, Arc<TlsListener>, UnixListener),
     /// The TCP listener in plaintext and the health socket beside it.
     Plaintext(TcpListener, UnixListener),
 }
@@ -86,7 +87,11 @@ impl Listener {
                 address,
                 tls,
                 probe,
-            } => Bound::Tls(bind_tcp(address).await?, tls, bind_unix(&probe).await?),
+            } => Bound::Tls(
+                bind_tcp(address).await?,
+                Arc::new(tls),
+                bind_unix(&probe).await?,
+            ),
             Listener::Plaintext { address, probe } => {
                 Bound::Plaintext(bind_tcp(address).await?, bind_unix(&probe).await?)
             }

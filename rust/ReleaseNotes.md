@@ -33,6 +33,10 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 ### ti-hsm-proxy
 
 #### added
+- A key can be restricted to named callers (gemSpec_ZETA A_28830, TASK-402): an entry of the
+  keys file may list `callers`, identities of the mTLS allowlist, and a call by another
+  identity is refused with `PERMISSION_DENIED`. A keys file with callers stops the start
+  unless the listener is mTLS and admits every caller it names.
 - `hsm-provision` imports signing keys and their certificates from `HSM_PROVISION_IMPORT_DIR`
   (`<key_id>.key.pem`, `<key_id>.crt.pem`), so that `GetCertificate` answers in the simulator
   image as a client such as gematik's Java provider needs; a certificate alone certifies the

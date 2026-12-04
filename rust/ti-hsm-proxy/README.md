@@ -56,7 +56,7 @@ The binary `hsm-proxy` is configured by its environment:
 | `HSM_PROXY_PKCS11_MODULE_SHA256` | its SHA-256 in hex, checked before it is loaded (rule 7) |
 | `HSM_PROXY_TOKEN_LABEL` | the token |
 | `HSM_PROXY_USER_PIN_PATH` | a file with the user PIN |
-| `HSM_PROXY_KEYS_PATH` | the keys to serve: `{"keys": [{"key_id": "…", "kind": "ecdsa-p256"}]}`, kinds `ecdsa-p256`, `ecdsa-p384`, `aes-256-gcm` |
+| `HSM_PROXY_KEYS_PATH` | the keys to serve: `{"keys": [{"key_id": "…", "kind": "ecdsa-p256"}]}`, kinds `ecdsa-p256`, `ecdsa-p384`, `aes-256-gcm`. An entry may add `"callers": ["spiffe://zeta/pep", …]`, the identities of the mTLS allowlist that may use the key (A_28830); a call by another is refused with `PERMISSION_DENIED`. Callers need an mTLS listener, the only mode that tells callers apart, and must be on its allowlist; otherwise the start stops |
 | `HSM_PROXY_GCM_IV` | `random` (C_GenerateRandom, which SoftHSM2 needs) or `token` (an HSM that makes the IV, as in FIPS mode) |
 | `HSM_PROXY_SESSIONS` | sessions on the token, default 4 |
 | `HSM_PROXY_SESSION_WAIT_MS` | how long a call waits for a free session before UNAVAILABLE, default 2000 |
@@ -161,8 +161,7 @@ label; the call that met the loss is tried once more. A key found on the token i
 only if it is of the kind listed and sensitive and not extractable; a certificate only if
 it certifies the key that signs.
 
-Not here yet: access by component and `key_id` (A_28830) beyond the listener's allowlist,
-a peer check on the socket (rule 8), certificate chains
+Not here yet: a peer check on the socket (rule 8), certificate chains
 beyond the end entity, P-521 and the brainpool curves in the interface, fuzz targets for
 the keys file and the public point (TASK-397). The sidecar exports no metrics, by the
 maintainer's decision (TASK-405): the workload that calls it counts what it used, in its own
