@@ -34,6 +34,10 @@ Go keeps servers and relying parties, their libraries and the ePA client
   `http.DefaultClient`, starts no goroutine it cannot stop, and does not log except
   through a logger it was given. Configuration is a struct the command fills in; secrets
   arrive as `*_PATH` files read by the command.
+- A secret file's mode is checked before it is read (servers.md rule 27): one group or
+  others can write stops the start, one others can read is a warning, both naming file
+  and mode. Each module that reads secret files keeps its own `secretFileMode`, a few
+  lines with its `TestServerRule27_…` tests, rather than a module shared for it.
 - A client library takes an `*http.Client` (or an `http.RoundTripper`) and never builds
   its own TLS configuration or proxy policy; the command decides TLS, mutual TLS, proxies
   and timeouts. Tests pass `httptest.Server.Client()`. Where a protocol has non-HTTP

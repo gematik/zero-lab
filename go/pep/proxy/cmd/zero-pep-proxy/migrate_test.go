@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -37,15 +38,15 @@ import (
 )
 
 func TestDatabaseOf_Rule22TheServerAppliesTheSchemaOnlyWhenTold(t *testing.T) {
-	dsn := "postgres://pep:" + testPassword + "@db.example:5432/pep"
-	if db, err := databaseOf(dsn, databaseEnv(nil), nil); err != nil || db.migrate {
+	dsn := "postgres://db.example:5432/pep"
+	if db, err := databaseOf(dsn, databaseEnv(nil), readTestFiles(nil)); err != nil || db.migrate {
 		t.Fatalf("without a setting: migrate %v, err %v", db.migrate, err)
 	}
-	if db, err := databaseOf(dsn, databaseEnv(map[string]string{databaseMigrateEnv: "true"}), nil); err != nil || !db.migrate {
+	if db, err := databaseOf(dsn, databaseEnv(map[string]string{databaseMigrateEnv: "true"}), readTestFiles(nil)); err != nil || !db.migrate {
 		t.Fatalf("with the setting: migrate %v, err %v", db.migrate, err)
 	}
 	for _, value := range []string{"false", "yes", "1"} {
-		if _, err := databaseOf(dsn, databaseEnv(map[string]string{databaseMigrateEnv: value}), nil); err == nil {
+		if _, err := databaseOf(dsn, databaseEnv(map[string]string{databaseMigrateEnv: value}), readTestFiles(nil)); err == nil {
 			t.Errorf("%s=%q was read as something", databaseMigrateEnv, value)
 		}
 	}
@@ -58,14 +59,14 @@ func TestMigrateCommand_RefusesWhatItDoesNotKnow(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if err := migrateCommand(ctx, nil, databaseEnv(nil), &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), databaseURLEnv) {
+	if err := migrateCommand(ctx, nil, func(string) string { return "" }, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), databaseURLEnv) {
 		t.Errorf("without a database: %v", err)
 	}
 }
 
 // pgEnv is the environment of zero-pep-proxy for the test database of PEP_PG_DSN in the database named
-// name: the URL with its user and password, and the acceptance of plaintext where the URL says the
-// database has no TLS.
+// name: the address, the user, the password in a file, and the acceptance of plaintext where the URL says
+// the database has no TLS.
 func pgEnv(t *testing.T, name string) func(string) string {
 	t.Helper()
 	dsn := os.Getenv("PEP_PG_DSN")
@@ -81,7 +82,14 @@ func pgEnv(t *testing.T, name string) func(string) string {
 	if name != "" {
 		u.Path = "/" + name
 	}
-	values := map[string]string{databaseURLEnv: u.String()}
+	password, _ := u.User.Password()
+	passwordPath := filepath.Join(t.TempDir(), "database-password")
+	if err := os.WriteFile(passwordPath, []byte(password+"\n"), 0o600); err != nil { //nolint:gosec // a file in the test's own temporary directory
+		t.Fatal(err)
+	}
+	values := map[string]string{databaseUserEnv: u.User.Username(), databasePasswordPathEnv: passwordPath}
+	u.User = nil
+	values[databaseURLEnv] = u.String()
 	if plaintext {
 		values[databasePlaintextEnv] = "true"
 	}

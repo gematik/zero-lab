@@ -37,8 +37,9 @@ import (
 	"github.com/gematik/zero-lab/go/epa/vau"
 )
 
-// UserAgent is what the client sends as User-Agent and x-useragent.
-var UserAgent = "zero-epa-client/" + Version
+// UserAgent is what the client sends as User-Agent and x-useragent: its client ID and its version in the
+// format of A_22470-06, whatever version the binary was built with.
+var UserAgent = clientID + "/" + headerVersion(ResolveVersion())
 
 // ClientOption configures a Client in [NewClient].
 type ClientOption func(*Client)

@@ -40,7 +40,9 @@ Full reference: [CONFIG.md](https://github.com/gematik/zero-lab/blob/main/go/pep
 | PEP_OIDF_RP_CONFIG_PATH | a gematik OIDF relying party | — |
 | PEP_IDPD_CLIENT_ID | a gematik IDP-Dienst client | — |
 | PEP_OPENID_PROVIDERS_PATH | several providers (a YAML file) | ./openid-providers.yaml |
-| PEP_DATABASE_URL | durable, shared sessions (Postgres); needs PEP_SESSION_STORE_KEY_PATH | in-memory |
+| PEP_DATABASE_URL | durable, shared sessions (Postgres): the address alone, `postgres://host:port/database`; needs PEP_SESSION_STORE_KEY_PATH | in-memory |
+| PEP_DATABASE_USER | the database user | required with PEP_DATABASE_URL |
+| PEP_DATABASE_PASSWORD_PATH | file holding its password | required with PEP_DATABASE_URL |
 | PEP_DATABASE_TLS_CA_PATH | CA bundle for the database's certificate; the connection is TLS, verified | system roots |
 | PEP_DATABASE_PLAINTEXT_ACCEPTED | `true` accepts a database without TLS (servers.md rule 29) | refused |
 | PEP_DATABASE_MIGRATE | `true` lets the server apply the store's schema; otherwise run `zero-pep-proxy migrate` before the rollout | unset |

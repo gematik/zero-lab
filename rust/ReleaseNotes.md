@@ -29,6 +29,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 ### ti-hsm-proxy
 
 #### added
+- The PIN file and the TLS listener's key are checked at start (servers.md rule 27, TASK-446):
+  one that group or others can write stops the start, one others can read is a warning,
+  both naming the file and its mode.
 - New crate, not published: the HSM proxy sidecar (TASK-389). gematik's
   `gematik.zetaguard.hsmproxy.v1.HsmProxyService` (gemSpec_ZETA A_28829) and `grpc.health.v1`
   on a Unix socket, every key reached over PKCS#11 alone (`cryptoki`); the gRPC transport is
@@ -274,6 +277,14 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 - `pki::verify::Request` has `ocsp_time_rule`, the rule OCSP responses are judged by instead
   of the profile's, and `OcspSettings` reports it as `time_rule`; without `--ocsp-max-age` its
   `max_response_age_ms` is the rule's default (TASK-460).
+
+### ti-idpd-client
+
+#### changed
+- `authenticator::authenticate` refuses an authorization URL whose origin is not that of the
+  IDP-Dienst's `authorization_endpoint` in its signed discovery document, before a key or the
+  challenge is fetched (TASK-372), as ti-directory-client did already; `challenge::at_idp`
+  is the check. `ti idpd authenticate`, which zero-epa runs, follows.
 
 ### ti-tls
 

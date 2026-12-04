@@ -75,6 +75,9 @@ func loadJWKFile(path string) (*jose.JSONWebKey, error) {
 	if path == "" {
 		return nil, errors.New("path is required")
 	}
+	if err := checkSecretPath(path); err != nil {
+		return nil, err
+	}
 	data, err := os.ReadFile(path) //nolint:gosec // the path comes from PEP_CLIENT_SIGNING_KEY_PATH in the operator's environment, not a request
 	if err != nil {
 		return nil, err

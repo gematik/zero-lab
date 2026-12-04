@@ -591,6 +591,53 @@ fn rfc_6749_4_1_2_1_the_idps_refusals_are_reported_with_their_gematik_fields() {
     assert_eq!(refusal.gematik_code.as_deref(), Some("1020"));
 }
 
+/// TASK-372: an authorization URL outside the origin of the signed `authorization_endpoint`
+/// is refused before a key or the challenge is fetched, and the card signs nothing.
+#[test]
+fn task_372_the_challenge_comes_only_from_the_idp_dienst() {
+    let (key, cert) = card();
+    let identity = Identity {
+        signer: &key,
+        certificate_der: &cert,
+    };
+    for url in [
+        "https://rp.test/sign_response?client_id=x",
+        "https://idp.test.evil/sign_response",
+        "https://idp.test@evil.test/sign_response",
+        "http://idp.test/sign_response",
+        "https://idp.test:8443/sign_response",
+        "/sign_response",
+    ] {
+        let idp = FakeIdp::new(Behaviour::Normal);
+        let trust = Recording {
+            answer: Ok(Checked::Unchecked),
+            seen: RefCell::new(Vec::new()),
+        };
+        let error = ready(authenticator::authenticate(
+            &idp,
+            &Idp::new("https://idp.test"),
+            &identity,
+            url,
+            now,
+            &trust,
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::Malformed {
+                    what: "authorization URL",
+                    ..
+                }
+            ),
+            "{url}: {error}"
+        );
+        let seen: Vec<_> = trust.seen.borrow().iter().map(|(w, _)| *w).collect();
+        assert_eq!(seen, [IdpCertificate::DiscoverySigner], "{url}");
+        assert!(idp.posted.borrow().is_empty(), "{url}");
+    }
+}
+
 /// Also A_20614: a discovery document of another IDP, or without the signer's `x5c`, is
 /// refused.
 #[test]

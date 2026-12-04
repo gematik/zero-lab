@@ -3,10 +3,10 @@ id: TASK-372
 title: >-
   idpd Authenticator: the challenge comes only from the IDP-Dienst (related
   finding, parity with Rust)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-11-17T06:45:00Z'
-updated_date: '2026-11-22 15:14'
+updated_date: '2026-12-04 13:32'
 labels:
   - idpd
   - security
@@ -23,11 +23,13 @@ ordinal: 387000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The authorization URL must have the origin of the IDP-Dienst's `authorization_endpoint` from its signed metadata, or nothing is fetched. Test named after the requirement, and the same rule in ti-idpd-client if it lacks it.
+- [x] #1 The authorization URL must have the origin of the IDP-Dienst's `authorization_endpoint` from its signed metadata, or nothing is fetched. Test named after the requirement, and the same rule in ti-idpd-client if it lacks it.
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-22, maintainer: to be built later, in the Rust sprint (parity with ti-directory-client).
+
+2026-12-04: Go idpd: atIDP before any fetch (scheme and host of the signed authorization_endpoint, no user information); test TestTASK372TheChallengeComesOnlyFromTheIDPDienst. Rust ti-idpd-client lacked it too: challenge::at_idp in authenticate right after discovery, before PuK fetches; test task_372_the_challenge_comes_only_from_the_idp_dienst. zero-epa runs ti idpd authenticate, so it follows; the real Aktensystem redirect is confirmed only by the gated epa-connect-test.
 <!-- SECTION:NOTES:END -->

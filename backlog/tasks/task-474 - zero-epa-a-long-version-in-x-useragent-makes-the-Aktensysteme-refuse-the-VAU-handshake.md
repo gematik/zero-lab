@@ -3,9 +3,10 @@ id: TASK-474
 title: >-
   zero-epa: a long version in x-useragent makes the Aktensysteme refuse the VAU
   handshake
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-02 17:49'
+updated_date: '2026-12-04 13:32'
 labels:
   - epa
   - go
@@ -22,7 +23,13 @@ zero-epa sends x-useragent (and User-Agent) as "zero-epa-client/" + Version (go/
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The x-useragent zero-epa sends follows the format and length the Aktensystem specification allows, whatever version the binary is built with
-- [ ] #2 A build whose version does not fit that format still reaches the Aktensysteme, or refuses to start with an error naming the version
-- [ ] #3 A test named after the requirement covers a pre-release version such as 0.29.1-dev.81e086a
+- [x] #1 The x-useragent zero-epa sends follows the format and length the Aktensystem specification allows, whatever version the binary is built with
+- [x] #2 A build whose version does not fit that format still reaches the Aktensysteme, or refuses to start with an error naming the version
+- [x] #3 A test named after the requirement covers a pre-release version such as 0.29.1-dev.81e086a
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-04: A_22470-06 (gemSpec_Aktensystem_ePAfueralle V1.8.2): client ID up to 20 of [a-zA-Z0-9-], version up to 15 of [a-zA-Z0-9.-]. go/epa headerVersion fits any version: other characters become '-', a longer one is cut at the last '.' or '-' within 15 (0.29.1-dev.81e086a -> 0.29.1-dev), else at 15. UserAgent uses ResolveVersion, so a go install build sends its module version. Test TestA22470XUserAgentFitsWhateverTheVersion.
+<!-- SECTION:NOTES:END -->

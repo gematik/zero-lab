@@ -329,6 +329,25 @@ impl Config {
     }
 }
 
+/// The start check of servers.md rule 27 for a secret file with permission bits `mode`:
+/// one that group or others can write is refused, as someone other than the platform could
+/// have replaced it; one that others can read is the warning returned, as Kubernetes' `0644`
+/// without `defaultMode` and a Compose file secret are. Neither says anything of the content.
+///
+/// # Errors
+///
+/// The refusal, naming the file and its mode.
+pub fn secret_mode(path: &Path, mode: u32) -> Result<Option<String>, String> {
+    let perm = mode & 0o777;
+    if perm & 0o022 != 0 {
+        return Err(format!(
+            "{}: mode {perm:#05o} lets group or others write the secret file (servers.md rule 27)",
+            path.display()
+        ));
+    }
+    Ok((perm & 0o004 != 0).then(|| format!("{perm:#05o}")))
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -413,6 +432,25 @@ mod tests {
                 "{refused}: {error}"
             );
         }
+    }
+
+    /// servers.md rule 27: a secret file group or others can write is refused, naming file
+    /// and mode; one others can read is a warning; owner and group reading is quiet.
+    #[test]
+    fn servers_rule_27_a_secret_file_others_can_write_is_refused_one_they_read_warned() {
+        let path = Path::new("/run/secrets/pin");
+        for mode in [0o100_620, 0o602, 0o666, 0o777] {
+            let error = secret_mode(path, mode).unwrap_err();
+            assert!(
+                error.contains("/run/secrets/pin")
+                    && error.contains(&format!("{:#05o}", mode & 0o777)),
+                "{error}"
+            );
+        }
+        for mode in [0o400, 0o440, 0o600, 0o100_640] {
+            assert_eq!(secret_mode(path, mode), Ok(None), "{mode:o}");
+        }
+        assert_eq!(secret_mode(path, 0o644), Ok(Some("0o644".into())));
     }
 
     /// servers.md rule 17, TASK-477: hsm-proxy has no simulator mode, in any build. The

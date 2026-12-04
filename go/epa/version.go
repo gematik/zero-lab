@@ -28,10 +28,40 @@ import (
 
 // Version is the zero-epa release version. It defaults to "dev" and is overridden
 // at build time via -ldflags "-X github.com/gematik/zero-lab/go/epa.Version=<v>".
-// It ends up in the x-useragent header, which the ePA aggregators validate
-// (ClientId/Version, version max 15 chars of [a-zA-Z0-9.-]) — so builds must
-// inject a plain semantic version, not a raw `git describe` string.
+// It ends up in the x-useragent header as [headerVersion] makes it fit.
 var Version = "dev"
+
+// clientID is the x-useragent's first part: up to 20 characters of [a-zA-Z0-9-] (A_22470-06).
+const clientID = "zero-epa-client"
+
+// maxHeaderVersion is the length A_22470-06 allows the x-useragent's version.
+const maxHeaderVersion = 15
+
+// headerVersion is version as A_22470-06 allows it in x-useragent: up to 15 characters of [a-zA-Z0-9.-]. Another
+// character becomes "-"; a longer version is cut at the last "." or "-" that keeps it within 15 characters, so a
+// pre-release such as 0.29.1-dev.81e086a is sent as 0.29.1-dev, and one without such a place is cut at 15.
+// Every Aktensystem refuses the VAU handshake of a client whose x-useragent breaks the format.
+func headerVersion(version string) string {
+	fitted := []byte(version)
+	for i, c := range fitted {
+		allowed := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-'
+		if !allowed {
+			fitted[i] = '-'
+		}
+	}
+	if len(fitted) <= maxHeaderVersion {
+		if len(fitted) == 0 {
+			return "dev"
+		}
+		return string(fitted)
+	}
+	for i := maxHeaderVersion; i > 0; i-- {
+		if fitted[i] == '.' || fitted[i] == '-' {
+			return string(fitted[:i])
+		}
+	}
+	return string(fitted[:maxHeaderVersion])
+}
 
 // ResolveVersion returns the ldflags-injected Version when set, otherwise the module
 // version embedded by `go install …@vX.Y.Z` (read from the build info).
