@@ -4,6 +4,7 @@ title: 'hsm-proxy: HSM credentials sealed to the correctly started proxy (A_2881
 status: To Do
 assignee: []
 created_date: '2026-11-20 07:53'
+updated_date: '2026-12-04 20:15'
 labels:
   - rust
   - hsm
@@ -28,3 +29,9 @@ gemSpec_ZETA A_28747 lets the ZETA keys be used only through an HSM proxy attest
 - [ ] #1 The HSM credentials reach the sidecar only when its start state is attested, by a key broker or by sealing to the measurement; a changed image or configuration does not get them
 - [ ] #2 A document describes the key ceremony that pairs a proxy with an HSM (partition), as A_28747 asks
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-04: cancelled by the maintainer; archived without work.
+<!-- SECTION:NOTES:END -->
