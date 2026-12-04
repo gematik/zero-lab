@@ -530,53 +530,25 @@ func TestVALIDAMissingCheckerFailsClosed(t *testing.T) {
 	}
 }
 
-// aged answers good with a response its checker accepted aged, as under A_23225 50 s after producedAt, and keeps
-// the rule the validator handed it.
-type aged struct{ rule TimeRule }
+// aged answers good with a response its checker accepted aged, as a QES certificate's under GS-A_5215 50 s after
+// producedAt with a maximum age the caller raised.
+type aged struct{}
 
-func (a *aged) Check(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore) (*RevocationResult, error) {
-	return a.CheckFor(ctx, cert, issuer, store, TimeRuleUnset)
-}
-
-func (a *aged) CheckFor(_ context.Context, _, _ *x509.Certificate, _ *TrustStore, rule TimeRule) (*RevocationResult, error) {
-	a.rule = rule
+func (aged) Check(context.Context, *x509.Certificate, *x509.Certificate, *TrustStore) (*RevocationResult, error) {
 	at := time.Unix(validateNow, 0)
 	return &RevocationResult{Status: RevocationGood, CheckedAt: at, ProducedAt: at.Add(-50 * time.Second), Aged: true}, nil
 }
 
-// VALID-010, OCSP-006: the validator hands its profile's rule to the checker, and a response accepted although
-// older than GS-A_5215's 37.5 s leaves the certificate valid with the warning ocsp_response_old.
+// VALID-010: a response accepted although older than GS-A_5215's 37.5 s leaves the certificate valid with the
+// warning ocsp_response_old.
 func TestVALID010AResponseOlderThanGSA5215IsValidWithAWarning(t *testing.T) {
 	store := &TrustStore{Roots: []*x509.Certificate{pkiCert(t, "rca7.pem")}, Intermediates: []Intermediate{{Certificate: pkiCert(t, "sub-ca-komp.pem")}}}
 	leaf := pkiCert(t, "types/type-hci-aut.pem")
-	validator := NewValidator(store)
-	validator.OCSPTimeRule = TimeRuleA23225
-	checker := &aged{}
-	result, err := validator.Validate(context.Background(), []*x509.Certificate{leaf}, time.Unix(validateNow, 0), checker)
+	result, err := NewValidator(store).Validate(context.Background(), []*x509.Certificate{leaf}, time.Unix(validateNow, 0), aged{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !result.Valid || !slices.ContainsFunc(result.Warnings, func(f Finding) bool { return f.Code == CodeOCSPResponseOld }) {
 		t.Errorf("valid %v, warnings %v, errors %v", result.Valid, result.Warnings, result.Errors)
-	}
-	if checker.rule != TimeRuleA23225 {
-		t.Errorf("the checker was handed %v", checker.rule)
-	}
-}
-
-// A_23225, GS-A_5215, OCSP-006: every profile judges a nonQES certificate's fetched OCSP response by A_23225 and a
-// QES certificate's by GS-A_5215.
-func TestA23225EveryProfileForNonQESGSA5215ForQES(t *testing.T) {
-	for _, profile := range Profiles() {
-		for _, typ := range []CertificateType{CertHciAut, CertFdAut, CertFdSig} {
-			if rule := profile.Validator(nil, typ, RevocationHardFail).OCSPTimeRule; rule != TimeRuleA23225 {
-				t.Errorf("%s %s: %v", profile.Name, typ, rule)
-			}
-		}
-		for _, typ := range []CertificateType{CertChQes, CertHpQes} {
-			if rule := profile.Validator(nil, typ, RevocationHardFail).OCSPTimeRule; rule != TimeRuleGSA5215 {
-				t.Errorf("%s %s: %v", profile.Name, typ, rule)
-			}
-		}
 	}
 }

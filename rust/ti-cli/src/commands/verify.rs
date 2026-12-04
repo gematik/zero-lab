@@ -36,7 +36,7 @@ use ti_pki::profile;
 use ti_pki::revocation::{RevocationMode, RevocationStatus};
 use ti_pki::{Certificate, ErrorCode, ValidationResult};
 
-use crate::cli::{GlobalArgs, OcspMode, OcspTimeRule, VerifyArgs};
+use crate::cli::{GlobalArgs, OcspMode, VerifyArgs};
 use crate::error::{CliError, Exit};
 use crate::input;
 use crate::output::document::{TreeRow, when};
@@ -124,10 +124,6 @@ pub fn run(args: &VerifyArgs, global: &GlobalArgs, out: &Output) -> Result<Exit,
         }),
         ocsp_responder: args.ocsp_responder.clone(),
         ocsp_max_age: args.ocsp_max_age,
-        ocsp_time_rule: args.ocsp_time_rule.map(|rule| match rule {
-            OcspTimeRule::GsA5215 => ti_pki::ocsp::TimeRule::GsA5215,
-            OcspTimeRule::A23225 => ti_pki::ocsp::TimeRule::A23225,
-        }),
         ocsp_check: match args.ocsp {
             OcspMode::Check => engine::OcspCheck::AsProfile,
             OcspMode::TolerateFailure => engine::OcspCheck::TolerateFailure,

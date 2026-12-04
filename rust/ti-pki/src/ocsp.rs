@@ -107,14 +107,14 @@ pub const A_23225_MAX_RESPONSE_AGE: Duration = Duration::from_secs(3600);
 /// since not every system in the TI keeps its clock synchronized.
 pub const RESPONSE_FUTURE_TOLERANCE: Duration = Duration::from_secs(300);
 
-/// The rule a fetched response's times are judged by. Which one applies is the call's,
-/// else the profile's, else GS-A_5215 (spec/pki-path OCSP-006).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+/// The rule a response's times are judged by. The certificate decides it, nothing else:
+/// GS-A_5215 for a QES certificate, A_23225 for every other (spec/pki-path OCSP-006).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TimeRule {
-    /// GS-A_5215 (TUC_PKI_006 step 6): `producedAt` at most the maximum response age in the
-    /// past and the clock tolerance in the future, `thisUpdate` at most the clock tolerance
-    /// in the future, `nextUpdate` at most the clock tolerance in the past.
-    #[default]
+    /// GS-A_5215 (TUC_PKI_006 step 6), for `C.CH.QES` and `C.HP.QES`, which A_23225 does not
+    /// cover: `producedAt` at most the maximum response age in the past and the clock
+    /// tolerance in the future, `thisUpdate` at most the clock tolerance in the future,
+    /// `nextUpdate` at most the clock tolerance in the past.
     GsA5215,
     /// A_23225, for a nonQES certificate's responses: `producedAt` at most the maximum
     /// response age (`D`) in the past and [`RESPONSE_FUTURE_TOLERANCE`] in the future;
@@ -123,6 +123,26 @@ pub enum TimeRule {
 }
 
 impl TimeRule {
+    /// The rule of a certificate of type `t`: GS-A_5215 for QES, A_23225 for every other
+    /// type and for a certificate whose type is not known.
+    #[must_use]
+    pub fn for_type(t: Option<crate::CertificateType>) -> TimeRule {
+        if matches!(
+            t,
+            Some(crate::CertificateType::ChQes | crate::CertificateType::HpQes)
+        ) {
+            TimeRule::GsA5215
+        } else {
+            TimeRule::A23225
+        }
+    }
+
+    /// The rule of `cert`'s responses, by its type.
+    #[must_use]
+    pub fn for_certificate(cert: &Certificate) -> TimeRule {
+        TimeRule::for_type(crate::detect_certificate_type(cert))
+    }
+
     /// How old `producedAt` may be unless the call says otherwise.
     #[must_use]
     pub const fn default_max_age(self) -> Duration {
@@ -194,12 +214,13 @@ pub struct ResponseCheck<'a> {
 }
 
 impl<'a> ResponseCheck<'a> {
-    /// The strict check at `now`: GS-A_5215, certHash required.
+    /// The strict check at `now` of a nonQES certificate's response: A_23225, certHash
+    /// required.
     pub fn new(now: Timestamp, algorithms: &'a AlgorithmSet) -> Self {
         ResponseCheck {
             now,
-            rule: TimeRule::GsA5215,
-            max_response_age: DEFAULT_MAX_RESPONSE_AGE,
+            rule: TimeRule::A23225,
+            max_response_age: A_23225_MAX_RESPONSE_AGE,
             clock_tolerance: DEFAULT_CLOCK_TOLERANCE,
             allow_missing_cert_hash: false,
             algorithms,
@@ -393,6 +414,7 @@ fn with_status(
         return result;
     }
     result.aged = !check.stapled
+        && check.rule == TimeRule::GsA5215
         && result.produced_at.is_some_and(|produced| {
             i128::from(check.now.0) * 1000 - i128::from(produced.0) * 1000
                 > i128::try_from(DEFAULT_CLOCK_TOLERANCE.as_millis()).unwrap_or(i128::MAX)
@@ -846,7 +868,6 @@ mod checker {
         now: N,
         algorithms: Cow<'static, AlgorithmSet>,
         clock_tolerance: core::time::Duration,
-        time_rule: Option<TimeRule>,
         max_response_age: Option<core::time::Duration>,
         allow_missing_cert_hash: bool,
         responder_url: Option<String>,
@@ -891,7 +912,6 @@ mod checker {
                 now,
                 algorithms: config.algorithms.clone(),
                 clock_tolerance: config.max_clock_skew,
-                time_rule: None,
                 max_response_age: None,
                 allow_missing_cert_hash: false,
                 responder_url: None,
@@ -913,7 +933,6 @@ mod checker {
                 now: self.now,
                 algorithms: self.algorithms,
                 clock_tolerance: self.clock_tolerance,
-                time_rule: self.time_rule,
                 max_response_age: self.max_response_age,
                 allow_missing_cert_hash: self.allow_missing_cert_hash,
                 responder_url: self.responder_url,
@@ -940,13 +959,6 @@ mod checker {
             self
         }
 
-        /// Judges every response by `rule`, whatever the profile says (OCSP-006).
-        #[must_use]
-        pub fn with_time_rule(mut self, rule: TimeRule) -> Self {
-            self.time_rule = Some(rule);
-            self
-        }
-
         /// Accepts responses up to `age` old under whichever rule applies, instead of its
         /// [`TimeRule::default_max_age`].
         #[must_use]
@@ -955,10 +967,10 @@ mod checker {
             self
         }
 
-        /// The rule and the maximum age a response is judged by: the call's, else the
-        /// profile's, else GS-A_5215 (OCSP-006).
-        fn window(&self, profile: Option<TimeRule>) -> (TimeRule, core::time::Duration) {
-            let rule = self.time_rule.or(profile).unwrap_or_default();
+        /// The rule and the maximum age `cert`'s responses are judged by: the rule of its
+        /// type (OCSP-006), the age the call set or the rule's.
+        fn window(&self, cert: &Certificate) -> (TimeRule, core::time::Duration) {
+            let rule = TimeRule::for_certificate(cert);
             (
                 rule,
                 self.max_response_age.unwrap_or(rule.default_max_age()),
@@ -1158,27 +1170,17 @@ mod checker {
     }
 
     impl<T: Transport, N: Fn() -> Timestamp, S: CacheStore> RevocationChecker for OcspChecker<T, N, S> {
+        /// No responder URL is an [`Unknown`](crate::revocation::RevocationStatus::Unknown)
+        /// result: no other source could answer for such a certificate either. An OCSP
+        /// status error that outlasts the repetitions, and any query while the
+        /// responder rests, is [`ErrorCode::OcspUnavailable`].
         async fn check(
             &self,
             cert: &Certificate,
             issuer: &Certificate,
             store: &TrustStore,
         ) -> Result<RevocationResult, ValidationError> {
-            self.check_for(cert, issuer, store, None).await
-        }
-
-        /// No responder URL is an [`Unknown`](crate::revocation::RevocationStatus::Unknown)
-        /// result: no other source could answer for such a certificate either. An OCSP
-        /// status error that outlasts the repetitions, and any query while the
-        /// responder rests, is [`ErrorCode::OcspUnavailable`].
-        async fn check_for(
-            &self,
-            cert: &Certificate,
-            issuer: &Certificate,
-            store: &TrustStore,
-            profile_rule: Option<TimeRule>,
-        ) -> Result<RevocationResult, ValidationError> {
-            let window = self.window(profile_rule);
+            let window = self.window(cert);
             let Some(url) = self
                 .responder_url
                 .as_deref()
@@ -1487,7 +1489,16 @@ mod tests {
         assert_eq!(result.next_update, None);
 
         let late = ResponseCheck::new(Timestamp(produced.0 + 60), algorithms::DEFAULT);
-        let stale = verify_response(der, &ca, &root, &late).unwrap();
+        assert_eq!(
+            verify_response(der, &ca, &root, &late).unwrap().status,
+            RevocationStatus::Good
+        );
+        let late_qes = ResponseCheck {
+            rule: TimeRule::GsA5215,
+            max_response_age: DEFAULT_MAX_RESPONSE_AGE,
+            ..late
+        };
+        let stale = verify_response(der, &ca, &root, &late_qes).unwrap();
         assert_eq!(stale.status, RevocationStatus::Unknown);
         assert_eq!(
             stale.reason,
@@ -1530,7 +1541,11 @@ mod tests {
                 der,
                 cert,
                 issuer,
-                &ResponseCheck::new(now, algorithms::DEFAULT),
+                &ResponseCheck {
+                    rule: TimeRule::GsA5215,
+                    max_response_age: DEFAULT_MAX_RESPONSE_AGE,
+                    ..ResponseCheck::new(now, algorithms::DEFAULT)
+                },
             )
         }
 
@@ -1926,6 +1941,7 @@ mod tests {
             assert_eq!(early.reason, "OCSP producedAt lies 38 s in the future");
 
             let cached = ResponseCheck {
+                rule: TimeRule::GsA5215,
                 max_response_age: Duration::from_hours(72),
                 ..ResponseCheck::new(Timestamp(now + 86_400 + 38), algorithms::DEFAULT)
             };
@@ -1935,7 +1951,8 @@ mod tests {
 
         /// A_23225 2. and 4., OCSP-006: under the rule a response is valid while producedAt
         /// lies at most D, one hour, in the past and five minutes in the future; thisUpdate
-        /// and nextUpdate are not read. One older than GS-A_5215's 37.5 s is marked aged.
+        /// and nextUpdate are not read. Nothing within D is marked aged: `ocsp_response_old`
+        /// belongs to GS-A_5215.
         #[test]
         fn a_23225_time_window() {
             let pki = TestPki::new();
@@ -1961,7 +1978,7 @@ mod tests {
                     "{age} s: {}",
                     result.reason
                 );
-                assert!(result.aged, "{age} s");
+                assert!(!result.aged, "{age} s");
             }
             let late = at(now + 61 * 60, d);
             assert_eq!(late.status, RevocationStatus::Unknown);
@@ -1992,32 +2009,40 @@ mod tests {
             );
         }
 
-        /// GS-A_5215, OCSP-006: without a profile or a call naming another rule, a response
-        /// 38 s old is refused; one within the tolerance is not aged.
+        /// A_23225, GS-A_5215, OCSP-006: the certificate decides the rule, A_23225 for every
+        /// type but QES and for an unknown one, GS-A_5215 for `C.CH.QES` and `C.HP.QES`; a
+        /// check without a certificate is A_23225's.
         #[test]
-        fn gs_a_5215_is_the_default() {
+        fn ocsp_006_a_23225_by_default_gs_a_5215_for_qes() {
+            use crate::CertificateType;
+            for t in [
+                CertificateType::HpAut,
+                CertificateType::HciAut,
+                CertificateType::FdAut,
+                CertificateType::FdSig,
+                CertificateType::FdTlsS,
+            ] {
+                assert_eq!(TimeRule::for_type(Some(t)), TimeRule::A23225, "{t:?}");
+            }
+            assert_eq!(TimeRule::for_type(None), TimeRule::A23225);
+            for t in [CertificateType::ChQes, CertificateType::HpQes] {
+                assert_eq!(TimeRule::for_type(Some(t)), TimeRule::GsA5215, "{t:?}");
+            }
             let pki = TestPki::new();
-            let check = ResponseCheck::new(Timestamp(TestPki::NOW.0 + 38), algorithms::DEFAULT);
-            assert_eq!(check.rule, TimeRule::GsA5215);
-            let result =
-                verify_response(response!("good"), &pki.ee_arzt, &pki.sub_ca_hba, &check).unwrap();
-            assert_eq!(result.status, RevocationStatus::Unknown);
-            let within = verify_at(
-                response!("good"),
-                &pki.ee_arzt,
-                &pki.sub_ca_hba,
-                Timestamp(TestPki::NOW.0 + 37),
-            )
-            .unwrap();
-            assert_eq!(within.status, RevocationStatus::Good);
-            assert!(!within.aged);
+            assert_eq!(TimeRule::for_certificate(&pki.ee_arzt), TimeRule::A23225);
+            let check = ResponseCheck::new(TestPki::NOW, algorithms::DEFAULT);
+            assert_eq!(
+                (check.rule, check.max_response_age),
+                (TimeRule::A23225, A_23225_MAX_RESPONSE_AGE)
+            );
         }
 
-        /// OCSP-006: the rule a checker was given wins over the profile's, and without
-        /// either GS-A_5215 applies; a result reused from the cache stays aged.
+        /// A_23225, OCSP-006: a checker judges a nonQES certificate's response by A_23225,
+        /// whatever else is configured: 50 s after producedAt it is good and not aged, also
+        /// when reused from the cache.
         #[cfg(feature = "load")]
         #[test]
-        fn ocsp_006_the_call_before_the_profile_before_gs_a_5215() {
+        fn a_23225_a_checker_judges_a_nonqes_response_by_its_rule() {
             use crate::load::MockTransport;
             use crate::revocation::RevocationChecker;
             use crate::time::FixedClock;
@@ -2026,56 +2051,19 @@ mod tests {
             let config = crate::TrustConfig::for_anchor(pki.rca1.der().to_vec());
             let store = TrustStore::new([pki.rca1.clone()]);
             let clock = FixedClock::new(Timestamp(TestPki::NOW.0 + 50));
-            let good = || Ok(response!("good").to_vec());
-            let run = |transport: &MockTransport, call: Option<TimeRule>, profile| {
-                let mut checker = OcspChecker::new(&config, transport, || clock.now())
-                    .with_responder_url("http://ocsp.test/");
-                if let Some(rule) = call {
-                    checker = checker.with_time_rule(rule);
-                }
-                futures_lite::future::block_on(checker.check_for(
-                    &pki.ee_arzt,
-                    &pki.sub_ca_hba,
-                    &store,
-                    profile,
-                ))
-                .unwrap()
-            };
-            for (call, profile, status) in [
-                (None, None, RevocationStatus::Unknown),
-                (None, Some(TimeRule::A23225), RevocationStatus::Good),
-                (
-                    Some(TimeRule::GsA5215),
-                    Some(TimeRule::A23225),
-                    RevocationStatus::Unknown,
-                ),
-                (
-                    Some(TimeRule::A23225),
-                    Some(TimeRule::GsA5215),
-                    RevocationStatus::Good,
-                ),
-            ] {
-                let transport = MockTransport::posting([good()]);
-                let result = run(&transport, call, profile);
-                assert_eq!(result.status, status, "call {call:?}, profile {profile:?}");
-            }
-
-            let transport = MockTransport::posting([good()]);
+            let transport = MockTransport::posting([Ok(response!("good").to_vec())]);
             let checker = OcspChecker::new(&config, &transport, || clock.now())
                 .with_responder_url("http://ocsp.test/");
             let check = || {
-                futures_lite::future::block_on(checker.check_for(
-                    &pki.ee_arzt,
-                    &pki.sub_ca_hba,
-                    &store,
-                    Some(TimeRule::A23225),
-                ))
-                .unwrap()
+                futures_lite::future::block_on(checker.check(&pki.ee_arzt, &pki.sub_ca_hba, &store))
+                    .unwrap()
             };
-            assert!(check().aged);
+            let fetched = check();
+            assert_eq!(fetched.status, RevocationStatus::Good, "{}", fetched.reason);
+            assert!(!fetched.aged);
             clock.advance(Duration::from_secs(600));
             let cached = check();
-            assert!(cached.from_cache && cached.aged);
+            assert!(cached.from_cache && !cached.aged);
             assert_eq!(transport.posts().len(), 1);
         }
 
@@ -2099,13 +2087,8 @@ mod tests {
             let checker = OcspChecker::new(&config, &transport, || clock.now())
                 .with_responder_url("http://ocsp.test/");
             let check = || {
-                futures_lite::future::block_on(checker.check_for(
-                    &pki.ee_arzt,
-                    &pki.sub_ca_hba,
-                    &store,
-                    Some(TimeRule::A23225),
-                ))
-                .unwrap()
+                futures_lite::future::block_on(checker.check(&pki.ee_arzt, &pki.sub_ca_hba, &store))
+                    .unwrap()
             };
             assert_eq!(check().status, RevocationStatus::Good);
             clock.advance(Duration::from_secs(59));
@@ -2260,15 +2243,10 @@ mod tests {
             );
 
             clock.advance(Duration::from_secs(1));
-            // The answer is from NOW; five minutes on it is too old for the window.
+            // The answer is from NOW; five minutes on it is within A_23225's hour.
             let result = check().unwrap();
             assert_eq!(transport.posts().len(), 8);
-            assert_eq!(result.status, RevocationStatus::Unknown);
-            assert!(
-                result.reason.ends_with("more than the 37 s allowed"),
-                "{}",
-                result.reason
-            );
+            assert_eq!(result.status, RevocationStatus::Good, "{}", result.reason);
         }
 
         /// A_30046 (6): good and revoked results are reused for an hour, at most until

@@ -375,7 +375,7 @@ fn ocsp_001_the_corpus_is_what_ti_pki_says() {
     };
     assert_eq!(window(38, "GS-A_5215")["status"], "unknown");
     assert_eq!(window(50, "A_23225")["status"], "good");
-    assert_eq!(window(50, "A_23225")["aged"], true);
+    assert_eq!(window(50, "A_23225")["aged"], false);
     assert_eq!(window(3601, "A_23225")["status"], "unknown");
     let corpus = json!({
         "matrix": matrix, "mutated": mutated(), "requests": requests(), "real": real(),

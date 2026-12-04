@@ -119,8 +119,9 @@ type RevocationResult struct {
 	Authorization *ResponderAuthorization
 	RawResponse   []byte
 	FromCache     bool
-	// Aged says the response was accepted although producedAt was more than 37.5 s before CheckedAt; it is
-	// reported as ocsp_response_old, and never set for a stapled response.
+	// Aged says a QES certificate's response was accepted under GS-A_5215 although producedAt was more than
+	// 37.5 s before CheckedAt, under a maximum age the caller raised; it is reported as ocsp_response_old,
+	// and never set under A_23225 nor for a stapled response.
 	Aged bool
 }
 
@@ -147,27 +148,32 @@ const (
 	defectCertHashMismatch
 )
 
-// TimeRule is the rule a fetched response's time window follows (OCSP-006).
+// TimeRule is the rule a response's time window follows. The certificate decides it, nothing else:
+// GS-A_5215 for a QES certificate, A_23225 for every other (OCSP-006).
 type TimeRule uint8
 
 // The rules.
 const (
-	// TimeRuleUnset leaves the rule to the profile; where none names one, it is GS-A_5215.
-	TimeRuleUnset TimeRule = iota
-	// TimeRuleGSA5215: producedAt within 37.5 s on either side, thisUpdate at most 37.5 s in the future,
-	// nextUpdate at most 37.5 s in the past.
-	TimeRuleGSA5215
 	// TimeRuleA23225: producedAt at most D in the past and five minutes in the future; thisUpdate and
-	// nextUpdate are not read. gemSpec_PKI's rule for nonQES certificates.
-	TimeRuleA23225
+	// nextUpdate are not read. gemSpec_PKI's rule for nonQES certificates, and the zero value.
+	TimeRuleA23225 TimeRule = iota
+	// TimeRuleGSA5215, for C.CH.QES and C.HP.QES, which A_23225 does not cover: producedAt within 37.5 s on
+	// either side, thisUpdate at most 37.5 s in the future, nextUpdate at most 37.5 s in the past.
+	TimeRuleGSA5215
 )
 
-// Or is r, unless it is unset; then other.
-func (r TimeRule) Or(other TimeRule) TimeRule {
-	if r == TimeRuleUnset {
-		return other
+// TimeRuleForType is the rule of a certificate of type t: GS-A_5215 for QES, A_23225 for every other type
+// and for one not known.
+func TimeRuleForType(t CertificateType, known bool) TimeRule {
+	if known && (t == CertChQes || t == CertHpQes) {
+		return TimeRuleGSA5215
 	}
-	return r
+	return TimeRuleA23225
+}
+
+// TimeRuleFor is the rule of cert's responses, by its type.
+func TimeRuleFor(cert *x509.Certificate) TimeRule {
+	return TimeRuleForType(DetectCertificateType(cert))
 }
 
 // DefaultMaxAge is how old producedAt may be under r when the caller sets nothing.
@@ -190,7 +196,7 @@ func (r TimeRule) String() string {
 type ResponseCheck struct {
 	// Now is the instant the time window is anchored at.
 	Now time.Time
-	// Rule is the time window's rule; unset is GS-A_5215.
+	// Rule is the time window's rule; the zero value is A_23225.
 	Rule TimeRule
 	// MaxResponseAge is how old producedAt may be.
 	MaxResponseAge time.Duration
@@ -206,9 +212,12 @@ type ResponseCheck struct {
 	Stapled bool
 }
 
-// NewResponseCheck is the strict check at now: the default window, certHash required.
+// NewResponseCheck is the strict check at now of a nonQES certificate's response: A_23225, certHash
+// required.
 func NewResponseCheck(now time.Time) ResponseCheck {
-	return ResponseCheck{Now: now, MaxResponseAge: DefaultMaxResponseAge, ClockTolerance: DefaultClockTolerance}
+	return ResponseCheck{
+		Now: now, Rule: TimeRuleA23225, MaxResponseAge: A23225MaxResponseAge, ClockTolerance: DefaultClockTolerance,
+	}
 }
 
 func subjectPublicKeyBits(cert *x509.Certificate) ([]byte, error) {
@@ -643,7 +652,7 @@ func verifyResponse(der []byte, cert, issuer *x509.Certificate, check ResponseCh
 		result.Reason = reason
 		return result, nil
 	}
-	result.Aged = !check.Stapled && check.Now.Truncate(time.Second).Sub(result.ProducedAt) > DefaultClockTolerance
+	result.Aged = !check.Stapled && check.Rule == TimeRuleGSA5215 && check.Now.Truncate(time.Second).Sub(result.ProducedAt) > DefaultClockTolerance
 	switch single.statusTag {
 	case 0:
 		result.Status = RevocationGood
@@ -846,13 +855,6 @@ type RevocationChecker interface {
 	Check(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore) (*RevocationResult, error)
 }
 
-// ProfileRevocationChecker is a [RevocationChecker] that also takes the time rule of the certificate's
-// profile, which [Validator] hands it; a rule the checker was given wins (OCSP-006).
-type ProfileRevocationChecker interface {
-	RevocationChecker
-	CheckFor(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore, profileRule TimeRule) (*RevocationResult, error)
-}
-
 // OCSPTransport is the host's HTTP: it owns timeouts, proxies and whether a responder is reachable at all.
 type OCSPTransport interface {
 	Post(ctx context.Context, url, contentType, accept string, body []byte) ([]byte, error)
@@ -869,8 +871,6 @@ type OCSPChecker struct {
 	Now func() time.Time
 	// ClockTolerance is that of [ResponseCheck].
 	ClockTolerance time.Duration
-	// TimeRule, unless unset, wins over the profile's; with neither it is GS-A_5215.
-	TimeRule TimeRule
 	// MaxResponseAge of zero is the rule's default.
 	MaxResponseAge time.Duration
 	// CacheTTL of zero turns the cache off.
@@ -900,14 +900,9 @@ func NewOCSPChecker(transport OCSPTransport) *OCSPChecker {
 // Check implements [RevocationChecker]. A certificate without a responder is unknown, since no other source
 // could answer for it either. An error that outlasts the repetitions, and any query while the responder
 // rests, is ocsp_unavailable.
+// The certificate's type decides the time rule (OCSP-006).
 func (c *OCSPChecker) Check(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore) (*RevocationResult, error) {
-	return c.CheckFor(ctx, cert, issuer, store, TimeRuleUnset)
-}
-
-// CheckFor implements [ProfileRevocationChecker]: [OCSPChecker.Check] under the checker's rule, else the
-// profile's, else GS-A_5215.
-func (c *OCSPChecker) CheckFor(ctx context.Context, cert, issuer *x509.Certificate, store *TrustStore, profileRule TimeRule) (*RevocationResult, error) {
-	rule := c.TimeRule.Or(profileRule).Or(TimeRuleGSA5215)
+	rule := TimeRuleFor(cert)
 	maxAge := c.MaxResponseAge
 	if maxAge == 0 {
 		maxAge = rule.DefaultMaxAge()

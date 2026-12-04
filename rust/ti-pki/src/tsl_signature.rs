@@ -2268,10 +2268,11 @@ mod tests {
 
         #[test]
         fn tslsig_042_an_answer_too_old() {
+            // A_23225: more than an hour after producedAt.
             let (result, _) = checked(
                 "prod",
                 &TrustConfig::preset_prod(),
-                "2026-10-03T18:20:21Z",
+                "2026-10-03T19:10:22Z",
                 vec![Ok(PU.to_vec())],
             );
             fails(result, TslCode::OcspCheckRevocationError, "TSLSIG-042");

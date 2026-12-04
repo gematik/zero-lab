@@ -19,10 +19,11 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 - The chain tree of `ti pki verify` (with `--connect` too) and `ti pki inspect` names every
   certificate's key, the curve or the RSA modulus' bits, CAs and root included; the chain
   entries of `ti pki verify`'s JSON carry it as `key` (TASK-494).
-- `ti pki verify --ocsp-time-rule gs-a-5215|a-23225` judges OCSP responses by the named rule
-  instead of the profile's, A_23225 for nonQES certificates and GS-A_5215 for QES (TASK-460).
-  `--ocsp-max-age` sets the maximum age under that rule. The OCSP line and `ocsp.time_rule` in
-  JSON name the rule; `ocsp_response_old` is a warning code of the schema.
+- `ti pki verify` judges OCSP responses by the certificate's rule: A_23225 for every
+  certificate but QES, `producedAt` up to an hour old and five minutes ahead, and GS-A_5215
+  for `C.CH.QES` and `C.HP.QES`; no option chooses another (TASK-460, TASK-495).
+  `--ocsp-max-age` sets the maximum age under it. The OCSP line and `ocsp.time_rule` in JSON
+  name the end entity's rule; `ocsp_response_old` is a warning code of the schema.
 
 #### changed
 - jiff 1.1 (was 0.2), the time zone handling of every local time `ti` shows and of the
@@ -280,9 +281,8 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   instead of `change: bool`; `Prompt::UnblockPin` tells the front end that the terminal asks
   for the PUK. `ti connector unblock pin CARD [PIN] [--new-pin]` unblocks a blocked PIN with
   its PUK, exit 0 only when the Konnektor answers OK (TASK-453).
-- `pki::verify::Request` has `ocsp_time_rule`, the rule OCSP responses are judged by instead
-  of the profile's, and `OcspSettings` reports it as `time_rule`; without `--ocsp-max-age` its
-  `max_response_age_ms` is the rule's default (TASK-460).
+- `pki::verify::OcspSettings` reports the end entity's time rule as `time_rule`; without
+  `--ocsp-max-age` its `max_response_age_ms` is the rule's default (TASK-460, TASK-495).
 
 ### ti-idpd-client
 
@@ -563,20 +563,21 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   certificate and its corpus entries only.
 
 #### changed
-- A fetched OCSP response is judged by one of two time rules (TASK-460, spec/pki-path OCSP-006):
-  GS-A_5215, 37.5 s on every side, or A_23225, `producedAt` at most an hour old and five minutes
-  ahead, with `thisUpdate` and `nextUpdate` not read. gematik's PKI team confirmed that A_23225's
-  hour covers a fetched response as well as a cached one (TASK-461). A profile's validator
-  judges nonQES certificates by A_23225 and `C.CH.QES` and `C.HP.QES` by GS-A_5215
-  (`Profile::ocsp_time_rule`, `Validator::ocsp_time_rule`); `OcspChecker::with_time_rule`
-  overrides the profile, and without either GS-A_5215 applies, as for the TSL signer's status
-  and a TLS server's. `OcspChecker::with_max_response_age` raises the maximum age of either
-  rule. Under A_23225 a result is reused until `producedAt` plus the maximum age at most,
-  besides the hour and `nextUpdate`. `RevocationChecker::check_for` takes the profile's rule;
-  its default ignores it.
-- A response accepted although its `producedAt` was more than 37.5 s old when it was fetched
-  is marked `RevocationResult::aged`, kept when the result is reused, and the validator reports
-  it with the new warning `ocsp_response_old` (VALID-010). `ErrorCode::ALL` lists it last.
+- An OCSP response is judged by one of two time rules, and the certificate decides which
+  (TASK-460, TASK-495, spec/pki-path OCSP-006): A_23225, `producedAt` at most an hour old and
+  five minutes ahead, with `thisUpdate` and `nextUpdate` not read, for every certificate but
+  QES, the TSL signer's status and a TLS server's included; GS-A_5215, 37.5 s on every side,
+  for `C.CH.QES` and `C.HP.QES`, which A_23225 does not cover. A_23225's hour covers a fetched
+  response as well as a cached one. `TimeRule::for_certificate` and `TimeRule::for_type` give
+  the rule; nothing else chooses it. `ResponseCheck::new` is A_23225's check.
+  `OcspChecker::with_max_response_age` raises the maximum age of either rule. Under A_23225 a
+  result is reused until `producedAt` plus the maximum age at most, besides the hour and
+  `nextUpdate`.
+- A QES certificate's response accepted under GS-A_5215 although its `producedAt` was more
+  than 37.5 s old when it was fetched, under a raised maximum age, is marked
+  `RevocationResult::aged`, kept when the result is reused, and the validator reports it with
+  the new warning `ocsp_response_old` (VALID-010); under A_23225 none is. `ErrorCode::ALL`
+  lists it last.
 - `RevocationMode::SoftFail` is TUC_PKI_018's TOLERATE_OCSP_FAILURE: only a check that could
   not be carried out (`ocsp_unavailable`) becomes a warning; an answer of `unknown` now refuses
   in every mode (TUC_PKI_018 step 7) (TASK-462).

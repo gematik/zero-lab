@@ -82,8 +82,6 @@ pub struct Request {
     pub ocsp_responder: Option<String>,
     /// How old an OCSP response may be; the rule's default when `None`.
     pub ocsp_max_age: Option<Duration>,
-    /// The rule OCSP responses are judged by; the profile's when `None` (OCSP-006).
-    pub ocsp_time_rule: Option<TimeRule>,
     /// TUC_PKI_018's revocation parameters as the caller sets them.
     pub ocsp_check: OcspCheck,
 }
@@ -325,9 +323,6 @@ pub fn verify(
             if let Some(age) = request.ocsp_max_age {
                 checker = checker.with_max_response_age(age);
             }
-            if let Some(rule) = request.ocsp_time_rule {
-                checker = checker.with_time_rule(rule);
-            }
             // TUC_PKI_018's parameters are the caller's, set after the profile: a
             // profile only tightens the configured mode, the call may loosen it, and the
             // result states the mode it ran under.
@@ -379,7 +374,7 @@ pub fn verify(
         revocation_checked: !request.offline && validator.revocation != RevocationMode::Disabled,
         revocation_mode: mode_name(validator.revocation),
         insecure_transport: session.insecure,
-        ocsp: ocsp_settings(request, validator.ocsp_time_rule),
+        ocsp: ocsp_settings(request, TimeRule::for_certificate(&certs[0])),
         chain: chain(&result),
         errors: result
             .errors
@@ -435,7 +430,7 @@ fn outside_ti(request: &Request, at: Timestamp) -> Verification {
         revocation_checked: false,
         revocation_mode: mode_name(RevocationMode::Disabled),
         insecure_transport: false,
-        ocsp: ocsp_settings(request, None),
+        ocsp: ocsp_settings(request, TimeRule::for_certificate(&leaf)),
         chain: chain(&result),
         errors: vec![Finding {
             code: OUTSIDE_TI.into(),
@@ -463,13 +458,10 @@ fn reference(request: &Request) -> Reference {
     }
 }
 
-/// The OCSP settings `request` gives, with the rule they came to under the profile's;
-/// none with the defaults.
-fn ocsp_settings(request: &Request, profile_rule: Option<TimeRule>) -> Option<OcspSettings> {
-    let given = request.ocsp_responder.is_some()
-        || request.ocsp_max_age.is_some()
-        || request.ocsp_time_rule.is_some();
-    let rule = request.ocsp_time_rule.or(profile_rule).unwrap_or_default();
+/// The OCSP settings `request` gives, with the end entity's rule (OCSP-006); none with the
+/// defaults.
+fn ocsp_settings(request: &Request, rule: TimeRule) -> Option<OcspSettings> {
+    let given = request.ocsp_responder.is_some() || request.ocsp_max_age.is_some();
     given.then(|| OcspSettings {
         responder_url: request.ocsp_responder.clone(),
         time_rule: rule.as_str(),
