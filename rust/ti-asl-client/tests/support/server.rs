@@ -393,6 +393,10 @@ impl Handshake {
         let message = Message3::decode(m3).map_err(|_| Refused::Inner)?;
         let inner = open(&self.k1_c2s, &message.aead_ct).ok_or(Refused::Inner)?;
         let inner = Message3Inner::decode(&inner).map_err(|_| Refused::Inner)?;
+        // A_26937: this protocol version has neither replay protection nor sequence order.
+        if inner.erp || inner.eso {
+            return Err(Refused::Inner);
+        }
         let mut sec1 = vec![0x04];
         sec1.extend_from_slice(&inner.ecdh_ct.x);
         sec1.extend_from_slice(&inner.ecdh_ct.y);

@@ -27,7 +27,7 @@
 //! RFC 8949 §4.2.1 for every head: definite lengths, arguments in their shortest form. It
 //! refuses tags, floats, `undefined` and the other simple values, text that is not UTF-8,
 //! duplicate map keys and anything nested or sized beyond the bounds below (backlog doc-9
-//! R8, the decoder the maintainer approved for TASK-502). Map keys may come in any order:
+//! R8): a lenient decoder is what doc-8 found in libasl. Map keys may come in any order:
 //! libasl writes them in its structs' order, not in RFC 8949 §4.2.1's.
 //!
 //! Every length is checked against the bytes that remain before anything is taken or
@@ -43,7 +43,7 @@ pub const MAX_MESSAGE: usize = 64 * 1024;
 /// ignore (A_26921, A_26924) get room beyond that, but not without bound.
 const MAX_DEPTH: usize = 16;
 
-/// How many items one message may hold in all.
+/// How many items one message may hold in all, map keys included.
 const MAX_ITEMS: usize = 1024;
 
 /// A decoded data item. Byte and text strings borrow from the input.
@@ -137,9 +137,8 @@ impl<'a> Reader<'a> {
         Ok(bytes.iter().fold(0u64, |acc, b| (acc << 8) | u64::from(*b)))
     }
 
-    fn count(&mut self, n: u64) -> Result<(), DecodeError> {
-        let n = usize::try_from(n).map_err(|_| DecodeError::Limit)?;
-        self.items = self.items.checked_add(n).ok_or(DecodeError::Limit)?;
+    fn count(&mut self) -> Result<(), DecodeError> {
+        self.items = self.items.checked_add(1).ok_or(DecodeError::Limit)?;
         if self.items > MAX_ITEMS {
             return Err(DecodeError::Limit);
         }
@@ -150,7 +149,7 @@ impl<'a> Reader<'a> {
         if depth > MAX_DEPTH {
             return Err(DecodeError::Limit);
         }
-        self.count(1)?;
+        self.count()?;
         let (major, info, argument) = self.head()?;
         match major {
             MAJOR_UINT => Ok(Value::Uint(argument)),
@@ -165,7 +164,6 @@ impl<'a> Reader<'a> {
                 if argument > self.remaining() as u64 {
                     return Err(DecodeError::Malformed);
                 }
-                self.count(argument)?;
                 let mut items = Vec::new();
                 for _ in 0..argument {
                     items.push(self.value(depth + 1)?);
@@ -176,7 +174,6 @@ impl<'a> Reader<'a> {
                 if argument.saturating_mul(2) > self.remaining() as u64 {
                     return Err(DecodeError::Malformed);
                 }
-                self.count(argument)?;
                 let mut pairs: Vec<(Value<'a>, Value<'a>)> = Vec::new();
                 let mut keys: Vec<&'a [u8]> = Vec::new();
                 for _ in 0..argument {
@@ -300,6 +297,7 @@ impl<'a> Object<'a> {
         }
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn bool(&mut self, key: &'static str) -> Result<bool, DecodeError> {
         match self.required(key)? {
             Value::Bool(b) => Ok(b),
@@ -353,6 +351,7 @@ impl Writer {
         self
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn array(&mut self, items: usize) -> &mut Self {
         self.head(MAJOR_ARRAY, items as u64);
         self
@@ -370,6 +369,7 @@ impl Writer {
         self
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn uint(&mut self, n: u64) -> &mut Self {
         self.head(MAJOR_UINT, n);
         self
@@ -381,6 +381,7 @@ impl Writer {
         self
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     pub(crate) fn null(&mut self) -> &mut Self {
         self.out.push((MAJOR_SIMPLE << 5) | NULL);
         self
@@ -496,9 +497,15 @@ mod tests {
         assert_eq!(refused(&deep), DecodeError::Limit);
         let ok = [vec![0x81; MAX_DEPTH], vec![0x00]].concat();
         assert!(decode(&ok).is_ok());
-        let mut many = vec![0x99, 0x04, 0x01];
-        many.extend(core::iter::repeat_n(0x00, 0x0401));
-        assert_eq!(refused(&many), DecodeError::Limit);
+        // 1023 elements and their array are the 1024 items a message may hold.
+        let array = |n: u16| {
+            let mut data = vec![0x99];
+            data.extend_from_slice(&n.to_be_bytes());
+            data.extend(core::iter::repeat_n(0x00, usize::from(n)));
+            data
+        };
+        assert!(decode(&array(1023)).is_ok());
+        assert_eq!(refused(&array(1024)), DecodeError::Limit);
         let mut big = vec![0x5a, 0x00, 0x01, 0x00, 0x00];
         big.extend(core::iter::repeat_n(0x00, 0x1_0000));
         assert_eq!(refused(&big), DecodeError::Limit);

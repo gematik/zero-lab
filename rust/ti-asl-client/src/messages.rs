@@ -28,6 +28,10 @@
 //! are ignored only where the specification says so: in the public keys (A_26921) and in
 //! an error (A_26924). `encode` writes the keys in the specification's order, as libasl
 //! does.
+//!
+//! The client decodes what a server sends and encodes what it sends itself; the other
+//! direction, which only the tests' server and the fuzz round trips need, is behind the
+//! `test-util` feature.
 
 use crate::cbor::{self, Object, Unknown, Value, Writer};
 use crate::error::{DecodeError, Error, Message};
@@ -119,6 +123,7 @@ pub struct Message1 {
 }
 
 impl Message1 {
+    #[cfg(any(test, feature = "test-util"))]
     /// Decodes message 1.
     ///
     /// # Errors
@@ -176,6 +181,7 @@ impl Message2 {
         })
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     /// The message's CBOR.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();
@@ -200,6 +206,7 @@ pub struct Message3 {
 }
 
 impl Message3 {
+    #[cfg(any(test, feature = "test-util"))]
     /// Decodes message 3.
     ///
     /// # Errors
@@ -248,6 +255,7 @@ pub struct Message3Inner {
 }
 
 impl Message3Inner {
+    #[cfg(any(test, feature = "test-util"))]
     /// Decodes the inner layer.
     ///
     /// # Errors
@@ -304,6 +312,7 @@ impl Message4 {
         })
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     /// The message's CBOR.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();
@@ -362,6 +371,7 @@ impl SignedPublicKeys {
         })
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     /// The CBOR; a missing OCSP response is written as `null`, as libasl does.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();
@@ -423,6 +433,7 @@ impl PublicKeys {
         })
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     /// The CBOR.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();
@@ -484,6 +495,7 @@ impl CertData {
         })
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     /// The CBOR.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();
@@ -546,6 +558,7 @@ impl ErrorMessage {
         })
     }
 
+    #[cfg(any(test, feature = "test-util"))]
     /// The CBOR.
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::default();

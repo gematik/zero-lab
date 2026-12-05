@@ -15,32 +15,11 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
-ti-asl-client = { path = ".." }
-
-[[bin]]
-name = "message1"
-path = "fuzz_targets/message1.rs"
-test = false
-doc = false
-bench = false
+ti-asl-client = { path = "..", features = ["test-util"] }
 
 [[bin]]
 name = "message2"
 path = "fuzz_targets/message2.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "message3"
-path = "fuzz_targets/message3.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "message3_inner"
-path = "fuzz_targets/message3_inner.rs"
 test = false
 doc = false
 bench = false

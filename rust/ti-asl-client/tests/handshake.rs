@@ -24,6 +24,10 @@
 //! The client against the test's server unit, in one process and without a listener
 //! (doc-9 R4): the whole handshake and records, the hostile lengths of doc-9 R1, the key
 //! checks of doc-9 R2 and each check of A_26938 under enforce.
+//!
+//! Each length of doc-9 R1 has a test of its own, named after A_26924: the length the peer
+//! chose is answered with the table's code, never a panic (backlog doc-8, findings 1 and
+//! 2).
 
 mod support;
 
@@ -32,11 +36,11 @@ use std::time::Duration;
 use p256::ecdsa::signature::Signer as _;
 use ti_asl_client::handshake::{self, Config};
 use ti_asl_client::verify::{Check, Outcome, SignatureFormat, Verification};
-use ti_asl_client::{DecodeError, Error, ErrorCode, KeyOf, Message, Tier, inner};
+use ti_asl_client::{DecodeError, Error, ErrorCode, KeyOf, Message, Tier, Timestamp, inner};
 
 use support::pki::{self, Leaf, Status};
 use support::server::{Server, SignatureForm, V};
-use support::{connect, enforce, now, to_keys, trust};
+use support::{connect, enforce, now, to_keys, trust, trust_with};
 
 fn random(len: usize) -> Vec<u8> {
     let mut bytes = vec![0u8; len];
@@ -47,7 +51,8 @@ fn random(len: usize) -> Vec<u8> {
 /// doc-9 R4, A_26922, A_26928, A_26930: client unit against server unit, the CertData
 /// fetched at the path the client names.
 /// A_26932 to A_26941, A_26927 to A_26931: a handshake under enforce with every check
-/// holding, then a request and its response through the channel, framed by the client.
+/// holding, message 3 saying ERP and ESO false, then a request and its response through
+/// the channel, framed by the client.
 #[test]
 fn a_26937_the_client_completes_a_handshake_and_exchanges_records() {
     let server = Server::new();
@@ -142,29 +147,25 @@ fn assert_code(error: &Error, code: ErrorCode) {
     assert_eq!(error.code(), Some(code), "{error:?}");
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_a_key_confirmation_of_27_bytes_is_refused() {
     assert_code(&m4_of(27), ErrorCode::GcmFail);
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_a_key_confirmation_of_59_bytes_is_refused() {
     assert_code(&m4_of(59), ErrorCode::GcmFail);
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_a_key_confirmation_of_61_bytes_is_refused() {
     assert_code(&m4_of(61), ErrorCode::GcmFail);
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_aead_ct_of_0_bytes_is_refused() {
     assert_code(
@@ -173,8 +174,7 @@ fn a_26924_an_aead_ct_of_0_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_aead_ct_of_5_bytes_is_refused() {
     assert_code(
@@ -183,8 +183,7 @@ fn a_26924_an_aead_ct_of_5_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_aead_ct_of_27_bytes_is_refused() {
     assert_code(
@@ -193,8 +192,7 @@ fn a_26924_an_aead_ct_of_27_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_ecdh_ct_x_of_31_bytes_is_refused() {
     assert_code(
@@ -203,8 +201,7 @@ fn a_26924_an_ecdh_ct_x_of_31_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_ecdh_ct_y_of_33_bytes_is_refused() {
     assert_code(
@@ -213,8 +210,7 @@ fn a_26924_an_ecdh_ct_y_of_33_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_ecdh_pk_x_of_33_bytes_is_refused() {
     assert_code(
@@ -223,8 +219,7 @@ fn a_26924_an_ecdh_pk_x_of_33_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_ecdh_pk_y_of_31_bytes_is_refused() {
     assert_code(
@@ -233,8 +228,7 @@ fn a_26924_an_ecdh_pk_y_of_31_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_mlkem_key_of_1183_bytes_is_refused() {
     assert_code(
@@ -243,8 +237,7 @@ fn a_26924_an_mlkem_key_of_1183_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_mlkem_key_of_1185_bytes_is_refused() {
     assert_code(
@@ -253,8 +246,7 @@ fn a_26924_an_mlkem_key_of_1185_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_mlkem_ciphertext_of_1087_bytes_is_refused() {
     assert_code(
@@ -263,8 +255,7 @@ fn a_26924_an_mlkem_ciphertext_of_1087_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_an_mlkem_ciphertext_of_1089_bytes_is_refused() {
     assert_code(
@@ -273,8 +264,7 @@ fn a_26924_an_mlkem_ciphertext_of_1089_bytes_is_refused() {
     );
 }
 
-/// A_26924, doc-9 R1: a length the peer chose is answered with the table's code, never a
-/// panic (backlog doc-8, findings 1 and 2).
+/// doc-9 R1.
 #[test]
 fn a_26924_a_missing_key_is_answered_with_code_2() {
     assert_code(
@@ -282,6 +272,7 @@ fn a_26924_a_missing_key_is_answered_with_code_2() {
         ErrorCode::MissingParameters,
     );
 }
+
 /// A_26938, doc-9 R2: an ML-KEM-768 key of 0xff bytes fails the check of FIPS 203 §7.2.
 #[test]
 fn a_26938_an_mlkem_key_of_0xff_bytes_is_refused() {
@@ -685,4 +676,258 @@ fn no_handshake_state_prints_key_material() {
         format!("{session:?}"),
         format!("Session {{ tier: NonProd, cid: {:?}, .. }}", server.cid)
     );
+}
+
+/// The decode error of `message` for `reason`.
+fn decode(message: Message, reason: DecodeError) -> Error {
+    Error::Decode { message, reason }
+}
+
+/// A_26935: a message 2 that says it is another message is refused, whatever else it
+/// holds (backlog doc-8, finding 6: libasl does not look).
+#[test]
+fn a_26935_a_message_2_of_another_type_is_refused() {
+    assert_eq!(
+        m2_edited(|m| *m.get("MessageType") = V::Text("M3".into())),
+        decode(Message::M2, DecodeError::WrongValue("MessageType"))
+    );
+}
+
+/// A_26940: a message 4 that says it is another message is refused before its key
+/// confirmation is opened.
+#[test]
+fn a_26940_a_message_4_of_another_type_is_refused() {
+    let server = Server::new();
+    let (client, state) = to_keys(&server, enforce(&server), |_| {}).unwrap();
+    let (client, m3) = client
+        .finish_keys(Some(&server.cert_data()), now())
+        .unwrap();
+    let (m4, _) = state.answer_m3(&server, &m3).unwrap();
+    let m4 = V::Map(vec![
+        ("MessageType".into(), V::Text("M2".into())),
+        (
+            "AEAD_ct_key_confirmation".into(),
+            ti_asl_client::messages::Message4::decode(&m4)
+                .map(|m| V::Bytes(m.key_confirmation))
+                .unwrap(),
+        ),
+    ]);
+    assert_eq!(
+        client.receive_m4(&m4.encode()).unwrap_err(),
+        decode(Message::M4, DecodeError::WrongValue("MessageType"))
+    );
+}
+
+/// doc-9 R8: a key the specification does not name is refused in message 2, its point,
+/// the signed keys and message 4; only the public keys and an error may carry more.
+#[test]
+fn doc_9_r8_unknown_keys_are_refused_outside_the_keys_and_errors() {
+    let extra = |map: &mut V| {
+        let V::Map(entries) = map else {
+            panic!("not a map")
+        };
+        entries.push(("extra".into(), V::Uint(1)));
+    };
+    let unknown = |message| decode(message, DecodeError::UnknownKey);
+    assert_eq!(m2_edited(extra), unknown(Message::M2));
+    assert_eq!(m2_edited(|m| extra(m.get("ECDH_ct"))), unknown(Message::M2));
+    assert_eq!(
+        m2_edited(|m| extra(m.get("AEAD_ct"))),
+        unknown(Message::SignedKeys)
+    );
+
+    let server = Server::new();
+    let (client, _) = to_keys(&server, enforce(&server), |_| {}).unwrap();
+    let (client, _) = client
+        .finish_keys(Some(&server.cert_data()), now())
+        .unwrap();
+    let mut m4 = V::Map(vec![
+        ("MessageType".into(), V::Text("M4".into())),
+        ("AEAD_ct_key_confirmation".into(), V::Bytes(random(60))),
+    ]);
+    extra(&mut m4);
+    assert_eq!(
+        client.receive_m4(&m4.encode()).unwrap_err(),
+        unknown(Message::M4)
+    );
+}
+
+/// A_26921: attributes of the public keys the client does not know are ignored, and the
+/// handshake completes under enforce.
+#[test]
+fn a_26921_unknown_attributes_of_the_keys_are_ignored() {
+    let mut server = Server::new();
+    let V::Map(entries) = &mut server.keys else {
+        panic!("not a map")
+    };
+    entries.push(("ML-DSA-65_PK".into(), V::Bytes(vec![1; 8])));
+    let (session, _) = connect(&server, enforce(&server)).unwrap();
+    assert!(session.key_report().all_held());
+}
+
+/// A_26924: pairs of an error the client does not know are ignored; the code is read.
+#[test]
+fn a_26924_unknown_pairs_of_an_error_are_ignored() {
+    let body = V::Map(vec![
+        ("MessageType".into(), V::Text("Error".into())),
+        ("ErrorCode".into(), V::Uint(9)),
+        ("ErrorMessage".into(), V::Text("unknown CID".into())),
+        ("Retry-After".into(), V::Uint(30)),
+    ])
+    .encode();
+    let error = ti_asl_client::messages::peer_error(403, &body);
+    assert_eq!(error.code(), Some(ErrorCode::UnknownCid));
+}
+
+/// The client's checks at `at`, with the server's CertData; `None` when it would send
+/// message 3.
+fn refused_at(server: &Server, at: u64) -> Option<Error> {
+    let (client, _) = to_keys(server, enforce(server), |_| {}).unwrap();
+    client
+        .finish_keys(Some(&server.cert_data()), Timestamp(at))
+        .err()
+}
+
+/// A_26938: `exp` must lie after now: keys whose `exp` is now are refused, a second
+/// before it they hold.
+#[test]
+fn a_26938_keys_whose_exp_is_now_are_refused() {
+    let mut server = Server::new();
+    let at = pki::now();
+    *server.keys.get("exp") = V::Uint(at);
+    assert_eq!(
+        refused_at(&server, at),
+        Some(Error::ServerKeys(Check::Expiry))
+    );
+    assert_eq!(refused_at(&server, at - 1), None);
+}
+
+/// A_26922: a `cdv` of 0 is no CertData version, and names no path to fetch.
+#[test]
+fn a_26922_a_cdv_of_0_names_no_cert_data() {
+    let mut server = Server::new();
+    server.cdv = 0;
+    let (client, _) = to_keys(&server, enforce(&server), |_| {}).unwrap();
+    assert_eq!(client.cert_data_path(), None);
+    server.cdv = 7;
+    let (client, _) = to_keys(&server, enforce(&server), |_| {}).unwrap();
+    assert_eq!(client.cert_data_path(), Some(server.cert_data_path()));
+}
+
+/// A_26938: bytes that are no CertData end the handshake under enforce; under warn the
+/// report says they did not decode, not that there were none.
+#[test]
+fn a_26938_a_cert_data_that_does_not_decode() {
+    let server = Server::new();
+    let (client, _) = to_keys(&server, enforce(&server), |_| {}).unwrap();
+    assert!(matches!(
+        client.finish_keys(Some(&[0x00]), now()).unwrap_err(),
+        Error::Decode {
+            message: Message::CertData,
+            ..
+        }
+    ));
+
+    let warn = Config {
+        tier: Tier::NonProd,
+        verification: Verification::Warn(Some(trust(&server, pki::ROLE_ZETA_GUARD))),
+    };
+    let (client, _) = to_keys(&server, warn, |_| {}).unwrap();
+    let (client, _) = client.finish_keys(Some(&[0x00]), now()).unwrap();
+    assert_eq!(
+        client.key_report().outcome(Check::CertHash),
+        Some(Outcome::Failed("the CertData does not decode"))
+    );
+    let (client, _) = to_keys(
+        &server,
+        Config {
+            tier: Tier::NonProd,
+            verification: Verification::Warn(None),
+        },
+        |_| {},
+    )
+    .unwrap();
+    let (client, _) = client.finish_keys(None, now()).unwrap();
+    assert_eq!(
+        client.key_report().outcome(Check::CertHash),
+        Some(Outcome::NotChecked("no CertData"))
+    );
+}
+
+/// TASK-342: under off only the keys must be usable: keys past `exp` complete a
+/// handshake outside production, and the report still says so.
+#[test]
+fn under_off_keys_past_exp_complete_a_handshake() {
+    let mut server = Server::new();
+    *server.keys.get("exp") = V::Uint(pki::now() - 1);
+    let off = Config {
+        tier: Tier::NonProd,
+        verification: Verification::Off,
+    };
+    let (session, _) = connect(&server, off).unwrap();
+    assert!(matches!(
+        session.key_report().outcome(Check::Expiry),
+        Some(Outcome::Failed(_))
+    ));
+    assert_eq!(session.key_report().outcome(Check::CertHash), None);
+}
+
+/// A_26941: a key confirmation that opens but holds 31 or 33 bytes is another transcript.
+#[test]
+fn a_26941_a_key_confirmation_of_31_or_33_bytes_is_refused() {
+    for edit in [
+        (|hash: &mut Vec<u8>| hash.truncate(31)) as fn(&mut Vec<u8>),
+        |hash| hash.push(0),
+    ] {
+        let server = Server::new();
+        let (client, state) = to_keys(&server, enforce(&server), |_| {}).unwrap();
+        let (client, m3) = client
+            .finish_keys(Some(&server.cert_data()), now())
+            .unwrap();
+        let (m4, _) = state.answer_m3_with(&server, &m3, edit).unwrap();
+        assert_eq!(client.receive_m4(&m4).unwrap_err(), Error::Transcript);
+    }
+}
+
+/// A_26938: under enforce the certificate's validity period holds even when the host's
+/// trust configuration accepts expired certificates elsewhere.
+#[test]
+fn a_26938_an_expired_certificate_is_refused_whatever_the_trust_allows() {
+    let server = Server::with_leaf(Leaf {
+        validity: pki::expired(),
+        ..Leaf::default()
+    });
+    let config = Config {
+        tier: Tier::NonProd,
+        verification: Verification::Enforce(trust_with(&server, pki::ROLE_ZETA_GUARD, |c| {
+            c.allow_expired = true;
+        })),
+    };
+    assert_eq!(
+        refused(&server, config),
+        Some(Error::ServerKeys(Check::Validity))
+    );
+}
+
+/// A_26938, TASK-342: a production client authenticates its server: it starts only under
+/// enforce, and only with trust material ti-pki accepts for production, no TEST-ONLY root.
+#[test]
+fn a_26938_production_requires_enforce_and_production_trust() {
+    let server = Server::new();
+    for verification in [
+        Verification::Off,
+        Verification::Warn(None),
+        Verification::Warn(Some(trust(&server, pki::ROLE_ZETA_GUARD))),
+        Verification::Enforce(trust(&server, pki::ROLE_ZETA_GUARD)),
+    ] {
+        let config = Config {
+            tier: Tier::Prod,
+            verification,
+        };
+        assert!(
+            matches!(handshake::start(config), Err(Error::Config(_))),
+            "a production start was let through"
+        );
+    }
+    assert!(handshake::start(enforce(&server)).is_ok());
 }

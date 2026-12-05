@@ -27,8 +27,9 @@
 //! The server reads the plaintext as one request. A body it cannot delimit could carry a
 //! second request behind the first (RFC 9112 §6.3), and a line break in a field could add a
 //! header the caller never set. So the length is always `Content-Length`, written here from
-//! the body, and a caller's `Content-Length`, `Transfer-Encoding` or `Host`, or any
-//! control character, is refused rather than repaired.
+//! the body, and a caller's `Content-Length`, `Transfer-Encoding` or `Host`, a header that
+//! governs the connection rather than the request (RFC 9110 §7.6.1, §10.1.1, §7.8; RFC
+//! 9112 §9.6), or any control character, is refused rather than repaired.
 
 use crate::error::Error;
 
@@ -67,7 +68,7 @@ pub fn request(
         if name.is_empty() || !name.bytes().all(is_tchar) {
             return Err(Error::Framing("header name"));
         }
-        if ["content-length", "transfer-encoding", "host"]
+        if FORBIDDEN
             .iter()
             .any(|framing| name.eq_ignore_ascii_case(framing))
         {
@@ -90,6 +91,20 @@ pub fn request(
     out.extend_from_slice(body);
     Ok(out)
 }
+
+/// Headers the client writes itself, and those of the connection: the inner request has
+/// none of its own, and `Expect` or `Upgrade` would have the server answer something other
+/// than the one response the record carries.
+const FORBIDDEN: [&str; 8] = [
+    "content-length",
+    "transfer-encoding",
+    "host",
+    "connection",
+    "expect",
+    "te",
+    "trailer",
+    "upgrade",
+];
 
 /// RFC 9110 §5.6.2: a character of a token.
 fn is_tchar(b: u8) -> bool {
@@ -125,14 +140,19 @@ mod tests {
     }
 
     /// RFC 9110 §5.6.2.
-    /// doc-9 R13, RFC 9112 §6.3: the caller cannot set the framing or the host, nor smuggle
-    /// a line break into a field.
+    /// doc-9 R13, RFC 9112 §6.3: the caller cannot set the framing, the host or the
+    /// connection, nor smuggle a line break into a field.
     #[test]
     fn framing_headers_and_line_breaks_are_refused() {
         for (name, value) in [
             ("Content-Length", "5"),
             ("transfer-encoding", "chunked"),
             ("HOST", "other"),
+            ("Connection", "close"),
+            ("expect", "100-continue"),
+            ("TE", "trailers"),
+            ("Trailer", "X-A"),
+            ("Upgrade", "h2c"),
             ("X-A", "1\r\nContent-Length: 9"),
             ("X-A\r\nX-B", "1"),
             ("", "1"),

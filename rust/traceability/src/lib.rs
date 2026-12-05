@@ -277,6 +277,15 @@ pub fn references(comment: &str) -> Vec<Reference> {
                 Kind::Standard,
                 format!("ETSI {series} {a} {b}{part}"),
             ));
+        } else if *word == "FIPS"
+            && let Some(number) = words.get(i + 1)
+            && is_digits(number, 3..=3)
+        {
+            let part = part(&words, i + 2).unwrap_or_default();
+            found.push(Reference::new(
+                Kind::Standard,
+                format!("FIPS {number}{part}"),
+            ));
         } else if *word == "SP"
             && i >= 1
             && words[i - 1] == "NIST"
@@ -641,6 +650,10 @@ mod tests {
         assert_eq!(
             texts(" ETSI TS 119 612 §5.3 and NIST SP 800-56A §5.8.1"),
             ["ETSI TS 119 612 §5.3", "NIST SP 800-56A §5.8.1"]
+        );
+        assert_eq!(
+            texts(" FIPS 203 §7.2, the check; FIPS 203: ML-KEM"),
+            ["FIPS 203 §7.2", "FIPS 203"]
         );
     }
 

@@ -40,12 +40,19 @@ use server::{Channel, Server};
 
 /// Trust in the server's root, for a server with `role`.
 pub fn trust(server: &Server, role: const_oid::ObjectIdentifier) -> Trust {
+    trust_with(server, role, |_| {})
+}
+
+/// Trust in the server's root, with `edit` applied to its configuration.
+pub fn trust_with(
+    server: &Server,
+    role: const_oid::ObjectIdentifier,
+    edit: impl FnOnce(&mut TrustConfig),
+) -> Trust {
     let root = Certificate::from_der(&server.pki.root.der).unwrap();
-    Trust::new(
-        TrustConfig::for_anchor(server.pki.root.der.clone()),
-        Arc::new(TrustStore::new([root])),
-        role,
-    )
+    let mut config = TrustConfig::for_anchor(server.pki.root.der.clone());
+    edit(&mut config);
+    Trust::new(config, Arc::new(TrustStore::new([root])), role)
 }
 
 /// Enforce, with trust in the server's root and the ZETA Guard's role.

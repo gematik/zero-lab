@@ -38,7 +38,7 @@ one. A peer's lengths are errors with the code of A_26924, never panics.
 `cargo test -p ti-asl-client` runs the client against a server unit of the tests' own, in one
 process, with a PKI and OCSP responses made in the test; libasl's vectors; and the traceability
 table (`docs/traceability.md`). `just asl-zeta` runs it against a live server
-(`TI_TEST_ASL_URL`), `just fuzz-ti-asl-client` fuzzes every decoder.
+(`TI_TEST_ASL_URL`), `just fuzz-ti-asl-client` fuzzes every decoder of what a server sends.
 
 ## License
 

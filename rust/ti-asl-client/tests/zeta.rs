@@ -29,11 +29,11 @@
 //!   profile) or `http://…` for a server on the test's own machine. The handshake posts to
 //!   `<base>/ASL`.
 //! - `TI_TEST_ASL_PATH`: the path of the request sent through the channel, `/` if unset.
-//! - `TI_TEST_ASL_PU=1`: the server is a production one; otherwise records say nonPU and
-//!   carry the tracing header (A_26942).
 //!
 //! The server's keys are checked under warn without trust material: the protocol is what
 //! is proven here, the checks of A_26938 are the offline suite's. The report is printed.
+//! Warn is for test environments only, so records say nonPU and carry the tracing header
+//! (A_26942): a production server is out of this test's reach.
 //!
 //! `TI_TEST_ASL_URL=http://localhost:8080 just asl-zeta`
 
@@ -148,14 +148,9 @@ fn now() -> Timestamp {
 fn a_26937_a_handshake_and_a_request_against_a_live_server() {
     let base = std::env::var("TI_TEST_ASL_URL").expect("TI_TEST_ASL_URL names the server");
     let path = std::env::var("TI_TEST_ASL_PATH").unwrap_or_else(|_| "/".into());
-    let tier = if std::env::var("TI_TEST_ASL_PU").as_deref() == Ok("1") {
-        Tier::Prod
-    } else {
-        Tier::NonProd
-    };
     let host = Host::new(&base);
     let config = Config {
-        tier,
+        tier: Tier::NonProd,
         verification: Verification::Warn(None),
     };
 

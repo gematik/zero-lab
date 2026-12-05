@@ -47,6 +47,9 @@ use ti_pki::{
     TrustConfig, TrustStore, Validator,
 };
 
+use ti_types::Tier;
+
+use crate::error::Error;
 use crate::messages::{CertData, PublicKeys, SignedPublicKeys};
 
 /// GS-A_4446-21: the role of a ZETA Guard's certificate, `oid_zeta-guard`, which the
@@ -80,6 +83,22 @@ pub enum Check {
     Ocsp,
     /// `signature-ES256` is the certificate's signature over `signed_pub_keys`.
     Signature,
+}
+
+impl Check {
+    /// Every check, in the order the client runs them.
+    pub const ALL: [Check; 10] = [
+        Check::Expiry,
+        Check::EcdhKey,
+        Check::MlKemKey,
+        Check::CertHash,
+        Check::Validity,
+        Check::Chain,
+        Check::ComponentPki,
+        Check::Role,
+        Check::Ocsp,
+        Check::Signature,
+    ];
 }
 
 impl fmt::Display for Check {
@@ -155,6 +174,15 @@ impl KeyReport {
             .map(|(c, _)| *c)
     }
 
+    /// Under enforce: the first of [`Check::ALL`] that is missing from the report or did not
+    /// hold. Asked of every check rather than of those recorded, so that a path that
+    /// records fewer cannot pass for one where all held.
+    pub(crate) fn first_not_held(&self) -> Option<Check> {
+        Check::ALL
+            .into_iter()
+            .find(|check| self.outcome(*check) != Some(Outcome::Held))
+    }
+
     /// The format the signature verified in, if it did.
     pub fn signature_format(&self) -> Option<SignatureFormat> {
         self.signature_format
@@ -185,6 +213,14 @@ impl Trust {
             role,
         }
     }
+
+    /// ti-pki's check of the configuration for `tier`: no TEST-ONLY anchor, strict
+    /// revocation and no expired certificates in production.
+    pub(crate) fn check_tier(&self, tier: Tier) -> Result<(), Error> {
+        self.config
+            .validate(tier)
+            .map_err(|_| Error::Config("the trust material does not fit the tier"))
+    }
 }
 
 /// How the client treats the checks of A_26938 (TASK-342).
@@ -212,29 +248,47 @@ impl Verification {
     }
 }
 
+/// The CertData the host handed in, as far as it decoded.
+#[derive(Clone, Copy)]
+pub(crate) enum Fetched<'a> {
+    /// The host has none.
+    Missing,
+    /// The host's bytes are no CertData; under warn the report says so rather than that
+    /// there was none.
+    Undecodable,
+    Decoded(&'a CertData),
+}
+
 /// The checks of the certificate and the signature; the keys' own checks (`exp`, ECDH,
 /// ML-KEM) are recorded by the caller before.
 pub(crate) fn check_certificate(
     report: &mut KeyReport,
     signed: &SignedPublicKeys,
-    cert_data: Option<&CertData>,
+    cert_data: Fetched<'_>,
     trust: Option<&Trust>,
     now: Timestamp,
 ) {
-    const NO_CERT_DATA: &str = "no CertData";
-    let Some(cert_data) = cert_data else {
-        for check in [
-            Check::CertHash,
-            Check::Validity,
-            Check::Chain,
-            Check::ComponentPki,
-            Check::Role,
-            Check::Ocsp,
-            Check::Signature,
-        ] {
-            report.record(check, Outcome::NotChecked(NO_CERT_DATA));
+    let cert_data = match cert_data {
+        Fetched::Decoded(cert_data) => cert_data,
+        Fetched::Missing | Fetched::Undecodable => {
+            let outcome = if matches!(cert_data, Fetched::Missing) {
+                Outcome::NotChecked("no CertData")
+            } else {
+                Outcome::Failed("the CertData does not decode")
+            };
+            for check in [
+                Check::CertHash,
+                Check::Validity,
+                Check::Chain,
+                Check::ComponentPki,
+                Check::Role,
+                Check::Ocsp,
+                Check::Signature,
+            ] {
+                report.record(check, outcome);
+            }
+            return;
         }
-        return;
     };
 
     let hash = Sha256::digest(&cert_data.cert);
@@ -306,6 +360,9 @@ fn check_path(
         .with_type_baseline(CertificateType::FdAut);
     validator.accepted_types = vec![CertificateType::FdAut];
     validator.required_role_oids = vec![trust.role];
+    // A_26938 asks for a certificate within its validity period, whatever the host's
+    // configuration lets ti-pki accept elsewhere.
+    validator.allow_expired = false;
     // The status is the stapled response's, checked below by A_26938's own rule.
     validator.revocation = RevocationMode::Disabled;
     let Some(Ok(result)) =
@@ -423,21 +480,26 @@ fn verify_signature(
     }
     let key = p256::ecdsa::VerifyingKey::from_sec1_bytes(leaf.public_key())
         .map_err(|_| "the certificate's key is not a P-256 key")?;
-    let (parsed, format) = if signature.len() == 64 {
-        (
-            p256::ecdsa::Signature::from_slice(signature),
-            SignatureFormat::Raw,
-        )
-    } else {
-        (
-            p256::ecdsa::Signature::from_der(signature),
-            SignatureFormat::Der,
-        )
+    verify_es256(&key, message, signature)
+}
+
+/// doc-9 R5: 64 bytes are read as `r ‖ s` first; a DER signature can be 64 bytes long too,
+/// so one that does not verify as `r ‖ s` is tried as DER before it is refused.
+fn verify_es256(
+    key: &p256::ecdsa::VerifyingKey,
+    message: &[u8],
+    signature: &[u8],
+) -> Result<SignatureFormat, &'static str> {
+    let verifies = |parsed: Result<p256::ecdsa::Signature, _>| {
+        parsed.is_ok_and(|parsed| key.verify(message, &parsed).is_ok())
     };
-    let parsed = parsed.map_err(|_| "not an ES256 signature")?;
-    key.verify(message, &parsed)
-        .map(|()| format)
-        .map_err(|_| "does not verify over signed_pub_keys")
+    if signature.len() == 64 && verifies(p256::ecdsa::Signature::from_slice(signature)) {
+        return Ok(SignatureFormat::Raw);
+    }
+    if verifies(p256::ecdsa::Signature::from_der(signature)) {
+        return Ok(SignatureFormat::Der);
+    }
+    Err("not an ES256 signature that verifies over signed_pub_keys")
 }
 
 /// The keys' own checks of A_26938, which need neither certificate nor trust: `exp`
@@ -471,5 +533,59 @@ fn now_or_never<F: Future>(future: F) -> Option<F::Output> {
     match pin!(future).poll(&mut context) {
         Poll::Ready(output) => Some(output),
         Poll::Pending => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use p256::elliptic_curve::ops::Reduce;
+    use p256::elliptic_curve::point::AffineCoordinates as _;
+    use p256::{FieldBytes, ProjectivePoint, Scalar};
+
+    use super::*;
+
+    /// A_26938: under enforce a report must hold every check; one that lacks a check does
+    /// not pass for one where all held.
+    #[test]
+    fn a_26938_enforce_asks_for_every_check() {
+        let mut report = new_report();
+        record_held(&mut report, Check::Expiry);
+        assert!(report.all_held());
+        assert_eq!(report.first_gap(), None);
+        assert_eq!(report.first_not_held(), Some(Check::EcdhKey));
+        for check in Check::ALL.into_iter().skip(1) {
+            record_held(&mut report, check);
+        }
+        assert_eq!(report.first_not_held(), None);
+    }
+
+    /// doc-9 R5: a DER signature of exactly 64 bytes verifies as DER. The key is made for
+    /// the signature: Q = r⁻¹(s·R − e·G), with R chosen so that r has 32 bytes and s so
+    /// that it has 26, which makes `30 3e 02 20 r 02 1a s` 64 bytes long.
+    #[test]
+    fn doc_9_r5_a_der_signature_of_64_bytes_verifies() {
+        let message = b"signed_pub_keys";
+        let e = <Scalar as Reduce<FieldBytes>>::reduce(&Sha256::digest(message));
+        let mut s_bytes = FieldBytes::default();
+        s_bytes[6] = 0x01;
+        s_bytes[31] = 0x01;
+        let s = <Scalar as Reduce<FieldBytes>>::reduce(&s_bytes);
+        let (r_point, r) = (1u64..=64)
+            .map(|k| {
+                let point = ProjectivePoint::GENERATOR * Scalar::from(k);
+                (point, point.to_affine().x())
+            })
+            .find(|(_, x)| x[0] != 0 && x[0] < 0x80)
+            .unwrap();
+        let r_scalar = <Scalar as Reduce<FieldBytes>>::reduce(&r);
+        let q = (r_point * s - ProjectivePoint::GENERATOR * e) * r_scalar.invert().unwrap();
+        let key = p256::ecdsa::VerifyingKey::from_affine(q.to_affine()).unwrap();
+        let mut der = vec![0x30, 0x3e, 0x02, 0x20];
+        der.extend_from_slice(&r);
+        der.extend_from_slice(&[0x02, 0x1a]);
+        der.extend_from_slice(&s_bytes[6..]);
+        assert_eq!(der.len(), 64);
+        assert_eq!(verify_es256(&key, message, &der), Ok(SignatureFormat::Der));
+        assert!(verify_es256(&key, b"another message", &der).is_err());
     }
 }

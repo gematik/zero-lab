@@ -67,6 +67,8 @@ pub const MIN_RECORD_LEN: usize = HEADER_LEN + IV_LEN + 1 + TAG_LEN;
 pub const CONTENT_TYPE_RECORD: &str = "application/octet-stream";
 /// A_26942: the request header that discloses the session's keys outside production.
 pub const TRACING_HEADER: &str = "ZETA-ASL-nonPU-Tracing";
+/// A 256-bit key in padded Base64.
+const BASE64_KEY_LEN: usize = 44;
 
 /// An open ZETA/ASL channel.
 #[derive(ZeroizeOnDrop)]
@@ -241,8 +243,12 @@ impl Session {
     ///
     /// # Errors
     ///
-    /// [`Error::CounterExhausted`], [`Error::Random`].
+    /// [`Error::Framing`] for an empty plaintext, whose record would be shorter than the
+    /// 72 bytes A_26928 asks of one; [`Error::CounterExhausted`], [`Error::Random`].
     pub fn seal(&self, plaintext: &[u8]) -> Result<Sealed, Error> {
+        if plaintext.is_empty() {
+            return Err(Error::Framing("an empty request"));
+        }
         let request = Self::next(&self.request_counter)?;
         let encryption = Self::next(&self.encryption_counter)?;
         let mut record = Vec::with_capacity(MIN_RECORD_LEN + plaintext.len());
@@ -311,9 +317,16 @@ impl Session {
         match self.tier {
             Tier::Prod => None,
             Tier::NonProd => {
-                let mut value = Zeroizing::new(Base64::encode_string(self.app_c2s.as_slice()));
-                value.push(' ');
-                value.push_str(&Base64::encode_string(self.app_s2c.as_slice()));
+                // Each key is written into a wiped buffer, and the value is sized once, so
+                // that no reallocation leaves a copy of a key behind.
+                let mut value = Zeroizing::new(String::with_capacity(2 * BASE64_KEY_LEN + 1));
+                let mut buffer = Zeroizing::new([0u8; BASE64_KEY_LEN]);
+                for (i, key) in [&self.app_c2s, &self.app_s2c].into_iter().enumerate() {
+                    if i > 0 {
+                        value.push(' ');
+                    }
+                    value.push_str(Base64::encode(key.as_slice(), buffer.as_mut_slice()).ok()?);
+                }
                 Some(value)
             }
         }
@@ -339,8 +352,10 @@ mod tests {
         hex(text).try_into().unwrap()
     }
 
-    // libasl's record vectors (`client.rs`, `it_encrypts_request`, `it_decrypts_response`):
-    // the symmetric keys of a test session, no one's private key.
+    // libasl's published known-answer vectors (`client.rs`, `it_encrypts_request`,
+    // `it_decrypts_response`): the symmetric AES-256-GCM keys of a third party's test
+    // session, no private key. They stay inline because the records below are sealed under
+    // exactly these keys, the only bytes of libasl's record layer the tests can open.
     const KEY_ID: &str = "062f1873787311d017de56d12751af016cb61e5bbf4ea94d5bdbae4d7045e9ba";
     const C2S: &str = "39b357fb5ec83760a36d78a422878dbff8835efb4d22a7b0220b72c366083ffa";
     const S2C: &str = "990c4da873c114edc636dd488a2f7e287365231892c89d8c7dbf4935de98545a";
@@ -520,6 +535,30 @@ mod tests {
         }
         assert_eq!(encryption.len(), 4000);
         assert_eq!(requests, (1..=4000).collect());
+    }
+
+    /// A_26927: the first 32 bits of a record's IV are random, not fixed per session.
+    #[test]
+    fn a_26927_the_iv_starts_with_random_bits() {
+        let session = session([1; 32], [2; 32]);
+        let prefixes: HashSet<[u8; 4]> = (0..4)
+            .map(|_| {
+                let record = session.seal(b"r").unwrap().record;
+                record[HEADER_LEN..HEADER_LEN + 4].try_into().unwrap()
+            })
+            .collect();
+        assert!(prefixes.len() > 1, "{prefixes:02x?}");
+    }
+
+    /// A_26928: a record carries at least one byte of ciphertext, so an empty request is
+    /// refused rather than sealed into 71 bytes, and takes no counter.
+    #[test]
+    fn a_26928_an_empty_request_is_not_sealed() {
+        let session = session([1; 32], [2; 32]);
+        assert!(matches!(session.seal(b""), Err(Error::Framing(_))));
+        let sealed = session.seal(b"r").unwrap();
+        assert_eq!(sealed.record.len(), MIN_RECORD_LEN);
+        assert_eq!(sealed.pending, pending(1));
     }
 
     /// doc-9 R6: a spent counter ends the session's records rather than repeating one.

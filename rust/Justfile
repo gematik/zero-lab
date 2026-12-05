@@ -725,8 +725,8 @@ fuzz-ti-asl-client seconds="30":
     #!/usr/bin/env bash
     set -euo pipefail
     cd ti-asl-client/fuzz
-    for target in message1 message2 message3 message3_inner message4 signed_public_keys \
-            public_keys cert_data error_message record_header; do
+    for target in message2 message4 signed_public_keys public_keys cert_data error_message \
+            record_header; do
         mkdir -p "corpus/$target" "seeds/$target"
         cargo +{{JWZ_NIGHTLY}} fuzz run -O "$target" "corpus/$target" \
             ../../../go/epa/vau/testdata/libasl "seeds/$target" -- \

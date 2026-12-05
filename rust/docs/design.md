@@ -169,7 +169,7 @@ with `cargo fuzz tmin`; structure-aware targets with `arbitrary`.
 | ti-connector-client | `.kon` files, SOAP responses and faults, service directory |
 | ti-idpd-client, ti-directory-client | discovery document, IDP keys and challenge, redirects, token responses |
 | ti-tls | the chain a TLS server presents, under the `web` profile (`fuzz-ti-tls`) |
-| ti-asl-client | ZETA/ASL messages 1 to 4, the inner message 3, the signed and the public keys, CertData, error messages, the record header (`fuzz-ti-asl-client`) |
+| ti-asl-client | what a ZETA/ASL server sends: messages 2 and 4, the signed and the public keys, CertData, error messages, the record header (`fuzz-ti-asl-client`) |
 
 ## 8. Dependencies
 

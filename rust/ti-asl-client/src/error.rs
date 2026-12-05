@@ -358,6 +358,10 @@ pub enum Error {
     /// doc-9 R13: an inner request whose length the server could not tell.
     #[error("the inner request has no length the server can tell: {0}")]
     Framing(&'static str),
+    /// The configuration does not fit its tier: production without enforce, or trust
+    /// material ti-pki refuses for the tier.
+    #[error("the client's configuration does not fit its tier: {0}")]
+    Config(&'static str),
 }
 
 impl Error {
@@ -392,7 +396,8 @@ impl Error {
             | Error::CounterExhausted
             | Error::Random
             | Error::Primitive
-            | Error::Framing(_) => None,
+            | Error::Framing(_)
+            | Error::Config(_) => None,
         }
     }
 }

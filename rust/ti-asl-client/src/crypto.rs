@@ -105,7 +105,7 @@ pub(crate) fn mlkem_key(
 
 fn ecdh(secret: &p256::SecretKey, peer: &p256::PublicKey) -> Zeroizing<[u8; 32]> {
     let scalar = Zeroizing::new(secret.to_nonzero_scalar());
-    let shared = p256::ecdh::diffie_hellman(*scalar, peer.as_affine());
+    let shared = p256::ecdh::diffie_hellman(&*scalar, peer.as_affine());
     let mut out = Zeroizing::new([0u8; 32]);
     out.copy_from_slice(shared.raw_secret_bytes());
     out
@@ -122,9 +122,11 @@ pub(crate) struct Ephemeral {
 impl Ephemeral {
     pub(crate) fn generate() -> Result<Ephemeral, Error> {
         let ecdh = p256_key()?;
-        // FIPS 203 §7.1: the key pair from the 64-byte seed d ‖ z.
-        let seed = random::<64>()?;
-        let mlkem = DecapsulationKey::from_seed((*seed).into());
+        // FIPS 203 §7.1: the key pair from the 64-byte seed d ‖ z, drawn into the array
+        // from_seed takes, so that no unwiped copy is left behind here.
+        let mut seed = Zeroizing::new(ml_kem::Seed::default());
+        getrandom::fill(seed.as_mut_slice()).map_err(|_| Error::Random)?;
+        let mlkem = DecapsulationKey::from_seed(*seed);
         Ok(Ephemeral { ecdh, mlkem })
     }
 
@@ -150,7 +152,7 @@ impl Ephemeral {
         let kem = self
             .mlkem
             .decapsulate_slice(mlkem_ct)
-            .map_err(|_| Error::MlKemKey(KeyOf::ServerEphemeral))?;
+            .map_err(|_| Error::Primitive)?;
         ss[32..].copy_from_slice(kem.as_slice());
         let mut kem = kem;
         zeroize::Zeroize::zeroize(kem.as_mut_slice());
@@ -176,8 +178,9 @@ pub(crate) fn encapsulate(
     let ecdh_ct = point_of(&ephemeral.public_key())?;
     // FIPS 203 §6.2: the 32 random bytes m of ML-KEM.Encaps, drawn here so that a failing
     // random source is an error rather than a panic inside a generator.
-    let m = random::<32>()?;
-    let (ct, kem) = mlkem_pk.encapsulate_deterministic(&(*m).into());
+    let mut m = Zeroizing::new(ml_kem::B32::default());
+    getrandom::fill(m.as_mut_slice()).map_err(|_| Error::Random)?;
+    let (ct, kem) = mlkem_pk.encapsulate_deterministic(&m);
     ss[32..].copy_from_slice(kem.as_slice());
     let mut kem = kem;
     zeroize::Zeroize::zeroize(kem.as_mut_slice());
@@ -258,8 +261,7 @@ pub(crate) fn seal(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>, Error> {
 }
 
 /// A_26934, doc-9 R1: opens a handshake ciphertext. One shorter than an IV and a tag does
-/// not open,
-/// whatever its length (doc-8, findings 1 and 2: libasl panics there).
+/// not open, whatever its length (doc-8, findings 1 and 2: libasl panics there).
 pub(crate) fn open(
     key: &[u8; 32],
     data: &[u8],

@@ -35,7 +35,13 @@ thiserror.workspace = true
 [target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
 getrandom = { workspace = true, features = ["wasm_js"] }
 
+[features]
+# The other direction of the messages, for the tests' server and the fuzz round trips: no
+# client decodes message 1 or 3 or encodes what a server sends.
+test-util = []
+
 [dev-dependencies]
+ti-asl-client = { path = ".", features = ["test-util"] }
 traceability.workspace = true
 # The server's certificates and OCSP answers, made in the test with keys that exist only
 # while it runs.

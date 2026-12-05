@@ -74,8 +74,18 @@ pub struct Config {
 ///
 /// # Errors
 ///
-/// [`Error::Random`] when the operating system gives no randomness.
+/// [`Error::Config`] for production without [`Verification::Enforce`] or with trust
+/// material ti-pki refuses for the tier; [`Error::Random`] when the operating system gives
+/// no randomness.
 pub fn start(config: Config) -> Result<(AwaitingM2, Vec<u8>), Error> {
+    // A production client that does not authenticate its server would be one by
+    // configuration alone; off and warn are for test environments (TASK-342).
+    if config.tier == Tier::Prod && !matches!(config.verification, Verification::Enforce(_)) {
+        return Err(Error::Config("production requires enforce"));
+    }
+    if let Some(trust) = config.verification.trust() {
+        trust.check_tier(config.tier)?;
+    }
     let ephemeral = Ephemeral::generate()?;
     let (ecdh_pk, mlkem_pk) = ephemeral.public()?;
     let m1 = Message1 { ecdh_pk, mlkem_pk }.encode();
@@ -142,7 +152,7 @@ impl AwaitingM2 {
         Ok(AwaitingKeys {
             config: self.config,
             cid,
-            m1: self.m1.clone(),
+            m1: self.m1,
             m2: m2.to_vec(),
             ss_e,
             k1_c2s,
@@ -236,9 +246,14 @@ impl AwaitingKeys {
     ) -> Result<(AwaitingM4, Vec<u8>), Error> {
         let enforce = matches!(self.config.verification, Verification::Enforce(_));
         let cert_data = match cert_data.map(CertData::decode).transpose() {
-            Ok(cert_data) => cert_data,
+            Ok(cert_data) => Ok(cert_data),
             Err(e) if enforce => return Err(e),
-            Err(_) => None,
+            Err(_) => Err(()),
+        };
+        let fetched = match &cert_data {
+            Ok(Some(cert_data)) => verify::Fetched::Decoded(cert_data),
+            Ok(None) => verify::Fetched::Missing,
+            Err(()) => verify::Fetched::Undecodable,
         };
         let mut report = verify::new_report();
         verify::check_expiry(&mut report, &self.keys, now);
@@ -248,12 +263,12 @@ impl AwaitingKeys {
             verify::check_certificate(
                 &mut report,
                 &self.signed,
-                cert_data.as_ref(),
+                fetched,
                 self.config.verification.trust(),
                 now,
             );
         }
-        if enforce && let Some(check) = report.first_gap() {
+        if enforce && let Some(check) = report.first_not_held() {
             return Err(Error::ServerKeys(check));
         }
 
@@ -377,11 +392,11 @@ impl AwaitingM4 {
 mod tests {
     use super::*;
 
-    /// doc-9 R7: every state that holds a secret, and every secret it holds, wipes it when
-    /// dropped; each step consumes its state, so a step that fails drops it as one that
-    /// succeeds does.
+    /// doc-9 R7: each state that holds a secret, and the type of each secret it holds or
+    /// derives, wipes itself when dropped. That each step consumes its state, so that a
+    /// failing step drops it as a succeeding one does, the signatures of the steps show.
     #[test]
-    fn handshake_secrets_are_wiped_on_success_and_on_failure() {
+    fn handshake_state_and_secret_types_wipe_on_drop() {
         fn wipes<T: ZeroizeOnDrop>() {}
         wipes::<AwaitingKeys>();
         wipes::<AwaitingM4>();

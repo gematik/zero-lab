@@ -1981,6 +1981,7 @@ dependencies = [
  "sha2",
  "subtle",
  "thiserror",
+ "ti-asl-client",
  "ti-client",
  "ti-pki",
  "ti-types",
