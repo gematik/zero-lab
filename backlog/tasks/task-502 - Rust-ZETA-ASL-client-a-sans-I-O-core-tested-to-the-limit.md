@@ -1,10 +1,10 @@
 ---
 id: TASK-502
 title: 'Rust: ZETA/ASL client, a sans-I/O core, tested to the limit'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05 06:53'
-updated_date: '2026-12-05 16:15'
+updated_date: '2026-12-05 16:16'
 labels: []
 dependencies: []
 priority: medium
