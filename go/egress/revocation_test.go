@@ -24,7 +24,6 @@ package egress
 import (
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -88,32 +87,6 @@ func TestTLSV044ADelegatesKeyMeetsTLSV042(t *testing.T) {
 	}
 	if v := p.judge(t, respond(t, p.good(), p.ca.cert, issue(t, delegate(), p.ca, weak))); !noStatus(v) {
 		t.Fatalf("an RSA-1024 delegate: %s %q %q", v.Code, v.Detail, v.Warnings)
-	}
-}
-
-// TLSV-044: a certHash extension, which a responder of the TI adds, must name the server's certificate where
-// one is present; a response whose certHash names another gives no status.
-func TestTLSV044ACertHashWherePresentNamesTheCertificate(t *testing.T) {
-	p := newWebPKI(t)
-	certHash := func(der []byte) pkix.Extension {
-		sum := sha256.Sum256(der)
-		value, err := asn1.Marshal(struct {
-			Algorithm pkix.AlgorithmIdentifier
-			Hash      []byte
-		}{pkix.AlgorithmIdentifier{Algorithm: asn1.ObjectIdentifier{2, 16, 840, 1, 101, 3, 4, 2, 1}}, sum[:]})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pkix.Extension{Id: oidCertHash, Value: value}
-	}
-	response := p.good()
-	response.ExtraExtensions = []pkix.Extension{certHash(p.leaf.cert.Raw)}
-	if v := p.judge(t, respond(t, response, p.ca.cert, p.ca)); !hasStatus(v) {
-		t.Fatalf("the certificate's hash: %s %q %q", v.Code, v.Detail, v.Warnings)
-	}
-	response.ExtraExtensions = []pkix.Extension{certHash(p.ca.cert.Raw)}
-	if v := p.judge(t, respond(t, response, p.ca.cert, p.ca)); !noStatus(v) {
-		t.Fatalf("another certificate's hash: %s %q %q", v.Code, v.Detail, v.Warnings)
 	}
 }
 

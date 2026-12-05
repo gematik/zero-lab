@@ -21,6 +21,8 @@ Verified: `just check-changed` in go/.
 ### changed
 - `OptionsFromHost` refuses a nil environment, file reader or logger instead of failing in a handshake.
 - `NewWebVerifier` with a nil check trusts no root instead of failing.
+- An OCSP response's certHash extension is no longer checked: the TI adds it, the web profile does not ask for
+  it (TLSV-044), and the CertID already names the certificate.
 
 # Release go/dpop v1.0.0-beta.5
 

@@ -43,8 +43,6 @@ const maxStatusReuse = 24 * time.Hour
 // responderClockTolerance is the skew allowed between a delegated responder's validity and our clock.
 const responderClockTolerance = 37500 * time.Millisecond
 
-var oidCertHash = asn1.ObjectIdentifier{1, 3, 36, 8, 3, 13}
-
 // status is what a source says about the end entity, and until when it says so.
 type status struct {
 	revoked    bool
@@ -104,10 +102,10 @@ func revocation(ctx context.Context, leaf, issuer *x509.Certificate, stapled []b
 // algorithm the CertID names); when the issuer signed it, or a responder the issuer certified directly for
 // OCSP signing that is valid now (RFC 6960 §4.2.2.2) and whose key TLSV-042 admits, with an algorithm a web
 // path may carry (TLSV-023); when now lies in [thisUpdate, nextUpdate], or for a response without nextUpdate
-// within [maxStatusReuse] of thisUpdate, which then stands for its nextUpdate; and when a certHash extension,
-// where present, names leaf. golang.org/x/crypto/ocsp parses the response and finds leaf's serial; the issuer
-// hashes, the responder's authorization and the signature are checked here, as the package compares serials
-// only, admits SHA-1 signatures and asks nothing of a delegate but the issuer's signature.
+// within [maxStatusReuse] of thisUpdate, which then stands for its nextUpdate. golang.org/x/crypto/ocsp
+// parses the response and finds leaf's serial; the issuer hashes, the responder's authorization and the
+// signature are checked here, as the package compares serials only, admits SHA-1 signatures and asks
+// nothing of a delegate but the issuer's signature.
 func ocspStatus(der []byte, leaf, issuer *x509.Certificate, now time.Time) (status, bool) {
 	response, err := ocsp.ParseResponseForCert(der, leaf, nil)
 	if err != nil || response.Status == ocsp.Unknown || !certIDNamesIssuer(response.TBSResponseData, leaf, issuer) {
@@ -131,7 +129,7 @@ func ocspStatus(der []byte, leaf, issuer *x509.Certificate, now time.Time) (stat
 		// response would otherwise count at any age, an old "good" from before a revocation among them.
 		nextUpdate = response.ThisUpdate.Add(maxStatusReuse)
 	}
-	if response.ThisUpdate.After(at) || nextUpdate.Before(at) || !certHashMatches(response, leaf) {
+	if response.ThisUpdate.After(at) || nextUpdate.Before(at) {
 		return status{}, false
 	}
 	return status{revoked: response.Status == ocsp.Revoked, nextUpdate: nextUpdate}, true
@@ -210,24 +208,4 @@ func authorizedDelegate(delegate, issuer *x509.Certificate, now time.Time) bool 
 	return bytes.Equal(delegate.RawIssuer, issuer.RawSubject) && delegate.CheckSignatureFrom(issuer) == nil &&
 		slices.Contains(delegate.ExtKeyUsage, x509.ExtKeyUsageOCSPSigning) &&
 		!now.Add(responderClockTolerance).Before(delegate.NotBefore) && !now.Add(-responderClockTolerance).After(delegate.NotAfter)
-}
-
-// certHashMatches checks the TI's certHash extension where a responder adds one; the web profile does not
-// require it, but one present must name leaf, by a SHA-2 hash.
-func certHashMatches(response *ocsp.Response, leaf *x509.Certificate) bool {
-	for _, extension := range response.Extensions {
-		if !extension.Id.Equal(oidCertHash) {
-			continue
-		}
-		var value struct {
-			Algorithm pkix.AlgorithmIdentifier
-			Hash      []byte
-		}
-		if rest, err := asn1.Unmarshal(extension.Value, &value); err != nil || len(rest) > 0 {
-			return false
-		}
-		hash, known := hashes[value.Algorithm.Algorithm.String()]
-		return known && hash != crypto.SHA1 && bytes.Equal(digest(hash, leaf.Raw), value.Hash)
-	}
-	return true
 }
