@@ -57,7 +57,7 @@ task.
 | hybrid-array | 0.4.15 | fixed-size arrays of generic length for every RustCrypto type: casts, uninitialised arrays | 2026-10-29 |
 | inout | 0.2.6 | in-place in/out buffers of the block ciphers: raw pointers | 2026-10-29 |
 | itoa | 1.0.19 | integer formatting into an uninitialised buffer (serde_json) | 2026-10-29 |
-| keccak | 0.2.2 | ARMv8 SHA-3 intrinsics for Keccak-f[1600]: SHAKE and SHA-3 inside ML-KEM (ti-asl-client); approval pending, carried in with ml-kem (TASK-502) | 2026-12-05 |
+| keccak | 0.2.2 | ARMv8 SHA-3 intrinsics for Keccak-f[1600], compiled on aarch64 only: SHAKE and SHA-3 inside ML-KEM (ti-asl-client), carried in with ml-kem (TASK-502) | 2026-12-05 |
 | libc | 0.2.191 | C library declarations for getrandom and cpufeatures | 2026-10-29 |
 | memchr | 2.8.3 | SIMD byte search (serde_json, quick-xml) | 2026-10-29 |
 | num-traits | 0.2.19 | float-to-int conversion after its range check (crypto-bigint) | 2026-10-29 |
@@ -70,7 +70,7 @@ task.
 | serde_json | 1.0.154 | unchecked UTF-8 and unreachable hints in the serializer | 2026-10-29 |
 | sha1 | 0.11.0 | SHA-1 intrinsics (SHA-NI, ARMv8): OCSP CertIDs, PKCS#12 MAC and KDF | 2026-10-29 |
 | sha2 | 0.11.3 | SHA-256 and SHA-512 intrinsics and assembly | 2026-10-29 |
-| sponge-cursor | 0.1.0 | the sponge's rate as a byte view of its `u64` state (pointer casts) and unreachable hints after its bounds checks: SHAKE inside ML-KEM (ti-asl-client); approval pending, carried in with ml-kem (TASK-502) | 2026-12-05 |
+| sponge-cursor | 0.1.0 | the sponge's rate as a byte view of its `u64` state (pointer casts) and unreachable hints after its bounds checks: SHAKE inside ML-KEM (ti-asl-client), carried in with ml-kem (TASK-502) | 2026-12-05 |
 | subtle | 2.6.1 | the optimisation barrier of constant-time choices (volatile read) | 2026-10-29 |
 | unicode-ident | 1.0.27 | wasm32 only: unchecked table lookup in wasm-bindgen's support crate | 2026-10-29 |
 | wasm-bindgen | 0.2.128 | wasm32 only: JavaScript interop for Crypto.getRandomValues (getrandom) | 2026-10-29 |
