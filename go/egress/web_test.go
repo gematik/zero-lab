@@ -22,6 +22,11 @@
 package egress
 
 import (
+	"bytes"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/x509"
 	"encoding/json/v2"
 	"slices"
@@ -120,6 +125,77 @@ func TestTLSV041RSABelow3000IsPhasedOutAndBelow2048Refused(t *testing.T) {
 	} {
 		if c.key.admissible() != c.admissible || (c.key.admissible() && c.key.phasedOut()) != c.phasedOut {
 			t.Errorf("%s: admissible %v, phased out %v", c.key, c.key.admissible(), c.key.phasedOut())
+		}
+	}
+}
+
+// TLSV-023: a path through a weak signature is not taken, though only a platform verifier builds one; with
+// no other path, the server is refused.
+func TestTLSV023APathThroughAWeakSignatureIsNotTaken(t *testing.T) {
+	p := newWebPKI(t)
+	sha1CA := caTemplate(p.ca.cert.Subject.CommonName, p.now.Add(-time.Hour))
+	sha1CA.SignatureAlgorithm = x509.ECDSAWithSHA1
+	weak := []*x509.Certificate{p.leaf.cert, issue(t, sha1CA, p.root, p.ca.key).cert, p.root.cert}
+	strong := []*x509.Certificate{p.leaf.cert, p.ca.cert, p.root.cert}
+	stapled := respond(t, p.good(), p.ca.cert, p.ca)
+	for name, c := range map[string]struct {
+		paths  [][]*x509.Certificate
+		expect Code
+	}{
+		"the weak path alone":     {[][]*x509.Certificate{weak}, SignatureAlgorithmNotAllowed},
+		"a strong path beside it": {[][]*x509.Certificate{weak, strong}, Valid},
+	} {
+		if v := judgePaths(t.Context(), p.leaf.cert, c.paths, "www.web.test", stapled, p.now, nil); v.Code != c.expect {
+			t.Errorf("%s: %s %q, expected %s", name, v.Code, v.Detail, c.expect)
+		}
+	}
+}
+
+// TLSV-023 and TLSV-042: when crypto/x509 builds no path, the CA the server sent under its issuer's name is
+// asked why: a signature that does not verify, under a key TLSV-042 refuses, by a CA that may not sign
+// certificates, or with an algorithm that is insecure or unknown.
+func TestTLSV023ALinkWhoseSignatureDoesNotHoldNamesWhy(t *testing.T) {
+	p := newWebPKI(t)
+	namesake := func(change func(*x509.Certificate), key ...crypto.Signer) []byte {
+		template := caTemplate(p.ca.cert.Subject.CommonName, p.now.Add(-time.Hour))
+		if change != nil {
+			change(template)
+		}
+		return issue(t, template, p.root, key...).cert.Raw
+	}
+	p521, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// relabel is an end entity whose signature algorithm OID, inner and outer, is replaced by one of the
+	// same length; the signature no longer verifies, but the algorithm decides first.
+	relabel := func(algorithm x509.SignatureAlgorithm, from, to []byte) []byte {
+		template := serverTemplate("www.web.test", p.now.Add(-time.Hour))
+		template.SignatureAlgorithm = algorithm
+		der := issue(t, template, p.ca).cert.Raw
+		if bytes.Count(der, from) != 2 {
+			t.Fatalf("%s: the OID is not there twice", algorithm)
+		}
+		return bytes.ReplaceAll(der, from, to)
+	}
+	ecdsaSHA1 := []byte{0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x01}
+	dsaSHA1 := []byte{0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x03}
+	ecdsaSHA256 := []byte{0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02}
+	// 1.2.840.10045.4.3.9: in ANSI X9.62's ecdsa-with-SHA2 arc, with no hash assigned.
+	unassigned := []byte{0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x09}
+	noCertSign := func(ca *x509.Certificate) { ca.KeyUsage = x509.KeyUsageCRLSign }
+	for name, c := range map[string]struct {
+		chain  [][]byte
+		expect Code
+	}{
+		"another key":          {[][]byte{p.leaf.cert.Raw, namesake(nil)}, SignatureInvalid},
+		"a P-521 key":          {[][]byte{p.leaf.cert.Raw, namesake(nil, p521)}, KeyNotAdmissible},
+		"no keyCertSign":       {[][]byte{p.leaf.cert.Raw, namesake(noCertSign, p.ca.key)}, Invalid},
+		"DSA with SHA-1":       {[][]byte{relabel(x509.ECDSAWithSHA1, ecdsaSHA1, dsaSHA1), p.ca.cert.Raw}, SignatureAlgorithmNotAllowed},
+		"an unknown algorithm": {[][]byte{relabel(x509.ECDSAWithSHA256, ecdsaSHA256, unassigned), p.ca.cert.Raw}, SignatureAlgorithmNotAllowed},
+	} {
+		if v := p.check().verify(t.Context(), c.chain, "www.web.test", nil, p.now, nil); v.Code != c.expect {
+			t.Errorf("%s: %s %q, expected %s", name, v.Code, v.Detail, c.expect)
 		}
 	}
 }

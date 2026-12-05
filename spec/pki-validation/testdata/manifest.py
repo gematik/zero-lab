@@ -84,6 +84,8 @@ web("web-partial-wildcard", "web-partial", "foo.web.test", "name_mismatch", ["TL
 web("web-ip", "web-ip", "192.0.2.1", "valid", ["TLSV-024"])
 web("web-other-ip", "web-ip", "192.0.2.2", "name_mismatch", ["TLSV-024"])
 web("web-client-eku", "web-client-eku", "www.web.test", "key_usage_mismatch", ["TLSV-022"])
+web("web-key-usage-without-digital-signature", "web-key-agreement", "www.web.test", "key_usage_mismatch",
+    ["TLSV-022"], stapled=None)
 web("web-sha1", "web-sha1", "www.web.test", "signature_algorithm_not_allowed", ["TLSV-023"])
 web("web-expired", "web-expired", "www.web.test", "expired", ["TLSV-021"], stapled=None)
 web("web-revoked", "web-revoked", "www.web.test", "revoked", ["TLSV-044"], stapled="web-revoked-revoked")

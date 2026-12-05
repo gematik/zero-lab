@@ -96,6 +96,8 @@ func TestTLSV044ACRLCountsOnlyWhenItHoldsForTheCertificate(t *testing.T) {
 	const crlURL = "http://crl.web.test/ca.crl"
 	p := newWebPKI(t, func(server *x509.Certificate) { server.CRLDistributionPoints = []string{crlURL} })
 	now, day := p.now, 24*time.Hour
+	// The issuer's name on another key: only the signature tells its CRL from the issuer's.
+	namesake := issue(t, caTemplate(p.ca.cert.Subject.CommonName, now.Add(-time.Hour)), p.root)
 
 	crl := func(signer *issued, thisUpdate, nextUpdate time.Time, revoked bool, extensions ...pkix.Extension) []byte {
 		list := &x509.RevocationList{
@@ -137,18 +139,19 @@ func TestTLSV044ACRLCountsOnlyWhenItHoldsForTheCertificate(t *testing.T) {
 		der          []byte
 		counts, gone bool
 	}{
-		"good":                          {crl(p.ca, now, now.Add(day), false), true, false},
-		"revoked":                       {crl(p.ca, now, now.Add(day), true), true, true},
-		"its distribution point":        {crl(p.ca, now, now.Add(day), true, idp(crlURL, idpFlags{OnlyUser: true})), true, true},
-		"another distribution point":    {crl(p.ca, now, now.Add(day), true, idp("http://crl.web.test/other.crl", idpFlags{})), false, false},
-		"CA certificates only":          {crl(p.ca, now, now.Add(day), true, idp("", idpFlags{OnlyCA: true})), false, false},
-		"indirect":                      {crl(p.ca, now, now.Add(day), true, idp("", idpFlags{Indirect: true})), false, false},
-		"an unknown critical extension": {crl(p.ca, now, now.Add(day), true, critical(asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1}, asn1.NullRawValue)), false, false},
-		"a delta CRL":                   {crl(p.ca, now, now.Add(day), true, critical(asn1.ObjectIdentifier{2, 5, 29, 27}, 1)), false, false},
-		"past its nextUpdate":           {crl(p.ca, now.Add(-2*day), now, true), false, false},
-		"not yet issued":                {crl(p.ca, now.Add(time.Minute), now.Add(day), true), false, false},
-		"signed by the root":            {crl(p.root, now, now.Add(day), true), false, false},
-		"no CRL at all":                 {[]byte("not a CRL"), false, false},
+		"good":                           {crl(p.ca, now, now.Add(day), false), true, false},
+		"revoked":                        {crl(p.ca, now, now.Add(day), true), true, true},
+		"its distribution point":         {crl(p.ca, now, now.Add(day), true, idp(crlURL, idpFlags{OnlyUser: true})), true, true},
+		"another distribution point":     {crl(p.ca, now, now.Add(day), true, idp("http://crl.web.test/other.crl", idpFlags{})), false, false},
+		"CA certificates only":           {crl(p.ca, now, now.Add(day), true, idp("", idpFlags{OnlyCA: true})), false, false},
+		"indirect":                       {crl(p.ca, now, now.Add(day), true, idp("", idpFlags{Indirect: true})), false, false},
+		"an unknown critical extension":  {crl(p.ca, now, now.Add(day), true, critical(asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1}, asn1.NullRawValue)), false, false},
+		"a delta CRL":                    {crl(p.ca, now, now.Add(day), true, critical(asn1.ObjectIdentifier{2, 5, 29, 27}, 1)), false, false},
+		"past its nextUpdate":            {crl(p.ca, now.Add(-2*day), now, true), false, false},
+		"not yet issued":                 {crl(p.ca, now.Add(time.Minute), now.Add(day), true), false, false},
+		"signed by the root":             {crl(p.root, now, now.Add(day), true), false, false},
+		"signed under the issuer's name": {crl(namesake, now, now.Add(day), true), false, false},
+		"no CRL at all":                  {[]byte("not a CRL"), false, false},
 	} {
 		s, counts := crlStatus(tc.der, crlURL, p.leaf.cert, p.ca.cert, now)
 		if counts != tc.counts || s.revoked != tc.gone {

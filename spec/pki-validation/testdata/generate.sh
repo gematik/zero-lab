@@ -24,7 +24,7 @@
 #     ├─ web-rsa2048, web-p521             end-entity keys below the 120-bit level, or beside it
 #     ├─ web-wildcard (DNS *.web.test), web-partial (DNS f*.web.test), web-cn-only (no SAN),
 #     │  web-ip (IP 192.0.2.1)
-#     ├─ web-client-eku, web-sha1, web-expired
+#     ├─ web-client-eku, web-key-agreement (keyUsage without digitalSignature), web-sha1, web-expired
 #     ├─ web-revoked (OCSP revoked), web-crl-only (CRL only), web-crl-revoked (revoked in the CRL),
 #     │  web-no-status (neither OCSP nor CRL)
 #   web-root ── web-ca-1024 (RSA 1024) ── web-under-weak-ca
@@ -167,6 +167,14 @@ subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid:always
 authorityInfoAccess = OCSP;URI:http://ocsp.web.test/
 
+[web_key_agreement]
+keyUsage = critical, keyAgreement
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:www.web.test
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
+authorityInfoAccess = OCSP;URI:http://ocsp.web.test/
+
 [web_crl_only]
 keyUsage = critical, digitalSignature
 extendedKeyUsage = serverAuth
@@ -243,6 +251,7 @@ web_ee web-partial p256 "f*.web.test" web_partial
 web_ee web-cn-only p256 www.web.test web_cn_only
 web_ee web-ip p256 192.0.2.1 web_ip
 web_ee web-client-eku p256 www.web.test web_client_eku
+web_ee web-key-agreement p256 www.web.test web_key_agreement
 key web-sha1 p256;     cert web-sha1 www.web.test web-ca "$NOW" "$NINETY_DAYS" web -sha1
 key web-expired p256;  cert web-expired www.web.test web-ca "$PAST_FROM" "$PAST_TO" web -sha256
 web_ee web-revoked p256 www.web.test web
