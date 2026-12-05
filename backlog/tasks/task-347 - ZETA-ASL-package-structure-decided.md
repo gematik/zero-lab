@@ -1,10 +1,10 @@
 ---
 id: TASK-347
 title: 'ZETA/ASL: package structure decided'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-11-16T18:21:00Z'
-updated_date: '2026-11-30T20:18:00Z'
+updated_date: '2026-12-05 06:33'
 labels: []
 dependencies: []
 documentation:
@@ -22,11 +22,19 @@ decision-18: ASL is built in zero-lab, later. Before that, decide where it lives
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A backlog decision names the structure and the consumers, and the ASL implementation task is created from it
+- [x] #1 A backlog decision names the structure and the consumers, and the ASL implementation task is created from it
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-11-30: doc-8 reviews gematik's libasl (ngx_pep 2.0.2) against go/epa/vau and is a further input. For the structure: libasl's defects (a peer's wrong length panics, RNG state copied by fork, no ML-KEM key check, trust left to a callback, lenient CBOR) speak against binding to it; an ASL server needs the handshake as a unit without the HTTP client, which go/epa/vau does not offer today (options b and c give that, a does not). The list 'What the ASL implementation takes from this' in doc-8 goes into the implementation task.
+
+2026-12-05: decided by the maintainer: go/asl, a module of its own; ePA's profile stays in go/epa where possible; the ePA migration later (TASK-501). decision-26.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+decision-26: ZETA/ASL lives in its own module go/asl, its protocol core taking a profile; ePA's VAU profile stays in go/epa and moves onto that core later (TASK-501). TASK-456 implements go/asl.
+<!-- SECTION:FINAL_SUMMARY:END -->

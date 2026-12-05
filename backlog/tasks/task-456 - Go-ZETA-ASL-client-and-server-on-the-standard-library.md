@@ -4,7 +4,7 @@ title: 'Go: ZETA/ASL client and server on the standard library'
 status: To Do
 assignee: []
 created_date: '2026-11-30T20:21:00Z'
-updated_date: '2026-12-02 20:51'
+updated_date: '2026-12-05 06:33'
 labels:
   - go
   - security
@@ -49,4 +49,6 @@ decision-18: ZETA/ASL (gemSpec_Krypt chapter 7) is implemented in zero-lab, in t
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-02: blocked on the package decision of TASK-347 (decision-18: ASL later).
+
+2026-12-05: unblocked by decision-26 (TASK-347): the module is go/asl, standard library plus the strict CBOR of go/epa/vau's codec, nothing of go/epa; its protocol core takes a profile so that ePA's VAU can move onto it later (TASK-501). #11 holds as long as go/epa is not touched.
 <!-- SECTION:NOTES:END -->
