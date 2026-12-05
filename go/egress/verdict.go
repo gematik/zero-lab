@@ -26,33 +26,21 @@ import "time"
 // Code is a result code of spec/pki-validation's web profile, by its snake_case name.
 type Code string
 
-// The codes.
+// The codes, each with the rule that gives it.
 const (
-	// Valid: the server may be trusted.
-	Valid Code = "valid"
-	// ChainIncomplete (TLSV-020).
-	ChainIncomplete Code = "chain_incomplete"
-	// NotYetValid (TLSV-021).
-	NotYetValid Code = "not_yet_valid"
-	// Expired (TLSV-021).
-	Expired Code = "expired"
-	// KeyUsageMismatch (TLSV-022).
-	KeyUsageMismatch Code = "key_usage_mismatch"
-	// SignatureAlgorithmNotAllowed (TLSV-023).
-	SignatureAlgorithmNotAllowed Code = "signature_algorithm_not_allowed"
-	// SignatureInvalid (TLSV-023).
-	SignatureInvalid Code = "signature_invalid"
-	// NameMismatch (TLSV-024, TLSV-043).
-	NameMismatch Code = "name_mismatch"
-	// KeyNotAdmissible (TLSV-041, TLSV-042).
-	KeyNotAdmissible Code = "key_not_admissible"
-	// UnrecognizedCriticalExtension (PATH-004).
-	UnrecognizedCriticalExtension Code = "unrecognized_critical_extension"
-	// Revoked (TLSV-044).
-	Revoked Code = "revoked"
-	// ValidityTooLong (TLSV-045).
-	ValidityTooLong Code = "validity_too_long"
-	// Invalid: a finding the spec has no code of its own for.
+	Valid                         Code = "valid"
+	ChainIncomplete               Code = "chain_incomplete"                // TLSV-020
+	NotYetValid                   Code = "not_yet_valid"                   // TLSV-021
+	Expired                       Code = "expired"                         // TLSV-021
+	KeyUsageMismatch              Code = "key_usage_mismatch"              // TLSV-022
+	SignatureAlgorithmNotAllowed  Code = "signature_algorithm_not_allowed" // TLSV-023
+	SignatureInvalid              Code = "signature_invalid"               // TLSV-023
+	NameMismatch                  Code = "name_mismatch"                   // TLSV-024, TLSV-043
+	KeyNotAdmissible              Code = "key_not_admissible"              // TLSV-041, TLSV-042
+	UnrecognizedCriticalExtension Code = "unrecognized_critical_extension" // PATH-004
+	Revoked                       Code = "revoked"                         // TLSV-044
+	ValidityTooLong               Code = "validity_too_long"               // TLSV-045
+	// Invalid is a finding the spec has no code of its own for.
 	Invalid Code = "invalid"
 )
 
@@ -87,12 +75,11 @@ func refuse(code Code, detail string) Verdict {
 	return Verdict{Code: code, Detail: detail}
 }
 
-// RefusedError is how a configuration of this package ends a handshake whose server was refused; crypto/tls
-// sends the fatal alert (TLSV-002).
-type RefusedError struct {
-	Verdict Verdict
+// refusedError ends a handshake whose server was refused; crypto/tls sends the fatal alert (TLSV-002).
+type refusedError struct {
+	verdict Verdict
 }
 
-func (e *RefusedError) Error() string {
-	return "egress: server refused: " + string(e.Verdict.Code) + ": " + e.Verdict.Detail
+func (e *refusedError) Error() string {
+	return "egress: server refused: " + string(e.verdict.Code) + ": " + e.verdict.Detail
 }

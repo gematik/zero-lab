@@ -24,32 +24,38 @@
 // external host. The TI's own PKI is tipki's; this package depends on none of it, as the internet profile is
 // hardened apart from the TI's.
 //
+// A server builds its options from its configuration and hands the client to every library that fetches
+// from the internet:
+//
+//	opts, err := egress.OptionsFromHost(os.Getenv, os.ReadFile, egress.HostVariables("PEP"), logger)
+//	logger.Info("egress", "options", opts)
+//	client, err := egress.NewClient(30*time.Second, opts)
+//
+// The egress client ([NewClient]) goes out over https, and over plain http only for a request marked
+// [SelfVerifying]: OCSP, CRLs and the TSL, which prove themselves by their signatures; such a request follows
+// no redirect. A forward proxy comes from HTTPS_PROXY, HTTP_PROXY and NO_PROXY, its credentials from a file;
+// https passes it by CONNECT, so TLS ends at the origin and no CA of the proxy is accepted. [NewTransport] is
+// the same verification without the rule for plain http and without the proxy, for a peer of the deployment
+// the host configured itself.
+//
 // The host owns the transport and this package owns trust: the host dials and chooses the profile of each
-// endpoint (TLSV-001); the package builds the tls.Config whose VerifyConnection decides. [WebVerifier] runs
-// [WebCheck] over the system's roots ([SystemWebCheck]); crypto/tls verifies the path as well, and
-// VerifyConnection adds the profile's keys, name, validity period and revocation (stapled OCSP, the OCSP
-// responder, the CRL) through a [Fetcher] the host supplies.
+// endpoint (TLSV-001); the package builds the tls.Config whose VerifyConnection decides. crypto/tls verifies
+// the path against the system's roots, and VerifyConnection adds the profile's keys, name, validity period
+// and revocation: the stapled OCSP response, the OCSP responder, the CRL. The OCSP and the CRL fetches of a
+// handshake each have their share of time ([Options.OCSPTimeout], [Options.CRLTimeout]); the transport's TLS
+// handshake timeout covers both.
 //
 // Two rules deviate from gemSpec_Krypt, as spec/pki-validation's Deviations record: an end entity with RSA
 // 2048 to 2999 bits is accepted with the warning [WarningKeyPhasedOut] (A_28976 asks for 3000), and a server
 // whose revocation status no source gives is accepted with [WarningRevocationUnavailable] (A_27857-02
-// requires one); a revoked status still refuses. [Verdict.Warnings] carries them. A host that needs the
-// strict rules calls [WebVerifier.Verify] from its own VerifyConnection and refuses a verdict with either
-// warning.
-//
-// The egress client ([NewClient]) goes out over https, and over plain http only for a request marked
-// [SelfVerifying]: OCSP, CRLs and the TSL, which prove themselves by their signatures. [NewTransport] is the
-// same verification without that rule, for a peer of the deployment the host configured itself.
-//
-//	client, err := egress.NewClient(30*time.Second, egress.Options{})
+// requires one); a revoked status still refuses. [Options.Observe] hears every verdict with its warnings, and
+// the options of [OptionsFromHost] log them. A host that needs the strict rules builds a [WebVerifier] of its
+// own ([SystemWebCheck], [NewHTTPFetcher]), calls [WebVerifier.Verify] from its VerifyConnection after the one
+// of [WebVerifier.ClientConfig], and refuses a verdict with either warning.
 //
 // Accepted verdicts are reused for the same chain and host until the earliest of notAfter, the status's
-// nextUpdate and [MaxStatusReuse] (TLSV-050, TLSV-051): at most [DefaultCacheSize] of them unless configured,
-// with their warnings; refusals never, nor a verdict that rests on no revocation status.
-//
-// The OCSP and the CRL fetches of a handshake each have their share of time ([Options.OCSPTimeout],
-// [Options.CRLTimeout]); [NewTransport]'s TLS handshake timeout covers both. The fetches follow no redirect.
-// [Options.Observe] hears every verdict, so that the host sees the warnings of the servers it accepted.
+// nextUpdate and 24 hours (TLSV-050, TLSV-051), at most 1024 of them, with their warnings; refusals never,
+// nor a verdict that rests on no revocation status.
 //
 // Where crypto/tls cannot do what spec/pki-validation/testdata/handshake.json lists:
 //

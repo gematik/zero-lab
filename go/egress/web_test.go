@@ -23,6 +23,7 @@ package egress
 
 import (
 	"crypto/x509"
+	"encoding/json/v2"
 	"slices"
 	"testing"
 	"time"
@@ -32,10 +33,36 @@ import (
 // TLSV-045: every web case of the corpus ends in the code it expects, with the case's root standing in for
 // the system store and its OCSP answer and CRL as the network.
 func TestTLSV040TheWebCasesAreJudgedAsTheCorpusSays(t *testing.T) {
-	m := readManifest(t)
+	var manifest struct {
+		Trust map[string]struct {
+			Profile string   `json:"profile"`
+			Roots   []string `json:"roots"`
+		} `json:"trust"`
+		Cases []struct {
+			Name          string   `json:"name"`
+			Trust         string   `json:"trust"`
+			Chain         []string `json:"chain"`
+			Host          string   `json:"host"`
+			At            string   `json:"at"`
+			StapledOCSP   *string  `json:"stapled_ocsp"`
+			ResponderOCSP *string  `json:"responder_ocsp"`
+			CRL           *string  `json:"crl"`
+			Expect        string   `json:"expect"`
+			Warnings      []string `json:"warnings"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(corpusFile(t, "manifest.json"), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	optional := func(name *string) []byte {
+		if name == nil {
+			return nil
+		}
+		return corpusFile(t, *name)
+	}
 	judged := 0
-	for _, c := range m.Cases {
-		trust := m.Trust[c.Trust]
+	for _, c := range manifest.Cases {
+		trust := manifest.Trust[c.Trust]
 		if trust.Profile != "web" {
 			continue
 		}
@@ -46,16 +73,15 @@ func TestTLSV040TheWebCasesAreJudgedAsTheCorpusSays(t *testing.T) {
 				t.Fatal(err)
 			}
 			var roots []*x509.Certificate
-			for _, root := range trust.Roots {
-				roots = append(roots, corpusCert(t, root))
+			for _, der := range corpusChain(t, trust.Roots...) {
+				root, err := x509.ParseCertificate(der)
+				if err != nil {
+					t.Fatal(err)
+				}
+				roots = append(roots, root)
 			}
-			check := NewWebCheck(roots)
-			var chain [][]byte
-			for _, name := range c.Chain {
-				chain = append(chain, corpusDER(t, name))
-			}
-			fetch := &network{ocsp: optionalFile(t, c.ResponderOCSP), crl: optionalFile(t, c.CRL)}
-			verdict := check.Verify(t.Context(), chain, c.Host, optionalFile(t, c.StapledOCSP), when, fetch)
+			fetch := &network{ocsp: optional(c.ResponderOCSP), crl: optional(c.CRL)}
+			verdict := NewWebCheck(roots).verify(t.Context(), corpusChain(t, c.Chain...), c.Host, optional(c.StapledOCSP), when, fetch)
 			if string(verdict.Code) != c.Expect {
 				t.Errorf("code %s, expected %s: %s", verdict.Code, c.Expect, verdict.Detail)
 			}
@@ -71,5 +97,29 @@ func TestTLSV040TheWebCasesAreJudgedAsTheCorpusSays(t *testing.T) {
 	}
 	if judged < 20 {
 		t.Fatalf("only %d web cases", judged)
+	}
+}
+
+// TLSV-041: RSA from 3000 bits is admitted, 2048 to 2999 bits phased out, anything smaller refused;
+// TLSV-042's CA floor is the same 2048.
+func TestTLSV041RSABelow3000IsPhasedOutAndBelow2048Refused(t *testing.T) {
+	for _, c := range []struct {
+		key                   key
+		admissible, phasedOut bool
+	}{
+		{key{bits: 1024}, false, false},
+		{key{bits: 2047}, false, false},
+		{key{bits: 2048}, true, true},
+		{key{bits: 2999}, true, true},
+		{key{bits: 3000}, true, false},
+		{key{bits: 4096}, true, false},
+		{key{curve: "P-256"}, true, false},
+		{key{curve: "P-384"}, true, false},
+		{key{curve: "P-521"}, false, false},
+		{key{}, false, false},
+	} {
+		if c.key.admissible() != c.admissible || (c.key.admissible() && c.key.phasedOut()) != c.phasedOut {
+			t.Errorf("%s: admissible %v, phased out %v", c.key, c.key.admissible(), c.key.phasedOut())
+		}
 	}
 }

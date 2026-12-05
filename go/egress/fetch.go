@@ -32,8 +32,8 @@ import (
 )
 
 // Fetcher is what a check asks of the network: an OCSP responder or a CRL host. The host performs it with
-// its own client, proxy and timeouts; this package opens no connection itself. An error is "did not
-// answer", which the checks treat as no source.
+// its own client, proxy and timeouts; the checks open no connection themselves. An error is "did not
+// answer", which the checks treat as no source, as they do a nil Fetcher.
 type Fetcher interface {
 	// OCSP POSTs the DER request to the responder at url and returns its DER response.
 	OCSP(ctx context.Context, url string, request []byte) ([]byte, error)
@@ -41,71 +41,36 @@ type Fetcher interface {
 	CRL(ctx context.Context, url string) ([]byte, error)
 }
 
-// ErrOffline is what [Offline] answers.
-var ErrOffline = errors.New("egress: offline: no revocation source is reachable")
-
-// Offline is a [Fetcher] that never answers: every revocation source is down.
-type Offline struct{}
-
-// OCSP implements [Fetcher].
-func (Offline) OCSP(context.Context, string, []byte) ([]byte, error) { return nil, ErrOffline }
-
-// CRL implements [Fetcher].
-func (Offline) CRL(context.Context, string) ([]byte, error) { return nil, ErrOffline }
-
-// The body limits of [HTTPFetcher]: an OCSP response is a few kilobytes even with a delegate's
-// certificate, while a public CA's CRL can run to megabytes.
+// The body limits of the fetches: an OCSP response is a few kilobytes even with a delegate's certificate,
+// while a public CA's CRL can run to megabytes.
 const (
-	DefaultMaxOCSPBytes = 64 << 10
-	DefaultMaxCRLBytes  = 16 << 20
+	maxOCSPBytes = 64 << 10
+	maxCRLBytes  = 16 << 20
 )
 
-// HTTPFetcher is a [Fetcher] over the host's *http.Client. OCSP and CRLs are published over plain HTTP;
-// the answers prove themselves by their signatures, so its requests are marked [SelfVerifying] and the egress
-// client of [NewClient] lets them through. Only http and https URLs are fetched, and no redirect is followed.
-type HTTPFetcher struct {
-	// Client carries every request; nil fails every request, as no default client is used.
-	Client *http.Client
-	// MaxOCSPBytes and MaxCRLBytes bound a response body; zero means the defaults.
-	MaxOCSPBytes int64
-	MaxCRLBytes  int64
+type httpFetcher struct {
+	client          *http.Client
+	maxOCSP, maxCRL int64
 }
 
-// NewHTTPFetcher is the fetcher over client with the default limits.
-func NewHTTPFetcher(client *http.Client) *HTTPFetcher {
-	return &HTTPFetcher{Client: client}
+// NewHTTPFetcher is a [Fetcher] over the host's client; a nil client fails every fetch, as no default client
+// is used. OCSP and CRLs are published over plain HTTP and prove themselves by their signatures, so its
+// requests are marked [SelfVerifying] and the egress client of [NewClient] lets them through. Only http and
+// https URLs are fetched, no redirect is followed, and an answer is read up to 64 KiB (OCSP) or 16 MiB (CRL).
+func NewHTTPFetcher(client *http.Client) Fetcher {
+	return &httpFetcher{client: client, maxOCSP: maxOCSPBytes, maxCRL: maxCRLBytes}
 }
 
-// OCSP implements [Fetcher].
-func (f *HTTPFetcher) OCSP(ctx context.Context, url string, request []byte) ([]byte, error) {
-	limit := f.MaxOCSPBytes
-	if limit <= 0 {
-		limit = DefaultMaxOCSPBytes
-	}
-	req, err := f.request(ctx, http.MethodPost, url, request)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/ocsp-request")
-	req.Header.Set("Accept", "application/ocsp-response")
-	return f.do(req, limit)
+func (f *httpFetcher) OCSP(ctx context.Context, url string, request []byte) ([]byte, error) {
+	return f.fetch(ctx, http.MethodPost, url, request, f.maxOCSP)
 }
 
-// CRL implements [Fetcher].
-func (f *HTTPFetcher) CRL(ctx context.Context, url string) ([]byte, error) {
-	limit := f.MaxCRLBytes
-	if limit <= 0 {
-		limit = DefaultMaxCRLBytes
-	}
-	req, err := f.request(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	return f.do(req, limit)
+func (f *httpFetcher) CRL(ctx context.Context, url string) ([]byte, error) {
+	return f.fetch(ctx, http.MethodGet, url, nil, f.maxCRL)
 }
 
-func (f *HTTPFetcher) request(ctx context.Context, method, target string, body []byte) (*http.Request, error) {
-	if f.Client == nil {
+func (f *httpFetcher) fetch(ctx context.Context, method, target string, body []byte, limit int64) ([]byte, error) {
+	if f.client == nil {
 		return nil, errors.New("egress: no HTTP client")
 	}
 	parsed, err := url.Parse(target)
@@ -115,33 +80,33 @@ func (f *HTTPFetcher) request(ctx context.Context, method, target string, body [
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return nil, fmt.Errorf("egress: %q: only http and https are fetched", target)
 	}
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
+	request, err := http.NewRequestWithContext(SelfVerifying(ctx), method, target, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
 	}
-	return http.NewRequestWithContext(SelfVerifying(ctx), method, target, reader)
-}
-
-func (f *HTTPFetcher) do(req *http.Request, limit int64) ([]byte, error) {
+	if method == http.MethodPost {
+		request.Header.Set("Content-Type", "application/ocsp-request")
+		request.Header.Set("Accept", "application/ocsp-response")
+	}
 	// No redirect is followed, whatever the host's client would do (servers.md rules 2 and 30): the fetches
 	// are plain http, so whoever is on the path could send them on to loopback or a private range. A 3xx is
 	// an answer other than 200 and gives no status.
-	client := *f.Client
+	client := *f.client
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	response, err := client.Do(req)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("egress: %s answered %d", req.URL, response.StatusCode)
+		return nil, fmt.Errorf("egress: %s answered %d", request.URL, response.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	answer, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(body)) > limit {
-		return nil, fmt.Errorf("egress: %s answered more than %d bytes", req.URL, limit)
+	if int64(len(answer)) > limit {
+		return nil, fmt.Errorf("egress: %s answered more than %d bytes", request.URL, limit)
 	}
-	return body, nil
+	return answer, nil
 }

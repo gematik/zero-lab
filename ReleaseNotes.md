@@ -1,5 +1,27 @@
 # Release Notes
 
+# Release go/egress v0.3.0
+
+go/egress reduced to what its hosts and the rules need (TASK-503). No rule of the web profile, of revocation, of
+redirects or of the forward proxy changed, and zero-epa, zero-pep-proxy, zero-pdp, zaddy and idpd build unchanged.
+Verified: `just check-changed` in go/.
+
+### removed
+- The forward proxy's own API: `Proxy`, `ProxyFromEnv`, `ProxyFromHost`, `ParseProxyCredentials`, `ErrProxy` and
+  `Options.Proxy`. `OptionsFromHost` is the one source of a proxy (servers.md rule 30), and `Options` reports it.
+- `RevocationTimeoutsFromHost`, `MaxRevocationTimeout` and `LogVerdicts`, which `OptionsFromHost` applies; the
+  defaults and limits `DefaultOCSPTimeout`, `DefaultCRLTimeout`, `DefaultCacheSize`, `DefaultMaxOCSPBytes`,
+  `DefaultMaxCRLBytes`, `MaxValidity` and `MaxStatusReuse`, which are the profile's and now constants inside.
+- `Options.CacheSize`: a verifier keeps up to 1024 accepted verdicts.
+- `WebCheck.Verify`: `WebVerifier.Verify` is the one entry point that returns a verdict with its warnings.
+- `Offline` and `ErrOffline`: a nil `Fetcher` is a verifier without revocation sources.
+- `HTTPFetcher` with its fields: `NewHTTPFetcher` returns a `Fetcher` with the limits of 64 KiB and 16 MiB.
+- `ErrPlainHTTP`, `ErrRedirected` and `RefusedError`: the errors keep their messages, no caller told them apart.
+
+### changed
+- `OptionsFromHost` refuses a nil environment, file reader or logger instead of failing in a handshake.
+- `NewWebVerifier` with a nil check trusts no root instead of failing.
+
 # Release go/dpop v1.0.0-beta.5
 
 ### added

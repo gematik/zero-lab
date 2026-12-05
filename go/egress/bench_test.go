@@ -21,38 +21,28 @@
 
 package egress
 
-import (
-	"crypto/x509"
-	"testing"
-)
+import "testing"
 
 // The benchmarks `just tls-bench` holds to their budgets: a verification under the web profile on the
-// corpus's chains with their OCSP answers stapled, so no network takes part. Cold is a fresh verifier per
+// corpus's chain with its OCSP answer stapled, so no network takes part. Cold is a fresh verifier per
 // handshake; cached is the same chain and host again.
 
-func benchWeb(b *testing.B) (func(Options) *WebVerifier, [][]byte, []byte) {
-	b.Helper()
-	check := NewWebCheck([]*x509.Certificate{corpusCert(b, "web-root.pem")})
-	verifier := func(opts Options) *WebVerifier { return NewWebVerifier(check, Offline{}, opts) }
-	return verifier, [][]byte{corpusDER(b, "web-p256.pem"), corpusDER(b, "web-ca.pem")}, corpusFile(b, "ocsp/web-p256-good.der")
-}
-
 func BenchmarkWebCold(b *testing.B) {
-	verifier, chain, stapled := benchWeb(b)
-	v := verifier(Options{CacheSize: -1})
+	check, chain, stapled := corpusCheck(b), corpusChain(b, "web-p256.pem", "web-ca.pem"), corpusFile(b, "ocsp/web-p256-good.der")
 	for b.Loop() {
-		if verdict := v.Verify(b.Context(), chain, "www.web.test", stapled, at); !verdict.Valid() {
+		verdict := NewWebVerifier(check, nil, Options{}).Verify(b.Context(), chain, "www.web.test", stapled, at)
+		if !verdict.Valid() {
 			b.Fatal(verdict.Code, verdict.Detail)
 		}
 	}
 }
 
 func BenchmarkWebCached(b *testing.B) {
-	verifier, chain, stapled := benchWeb(b)
-	v := verifier(Options{})
-	v.Verify(b.Context(), chain, "www.web.test", stapled, at)
+	chain, stapled := corpusChain(b, "web-p256.pem", "web-ca.pem"), corpusFile(b, "ocsp/web-p256-good.der")
+	verifier := NewWebVerifier(corpusCheck(b), nil, Options{})
+	verifier.Verify(b.Context(), chain, "www.web.test", stapled, at)
 	for b.Loop() {
-		if verdict := v.Verify(b.Context(), chain, "www.web.test", stapled, at); verdict.Detail != "reused" {
+		if verdict := verifier.Verify(b.Context(), chain, "www.web.test", stapled, at); verdict.Detail != "reused" {
 			b.Fatal(verdict.Code, verdict.Detail)
 		}
 	}
