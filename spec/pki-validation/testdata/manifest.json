@@ -755,6 +755,24 @@
    ]
   },
   {
+   "name": "web-key-usage-without-digital-signature",
+   "trust": "web",
+   "chain": [
+    "web-key-agreement.pem",
+    "web-ca.pem"
+   ],
+   "host": "www.web.test",
+   "at": "2026-01-01T00:00:00Z",
+   "stapled_ocsp": null,
+   "responder_ocsp": null,
+   "crl": null,
+   "expect": "key_usage_mismatch",
+   "warnings": [],
+   "rules": [
+    "TLSV-022"
+   ]
+  },
+  {
    "name": "web-sha1",
    "trust": "web",
    "chain": [

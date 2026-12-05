@@ -70,11 +70,6 @@ func SystemWebCheck() (*WebCheck, error) {
 // verify judges the server that presented chain (DER, end entity first) for a connection to host, at now,
 // with the OCSP response it stapled, nil if none; fetch reaches its responder and CRL host, asked only about
 // a server that passed everything else.
-//
-// crypto/x509 may build several paths. TLSV-023 and TLSV-042 depend on the path, the other rules on the end
-// entity alone: the first path without a weak signature and whose CAs' keys are admissible is taken, and
-// its first CA below the anchor is the issuer revocation asks about. When no path qualifies, the first
-// path's finding is the result.
 func (c *WebCheck) verify(ctx context.Context, chain [][]byte, host string, stapled []byte, now time.Time, fetch Fetcher) Verdict {
 	if len(chain) == 0 {
 		return refuse(ChainIncomplete, "the server sent no certificate")
@@ -101,6 +96,17 @@ func (c *WebCheck) verify(ctx context.Context, chain [][]byte, host string, stap
 	if err != nil {
 		return pathRefusal(err, leaf, sent, c.roots, now)
 	}
+	return judgePaths(ctx, leaf, paths, host, stapled, now, fetch)
+}
+
+// judgePaths judges leaf over the paths crypto/x509 built for it, each from leaf to an anchor.
+//
+// TLSV-023 and TLSV-042 depend on the path, the other rules on the end entity alone: the first path without
+// a weak signature and whose CAs' keys are admissible is taken, and its first CA below the anchor is the
+// issuer revocation asks about. When no path qualifies, the first path's finding is the result. crypto/x509
+// refuses a weak signature while it builds a path, but over SystemWebCheck's roots on macOS and Windows it
+// takes the platform verifier's paths, whose policy on signatures is the platform's.
+func judgePaths(ctx context.Context, leaf *x509.Certificate, paths [][]*x509.Certificate, host string, stapled []byte, now time.Time, fetch Fetcher) Verdict {
 	firstWeak := ""
 	paths = slices.DeleteFunc(paths, func(path []*x509.Certificate) bool {
 		weak := weakIn(path)
