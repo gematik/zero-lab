@@ -14,11 +14,14 @@ Two facts weigh against (a). go/epa is also a command and requires cobra, yaml a
 
 ZETA/ASL is a module of its own, `go/asl`: the handshake, the channel and the messages, client and server, without a listener and with thin HTTP adapters (doc-9 R4). It requires the standard library and the strict CBOR of go/epa/vau's codec, nothing of go/epa.
 
-Where it can be done without a second implementation, go/asl is written so that the protocol core takes a profile, and ePA's VAU profile stays in go/epa: go/epa later moves its VAU onto go/asl's core with its profile in go/epa (TASK-501). Until then go/epa/vau is unchanged; that migration is not part of the ASL implementation (TASK-456).
+go/asl's protocol core takes a profile, and ePA's VAU profile stays in go/epa: go/epa moves its VAU onto go/asl's core with its profile in go/epa, unchanged on the wire.
+
+Amended 2026-12-05 by the maintainer: Go is the server, Rust the client. go/asl carries the server, and a client only as far as its tests and go/epa's VAU need one; the client for deployments is a Rust crate, a sans-I/O core whose host owns the transport. One task carries all three parts (TASK-456, which took in TASK-501).
 
 ## Consequences
 
 - ZETA servers and clients import go/asl alone; go/epa's command dependencies stay out of their builds.
-- The ASL implementation does not touch ePA on the wire (TASK-456 #11 holds trivially until TASK-501).
-- Until TASK-501 the protocol core exists twice, go/epa/vau and go/asl; the duplicate is named and has its task.
+- ePA's VAU stays unchanged on the wire through the move, shown by go/epa's tests and a live ePA connect.
+- Until the move the protocol core exists twice, go/epa/vau and go/asl; TASK-456 removes the duplicate.
+- The protocol exists in two languages, Go and Rust; a shared vector corpus (spec/asl) and an interop matrix with libasl keep them in step.
 - go/asl gets its AGENTS.md row, its fuzz targets and its place in the base-library checks of go/Justfile when it is created.

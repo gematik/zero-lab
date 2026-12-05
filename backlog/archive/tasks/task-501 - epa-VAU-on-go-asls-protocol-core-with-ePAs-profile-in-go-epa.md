@@ -4,6 +4,7 @@ title: 'epa: VAU on go/asl''s protocol core, with ePA''s profile in go/epa'
 status: To Do
 assignee: []
 created_date: '2026-12-05 06:33'
+updated_date: '2026-12-05 06:39'
 labels: []
 dependencies: []
 priority: low
@@ -21,3 +22,9 @@ decision-26: ZETA/ASL lives in go/asl, written so that its protocol core takes a
 - [ ] #1 go/epa/vau speaks VAU through go/asl's core with its profile in go/epa; the duplicate core is removed
 - [ ] #2 ePA VAU is unchanged on the wire: the tests of go/epa pass and a live ePA connect passes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-05: merged into TASK-456 by the maintainer (its ACs #14, #15).
+<!-- SECTION:NOTES:END -->
