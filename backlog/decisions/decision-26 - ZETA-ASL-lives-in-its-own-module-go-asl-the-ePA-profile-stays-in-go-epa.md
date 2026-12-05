@@ -25,3 +25,7 @@ Amended 2026-12-05 by the maintainer: Go is the server, Rust the client. go/asl 
 - Until the move the protocol core exists twice, go/epa/vau and go/asl; TASK-456 removes the duplicate.
 - The protocol exists in two languages, Go and Rust; a shared vector corpus (spec/asl) and an interop matrix with libasl keep them in step.
 - go/asl gets its AGENTS.md row, its fuzz targets and its place in the base-library checks of go/Justfile when it is created.
+
+## Amendment 2026-12-05: only the Rust client
+
+The maintainer: the new zeta-authserver already carries ASL. zero-lab therefore builds no ASL server and no module go/asl, and go/epa's VAU stays as it is. What remains is the ASL client in Rust, a sans-I/O core in a crate of its own (TASK-502). TASK-456 and TASK-501 are archived. The sections above describe the structure that was decided before this amendment and is not built.

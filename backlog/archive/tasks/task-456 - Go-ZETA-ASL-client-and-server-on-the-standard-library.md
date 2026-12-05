@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-30T20:21:00Z'
-updated_date: '2026-12-05 06:42'
+updated_date: '2026-12-05 06:53'
 labels:
   - go
   - security
@@ -67,4 +67,6 @@ Tested to the limit, by the maintainer's word: every requirement in both languag
 2026-12-05: unblocked by decision-26 (TASK-347): the module is go/asl, standard library plus the strict CBOR of go/epa/vau's codec, nothing of go/epa; its protocol core takes a profile so that ePA's VAU can move onto it later (TASK-501). #11 holds as long as go/epa is not touched.
 
 2026-12-05: ML-KEM for the Rust client: RustCrypto ml-kem (0.3.4), by the maintainer, in line with the RustCrypto stack already in the tree (p256, aes-gcm, hkdf). libasl uses Cryspen's libcrux-ml-kem 0.0.9 (formally verified, 0.0.x, unsafe SIMD paths) and does not call its validate_public_key; interop is FIPS 203 and shown by the matrix. The Go server uses crypto/mlkem. CBOR in both languages still to be decided.
+
+2026-12-05: stopped by the maintainer: the new zeta-authserver already carries ASL, so zero-lab builds no Go server (go/asl) and does not move go/epa's VAU (formerly TASK-501). What remains is the Rust client, TASK-502. The CBOR spike (fxamacker against an own decoder) was stopped unfinished.
 <!-- SECTION:NOTES:END -->
