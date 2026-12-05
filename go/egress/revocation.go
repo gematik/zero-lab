@@ -118,7 +118,7 @@ func ocspStatus(der []byte, leaf, issuer *x509.Certificate, now time.Time) (stat
 		}
 		signer = delegate
 	}
-	if !slices.Contains(statusSignatures, response.SignatureAlgorithm) ||
+	if !slices.Contains(webSignatures, response.SignatureAlgorithm) ||
 		signer.CheckSignature(response.SignatureAlgorithm, response.TBSResponseData, response.Signature) != nil {
 		return status{}, false
 	}

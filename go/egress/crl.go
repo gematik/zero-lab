@@ -38,10 +38,10 @@ var (
 	oidInvalidityDate           = asn1.ObjectIdentifier{2, 5, 29, 24}
 )
 
-// statusSignatures are the signatures an OCSP response or a CRL may carry: those of a web path (TLSV-023).
-// golang.org/x/crypto/ocsp and crypto/x509 check them with SHA-1 allowed, so the algorithm is held to this
-// list first.
-var statusSignatures = []x509.SignatureAlgorithm{
+// webSignatures are the signatures a certificate of a web path, an OCSP response or a CRL may carry
+// (TLSV-023). golang.org/x/crypto/ocsp and crypto/x509 check them with SHA-1 allowed, so the algorithm is
+// held to this list first.
+var webSignatures = []x509.SignatureAlgorithm{
 	x509.SHA256WithRSA, x509.SHA384WithRSA, x509.SHA512WithRSA,
 	x509.SHA256WithRSAPSS, x509.SHA384WithRSAPSS, x509.SHA512WithRSAPSS,
 	x509.ECDSAWithSHA256, x509.ECDSAWithSHA384, x509.ECDSAWithSHA512,
@@ -54,7 +54,7 @@ var statusSignatures = []x509.SignatureAlgorithm{
 func crlStatus(der []byte, url string, leaf, issuer *x509.Certificate, now time.Time) (status, bool) {
 	crl, err := x509.ParseRevocationList(der)
 	if err != nil || !bytes.Equal(crl.RawIssuer, issuer.RawSubject) ||
-		!slices.Contains(statusSignatures, crl.SignatureAlgorithm) || crl.CheckSignatureFrom(issuer) != nil {
+		!slices.Contains(webSignatures, crl.SignatureAlgorithm) || crl.CheckSignatureFrom(issuer) != nil {
 		return status{}, false
 	}
 	if crl.NextUpdate.IsZero() || crl.ThisUpdate.After(now) || !now.Before(crl.NextUpdate) {

@@ -28,6 +28,8 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/json/v2"
 	"slices"
 	"testing"
@@ -130,25 +132,67 @@ func TestTLSV041RSABelow3000IsPhasedOutAndBelow2048Refused(t *testing.T) {
 }
 
 // TLSV-023: a path through a weak signature is not taken, though only a platform verifier builds one; with
-// no other path, the server is refused.
+// no other path, the server is refused. SHA-1 counts under each of its OIDs.
 func TestTLSV023APathThroughAWeakSignatureIsNotTaken(t *testing.T) {
 	p := newWebPKI(t)
 	sha1CA := caTemplate(p.ca.cert.Subject.CommonName, p.now.Add(-time.Hour))
 	sha1CA.SignatureAlgorithm = x509.ECDSAWithSHA1
-	weak := []*x509.Certificate{p.leaf.cert, issue(t, sha1CA, p.root, p.ca.key).cert, p.root.cert}
+	sha1 := issue(t, sha1CA, p.root, p.ca.key).cert
 	strong := []*x509.Certificate{p.leaf.cert, p.ca.cert, p.root.cert}
 	stapled := respond(t, p.good(), p.ca.cert, p.ca)
-	for name, c := range map[string]struct {
-		paths  [][]*x509.Certificate
-		expect Code
-	}{
-		"the weak path alone":     {[][]*x509.Certificate{weak}, SignatureAlgorithmNotAllowed},
-		"a strong path beside it": {[][]*x509.Certificate{weak, strong}, Valid},
+	for name, ca := range map[string]*x509.Certificate{
+		"ECDSA with SHA-1":     sha1,
+		"ISO SHA-1 with RSA":   relabelled(t, p.ca.cert, asn1.ObjectIdentifier{1, 3, 14, 3, 2, 29}, true),
+		"DSA with SHA-1":       relabelled(t, p.ca.cert, asn1.ObjectIdentifier{1, 2, 840, 10040, 4, 3}, false),
+		"an unknown algorithm": relabelled(t, p.ca.cert, asn1.ObjectIdentifier{1, 2, 840, 10045, 4, 3, 9}, false),
 	} {
-		if v := judgePaths(t.Context(), p.leaf.cert, c.paths, "www.web.test", stapled, p.now, nil); v.Code != c.expect {
-			t.Errorf("%s: %s %q, expected %s", name, v.Code, v.Detail, c.expect)
+		weak := []*x509.Certificate{p.leaf.cert, ca, p.root.cert}
+		if v := judgePaths(t.Context(), p.leaf.cert, [][]*x509.Certificate{weak}, "www.web.test", stapled, p.now, nil); v.Code != SignatureAlgorithmNotAllowed {
+			t.Errorf("%s alone: %s %q", name, v.Code, v.Detail)
+		}
+		if v := judgePaths(t.Context(), p.leaf.cert, [][]*x509.Certificate{weak, strong}, "www.web.test", stapled, p.now, nil); v.Code != Valid {
+			t.Errorf("%s beside a strong path: %s %q", name, v.Code, v.Detail)
 		}
 	}
+}
+
+// relabelled is cert with its signature algorithm, inner and outer, replaced by algorithm, with a NULL
+// parameter as RSA's identifiers carry one; the signature no longer verifies, which judgePaths never asks.
+func relabelled(t *testing.T, cert *x509.Certificate, algorithm asn1.ObjectIdentifier, null bool) *x509.Certificate {
+	t.Helper()
+	var outer struct {
+		TBS       asn1.RawValue
+		Algorithm pkix.AlgorithmIdentifier
+		Signature asn1.BitString
+	}
+	if _, err := asn1.Unmarshal(cert.Raw, &outer); err != nil {
+		t.Fatal(err)
+	}
+	from, err := asn1.Marshal(outer.Algorithm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer.Algorithm = pkix.AlgorithmIdentifier{Algorithm: algorithm}
+	if null {
+		outer.Algorithm.Parameters = asn1.NullRawValue
+	}
+	to, err := asn1.Marshal(outer.Algorithm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Count(outer.TBS.Bytes, from) != 1 {
+		t.Fatal("the inner signature algorithm is not there once")
+	}
+	outer.TBS = asn1.RawValue{Class: asn1.ClassUniversal, Tag: asn1.TagSequence, IsCompound: true, Bytes: bytes.Replace(outer.TBS.Bytes, from, to, 1)}
+	der, err := asn1.Marshal(outer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relabelled, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return relabelled
 }
 
 // TLSV-023 and TLSV-042: when crypto/x509 builds no path, the CA the server sent under its issuer's name is

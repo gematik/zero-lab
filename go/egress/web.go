@@ -303,31 +303,17 @@ func (k key) String() string {
 	return "of a type not admitted"
 }
 
-// weakSignatures are TLSV-023's SHA-1, MD5 and SHA-224 signatures, by algorithm OID.
-var weakSignatures = map[string]string{
-	"1.2.840.113549.1.1.5":  "SHA-1 with RSA",
-	"1.2.840.113549.1.1.4":  "MD5 with RSA",
-	"1.2.840.113549.1.1.14": "SHA-224 with RSA",
-	"1.2.840.10045.4.1":     "ECDSA with SHA-1",
-	"1.2.840.10045.4.3.1":   "ECDSA with SHA-224",
-}
-
-// weakSignature says that cert is signed with one of TLSV-023's weak algorithms, read from the certificate's
-// outer signature algorithm; empty when it is not.
+// weakSignature says that cert is signed with an algorithm outside [webSignatures], the RSA and ECDSA with
+// SHA-2 that TLSV-042's CA keys make; empty when it is not. An allowlist rather than TLSV-023's SHA-1, MD5
+// and SHA-224 by OID, because SHA-1 comes under several OIDs (the ISO SHA-1 with RSA, DSA with SHA-1) that
+// a platform verifier may still accept.
 func weakSignature(cert *x509.Certificate) string {
-	var outer struct {
-		TBS       asn1.RawValue
-		Algorithm pkix.AlgorithmIdentifier
-		Signature asn1.BitString
-	}
-	name, weak := "an algorithm that does not decode", true
-	// Parsed certificates were DER already; an outer structure that does not decode is no certificate to
-	// trust.
-	if _, err := asn1.Unmarshal(cert.Raw, &outer); err == nil {
-		name, weak = weakSignatures[outer.Algorithm.Algorithm.String()]
-	}
-	if !weak {
+	if slices.Contains(webSignatures, cert.SignatureAlgorithm) {
 		return ""
+	}
+	name := cert.SignatureAlgorithm.String()
+	if cert.SignatureAlgorithm == x509.UnknownSignatureAlgorithm {
+		name = "an algorithm crypto/x509 does not know"
 	}
 	return fmt.Sprintf("%q is signed with %s", cert.Subject.CommonName, name)
 }
