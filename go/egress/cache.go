@@ -30,8 +30,8 @@ import (
 	"time"
 )
 
-// DefaultCacheSize is how many accepted verdicts a verifier keeps unless told otherwise.
-const DefaultCacheSize = 1024
+// cacheSize is how many accepted verdicts a verifier keeps.
+const cacheSize = 1024
 
 // verdictKey identifies one judgement: the presented chain and the host (TLSV-050).
 type verdictKey [sha256.Size]byte
@@ -66,12 +66,8 @@ type kept struct {
 	warnings []string
 }
 
-// newVerdictCache keeps up to size verdicts; zero means [DefaultCacheSize], a negative size keeps none.
 func newVerdictCache(size int) *verdictCache {
-	if size == 0 {
-		size = DefaultCacheSize
-	}
-	return &verdictCache{max: max(size, 0), entries: map[verdictKey]kept{}}
+	return &verdictCache{max: size, entries: map[verdictKey]kept{}}
 }
 
 // reusable is key's verdict as reused at now, with its warnings and the instant its reuse ends; false if
@@ -93,7 +89,7 @@ func (c *verdictCache) reusable(key verdictKey, now time.Time) (Verdict, bool) {
 // keep stores an accepted verdict reusable after now. When the cache is full, the verdicts no longer
 // reusable go first, then the one that would end soonest.
 func (c *verdictCache) keep(key verdictKey, verdict Verdict, now time.Time) {
-	if c.max == 0 || !verdict.Valid() || !now.Before(verdict.ReusableUntil) {
+	if !verdict.Valid() || !now.Before(verdict.ReusableUntil) {
 		return
 	}
 	c.mu.Lock()
@@ -115,10 +111,4 @@ func (c *verdictCache) keep(key verdictKey, verdict Verdict, now time.Time) {
 		}
 	}
 	c.entries[key] = kept{until: verdict.ReusableUntil, warnings: slices.Clone(verdict.Warnings)}
-}
-
-func (c *verdictCache) size() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.entries)
 }

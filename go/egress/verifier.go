@@ -24,73 +24,12 @@ package egress
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"slices"
 	"time"
 )
 
-// The revocation sources' shares of a handshake unless told otherwise. A browser that soft-fails, as the web
-// profile does (TLSV-044), gives an OCSP responder a few seconds (Firefox 3 s since version 27); a CRL is a
-// download of up to [DefaultMaxCRLBytes] and gets more. Each source has its own share, so a silent responder
-// leaves the CRL its time.
-const (
-	DefaultOCSPTimeout = 3 * time.Second
-	DefaultCRLTimeout  = 5 * time.Second
-)
-
-// Options are what a verifier lets the host choose: the clock (TLSV-002), the resources it spends and who
-// hears of its verdicts. None of them skips a rule.
-type Options struct {
-	// Now is the clock; nil means time.Now. The configurations hand it to crypto/tls as well.
-	Now func() time.Time
-	// OCSPTimeout bounds the OCSP fetches of one handshake, all of the end entity's responders together;
-	// zero means [DefaultOCSPTimeout].
-	OCSPTimeout time.Duration
-	// CRLTimeout bounds the CRL fetches of one handshake, after the OCSP fetches; zero means
-	// [DefaultCRLTimeout]. [NewTransport]'s TLS handshake timeout grows by both, so revocation never uses up
-	// the handshake's time.
-	CRLTimeout time.Duration
-	// CacheSize is how many accepted verdicts are kept for reuse; zero means [DefaultCacheSize], a
-	// negative size keeps none.
-	CacheSize int
-	// Proxy is the forward proxy of the egress client and of the revocation fetches; nil goes direct. The host
-	// fills it from [ProxyFromEnv] and a credentials file.
-	Proxy *Proxy
-	// Observe, when set, hears the host name and the verdict of every handshake the profile judges, refused
-	// or accepted, a reused verdict included, so that the host logs and counts the warnings of an accepted
-	// server (servers.md rule 14): [WarningRevocationUnavailable] is what a server gets whose revocation
-	// sources an attacker blocks. A path or name crypto/tls refuses itself ends the handshake before, with
-	// crypto/tls's error. It runs inside the handshake and must return quickly.
-	Observe func(host string, verdict Verdict)
-}
-
-func (o Options) now() func() time.Time {
-	if o.Now == nil {
-		return time.Now
-	}
-	return o.Now
-}
-
-func (o Options) ocspTimeout() time.Duration {
-	if o.OCSPTimeout <= 0 {
-		return DefaultOCSPTimeout
-	}
-	return o.OCSPTimeout
-}
-
-func (o Options) crlTimeout() time.Duration {
-	if o.CRLTimeout <= 0 {
-		return DefaultCRLTimeout
-	}
-	return o.CRLTimeout
-}
-
-// revocationBudget is the most the revocation fetches of one handshake take.
-func (o Options) revocationBudget() time.Duration { return o.ocspTimeout() + o.crlTimeout() }
-
 var (
-	versions = [2]uint16{tls.VersionTLS12, tls.VersionTLS13}
 	// cipherSuites are TLS 1.2's; crypto/tls does not let TLS 1.3's be chosen.
 	cipherSuites = []uint16{
 		tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
@@ -102,55 +41,17 @@ var (
 	curves      = []tls.CurveID{tls.CurveP256, tls.CurveP384}
 )
 
-// negotiated holds a connection to TLSV-010 and TLSV-011 where crypto/tls offers more than they allow:
-// TLS 1.3's ChaCha20-Poly1305 suite cannot be left out of the offer, so it is refused when chosen.
-// negotiated refuses what crypto/tls negotiated outside TLSV-010 and TLSV-011; ok when nothing.
-func negotiated(cs tls.ConnectionState) (Verdict, bool) {
-	if !slices.Contains(versions[:], cs.Version) {
-		return refuse(Invalid, fmt.Sprintf("TLS version %#04x is not allowed (TLSV-010)", cs.Version)), false
+// outsideProfile names what crypto/tls negotiated outside TLSV-010 and TLSV-011, where it offers more than
+// they allow: TLS 1.3's ChaCha20-Poly1305 suite cannot be left out of the offer, so it is refused when
+// chosen. Empty when the connection is within them.
+func outsideProfile(cs tls.ConnectionState) string {
+	if cs.Version != tls.VersionTLS12 && cs.Version != tls.VersionTLS13 {
+		return fmt.Sprintf("TLS version %#04x is not allowed (TLSV-010)", cs.Version)
 	}
 	if !slices.Contains(cipherSuites, cs.CipherSuite) && !slices.Contains(tls13Suites, cs.CipherSuite) {
-		return refuse(Invalid, tls.CipherSuiteName(cs.CipherSuite)+" is not allowed (TLSV-011)"), false
+		return tls.CipherSuiteName(cs.CipherSuite) + " is not allowed (TLSV-011)"
 	}
-	return Verdict{}, true
-}
-
-func rawChain(certs []*x509.Certificate) [][]byte {
-	chain := make([][]byte, len(certs))
-	for i, cert := range certs {
-		chain[i] = cert.Raw
-	}
-	return chain
-}
-
-// verifyConnection is the check the configuration runs, on full and on resumed handshakes alike: crypto/tls
-// calls VerifyConnection on both.
-func verifyConnection(opts Options, verify func(ctx context.Context, chain [][]byte, host string, stapled []byte, now time.Time) Verdict) func(tls.ConnectionState) error {
-	now, budget := opts.now(), opts.revocationBudget()
-	judge := func(cs tls.ConnectionState) Verdict {
-		if verdict, ok := negotiated(cs); !ok {
-			return verdict
-		}
-		// TLSV-024: the reference identity is the name the client asked for. crypto/tls reports it without
-		// a trailing dot, and not for an IP address, which it sends no SNI for; such a connection has no
-		// name to check and is refused.
-		if cs.ServerName == "" {
-			return refuse(NameMismatch, "no server name to check the certificate against")
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), budget)
-		defer cancel()
-		return verify(ctx, rawChain(cs.PeerCertificates), cs.ServerName, cs.OCSPResponse, now())
-	}
-	return func(cs tls.ConnectionState) error {
-		verdict := judge(cs)
-		if opts.Observe != nil {
-			opts.Observe(cs.ServerName, verdict)
-		}
-		if !verdict.Valid() {
-			return &RefusedError{verdict}
-		}
-		return nil
-	}
+	return ""
 }
 
 // WebVerifier is the web profile for TLS: a [WebCheck], its revocation sources through a [Fetcher], and
@@ -162,16 +63,19 @@ type WebVerifier struct {
 	verdicts *verdictCache
 }
 
-// NewWebVerifier is the verifier for check, reaching responders and CRL hosts through fetch.
+// NewWebVerifier is the verifier for check, reaching responders and CRL hosts through fetch; without a fetch
+// only a stapled response gives a status. A nil check trusts no root.
 func NewWebVerifier(check *WebCheck, fetch Fetcher, opts Options) *WebVerifier {
-	return &WebVerifier{
-		check: check, fetch: fetch, opts: opts, verdicts: newVerdictCache(opts.CacheSize),
+	if check == nil {
+		check = NewWebCheck(nil)
 	}
+	return &WebVerifier{check: check, fetch: fetch, opts: opts, verdicts: newVerdictCache(cacheSize)}
 }
 
-// Verify judges a server as the handshake does: chain is DER, end entity first. A verdict reached with the
-// same chain and host is reused while it may be (TLSV-050, TLSV-051). The OCSP and the CRL fetches each have
-// their share of time ([Options.OCSPTimeout], [Options.CRLTimeout]) within ctx.
+// Verify judges a server as the handshake does: chain is DER, end entity first, stapled the OCSP response
+// the server sent, nil if none. A verdict reached with the same chain and host is reused while it may be
+// (TLSV-050, TLSV-051). The OCSP and the CRL fetches each have their share of time ([Options.OCSPTimeout],
+// [Options.CRLTimeout]) within ctx.
 func (v *WebVerifier) Verify(ctx context.Context, chain [][]byte, host string, stapled []byte, now time.Time) Verdict {
 	key := keyFor(host, chain)
 	if reused, ok := v.verdicts.reusable(key, now); ok {
@@ -181,7 +85,7 @@ func (v *WebVerifier) Verify(ctx context.Context, chain [][]byte, host string, s
 	if fetch != nil {
 		fetch = &budgeted{fetch: fetch, ocsp: v.opts.ocspTimeout(), crl: v.opts.crlTimeout()}
 	}
-	verdict := v.check.Verify(ctx, chain, host, stapled, now, fetch)
+	verdict := v.check.verify(ctx, chain, host, stapled, now, fetch)
 	v.verdicts.keep(key, verdict, now)
 	return verdict
 }
@@ -193,15 +97,46 @@ func (v *WebVerifier) Verify(ctx context.Context, chain [][]byte, host string, s
 func (v *WebVerifier) ClientConfig() *tls.Config {
 	// crypto/tls resumes no session without a ClientSessionCache, and none is set (TLSV-014).
 	return &tls.Config{
-		MinVersion:       versions[0],
-		MaxVersion:       versions[1],
+		MinVersion:       tls.VersionTLS12,
+		MaxVersion:       tls.VersionTLS13,
 		CipherSuites:     slices.Clone(cipherSuites),
 		CurvePreferences: slices.Clone(curves),
 		Renegotiation:    tls.RenegotiateNever,
-		Time:             v.opts.now(),
+		Time:             v.opts.now,
 		RootCAs:          v.check.roots,
-		VerifyConnection: verifyConnection(v.opts, v.Verify),
+		VerifyConnection: v.verifyConnection,
 	}
+}
+
+// verifyConnection is the check the configuration runs, on full and on resumed handshakes alike: crypto/tls
+// calls VerifyConnection on both.
+func (v *WebVerifier) verifyConnection(cs tls.ConnectionState) error {
+	var verdict Verdict
+	detail := outsideProfile(cs)
+	switch {
+	case detail != "":
+		verdict = refuse(Invalid, detail)
+	case cs.ServerName == "":
+		// TLSV-024: the reference identity is the name the client asked for. crypto/tls reports it without
+		// a trailing dot, and not for an IP address, which it sends no SNI for; such a connection has no
+		// name to check and is refused.
+		verdict = refuse(NameMismatch, "no server name to check the certificate against")
+	default:
+		chain := make([][]byte, len(cs.PeerCertificates))
+		for i, cert := range cs.PeerCertificates {
+			chain[i] = cert.Raw
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), v.opts.revocationBudget())
+		verdict = v.Verify(ctx, chain, cs.ServerName, cs.OCSPResponse, v.opts.now())
+		cancel()
+	}
+	if v.opts.Observe != nil {
+		v.opts.Observe(cs.ServerName, verdict)
+	}
+	if !verdict.Valid() {
+		return &refusedError{verdict}
+	}
+	return nil
 }
 
 // budgeted gives each revocation source of one verification its own share of time: the OCSP fetches together
@@ -215,19 +150,21 @@ type budgeted struct {
 }
 
 func (b *budgeted) OCSP(ctx context.Context, url string, request []byte) ([]byte, error) {
-	if b.ocspDeadline.IsZero() {
-		b.ocspDeadline = time.Now().Add(b.ocsp)
-	}
-	ctx, cancel := context.WithDeadline(ctx, b.ocspDeadline)
+	ctx, cancel := within(ctx, &b.ocspDeadline, b.ocsp)
 	defer cancel()
 	return b.fetch.OCSP(ctx, url, request)
 }
 
 func (b *budgeted) CRL(ctx context.Context, url string) ([]byte, error) {
-	if b.crlDeadline.IsZero() {
-		b.crlDeadline = time.Now().Add(b.crl)
-	}
-	ctx, cancel := context.WithDeadline(ctx, b.crlDeadline)
+	ctx, cancel := within(ctx, &b.crlDeadline, b.crl)
 	defer cancel()
 	return b.fetch.CRL(ctx, url)
+}
+
+// within is ctx until deadline, which the first fetch of a source sets to share from now.
+func within(ctx context.Context, deadline *time.Time, share time.Duration) (context.Context, context.CancelFunc) {
+	if deadline.IsZero() {
+		*deadline = time.Now().Add(share)
+	}
+	return context.WithDeadline(ctx, *deadline)
 }

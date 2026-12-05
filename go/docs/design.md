@@ -229,7 +229,7 @@ The [server rules](../../docs/design/servers.md), in Go terms:
   `*http.Client` and build none. zaddy hands it to `pep.AuthorizationServerKeys`, which reads the authorization
   server's metadata and key set; pep takes the client and imports no egress.
   - https only: the rule sits in the transport's `Proxy` hook, which net/http asks before every request and
-    redirect, so the clone a library makes to add a client certificate keeps it; `ErrPlainHTTP` otherwise.
+    redirect, so the clone a library makes to add a client certificate keeps it; any other request is refused.
   - Plain http only for self-verifying data: a request whose context carries `egress.SelfVerifying` (OCSP,
     CRLs, the TSL of A_21175). Libraries take the marker as a function (`fetch.WithSelfVerifying`,
     `idpd.WithSelfVerifying`), so neither imports the other.
@@ -240,17 +240,17 @@ The [server rules](../../docs/design/servers.md), in Go terms:
     library fetches trust material, timeouts are the client's and each library bounds what it reads
     (`io.LimitReader`, the `jsontext` bounds). A check of resolved addresses against private ranges is not
     built.
-  - A forward proxy: `egress.Proxy`, which the host builds with `egress.ProxyFromHost(os.Getenv, os.ReadFile,
-    "<PREFIX>_EGRESS_PROXY_CREDENTIALS_PATH")` from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` and passes in
-    `egress.Options.Proxy`; nil goes direct, and net/http's own reading of the environment is not used. https goes by
-    CONNECT, so TLS ends at the origin under the web profile and no CA of the proxy is taken; a proxy URL with user
-    information is refused, credentials come from the file; `Proxy.String` is the start log's report. The revocation
-    fetches take the same proxy.
   - A host builds its options with `egress.OptionsFromHost(os.Getenv, os.ReadFile, egress.HostVariables("<PREFIX>"),
-    logger)`: the proxy, `<PREFIX>_EGRESS_OCSP_TIMEOUT` and `<PREFIX>_EGRESS_CRL_TIMEOUT` (each source's share of a
-    handshake, up to 30 s), and `egress.LogVerdicts`, which logs a server accepted with warnings or refused at Warn
-    (rule 14). The options are the start log's report (`slog.Info("egress", "options", opts)`). Verdicts are not
-    counted as a metric yet: no Go server has the instrumentation interface of rule 14.
+    logger)`: the forward proxy, `<PREFIX>_EGRESS_OCSP_TIMEOUT` and `<PREFIX>_EGRESS_CRL_TIMEOUT` (each source's
+    share of a handshake, up to 30 s), and a log of every verdict, a server accepted with warnings or refused at Warn
+    (rule 14). The options are the start log's report (`slog.Info("egress", "options", opts)`), the proxy in effect
+    without its credentials among them. Verdicts are not counted as a metric yet: no Go server has the
+    instrumentation interface of rule 14.
+  - A forward proxy comes from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` through `OptionsFromHost` and from nowhere
+    else; without one the client goes direct, and net/http's own reading of the environment is not used. https goes
+    by CONNECT, so TLS ends at the origin under the web profile and no CA of the proxy is taken; a proxy URL with
+    user information is refused, credentials come from the file `<PREFIX>_EGRESS_PROXY_CREDENTIALS_PATH` names. The
+    revocation fetches take the same proxy.
 - Caches use one shared pattern (keyed by input hash, configuration and trust-material
   version; bounded TTL; invalidated on trust-material reload; single-flight against
   stampedes), the same rules as `ti-cache` on the Rust side.

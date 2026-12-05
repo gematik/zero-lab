@@ -30,20 +30,20 @@ import (
 	"time"
 )
 
-// ErrPlainHTTP is an outbound request over plain http for data that does not prove itself (servers.md rule 30).
-var ErrPlainHTTP = errors.New("egress: plain http is only for data that proves itself by its signature")
+// errPlainHTTP is an outbound request over plain http for data that does not prove itself (servers.md rule 30).
+var errPlainHTTP = errors.New("egress: plain http is only for data that proves itself by its signature")
 
-// ErrRedirected is a redirect of a request marked [SelfVerifying] (servers.md rules 2 and 30). Such data comes
+// errRedirected is a redirect of a request marked [SelfVerifying] (servers.md rules 2 and 30). Such data comes
 // over plain http, so anyone on the path, the forward proxy included, can answer with a redirect, and a 307 would
 // carry the request on to loopback or a private range with its method and body.
-var ErrRedirected = errors.New("egress: a request for data that proves itself follows no redirect")
+var errRedirected = errors.New("egress: a request for data that proves itself follows no redirect")
 
 // selfVerifying marks a request context whose answer the caller verifies by its signature.
 type selfVerifying struct{}
 
 // SelfVerifying marks requests made with the returned context as fetching data that proves itself by its
 // signature: OCSP responses, CRLs and the TSL with its signature (gemSpec_TSL A_21175 publishes them over plain
-// http). Only such requests leave the client of [NewClient] over http.
+// http). Only such requests leave the client of [NewClient] over http, and they follow no redirect.
 //
 // A library outside this module that fetches such data over a client the host hands it takes the marking as a
 // function, a field or option of type func(context.Context) context.Context, which the host fills with
@@ -71,7 +71,7 @@ func NewClient(timeout time.Duration, opts Options) (*http.Client, error) {
 		if err := egressRule(r); err != nil {
 			return nil, err
 		}
-		return opts.Proxy.choose(r)
+		return opts.proxy.choose(r)
 	}
 	return &http.Client{Transport: transport, Timeout: timeout}, nil
 }
@@ -101,9 +101,9 @@ func NewTransport(opts Options) (*http.Transport, error) {
 // signatures, so their own transport needs no profile of its own; verifying it under the web profile would ask
 // for the responder's status in turn. The responders and CRL hosts are on the internet, so the fetches take the
 // forward proxy, and only it: net/http's default would read the environment on its own.
-func revocationFetcher(base *http.Transport, opts Options) *HTTPFetcher {
+func revocationFetcher(base *http.Transport, opts Options) Fetcher {
 	transport := base.Clone()
-	transport.Proxy = opts.Proxy.choose
+	transport.Proxy = opts.proxy.choose
 	return NewHTTPFetcher(&http.Client{Transport: transport, Timeout: max(opts.ocspTimeout(), opts.crlTimeout())})
 }
 
@@ -115,13 +115,13 @@ func revocationFetcher(base *http.Transport, opts Options) *HTTPFetcher {
 func egressRule(r *http.Request) error {
 	marked, _ := r.Context().Value(selfVerifying{}).(bool)
 	if marked && r.Response != nil {
-		return fmt.Errorf("%w: %s", ErrRedirected, r.URL.Redacted())
+		return fmt.Errorf("%w: %s", errRedirected, r.URL.Redacted())
 	}
 	switch r.URL.Scheme {
 	case "https":
 	case "http":
 		if !marked {
-			return fmt.Errorf("%w: %s", ErrPlainHTTP, r.URL.Redacted())
+			return fmt.Errorf("%w: %s", errPlainHTTP, r.URL.Redacted())
 		}
 	default:
 		return fmt.Errorf("egress: %q is no scheme of an outbound request", r.URL.Scheme)

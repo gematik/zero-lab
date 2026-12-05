@@ -35,13 +35,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
-// MaxValidity is TLSV-045's cap: the CA/Browser Forum's longest validity period.
-const MaxValidity = 398 * 24 * time.Hour
-
-// MaxStatusReuse is how long the web profile reuses a revocation status at most (TLSV-051).
-const MaxStatusReuse = 24 * time.Hour
+// maxValidity is TLSV-045's cap: the CA/Browser Forum's longest validity period.
+const maxValidity = 398 * 24 * time.Hour
 
 var oidKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 15}
 
@@ -52,8 +50,8 @@ type WebCheck struct {
 	roots *x509.CertPool
 }
 
-// NewWebCheck is the check over roots and only those. A test passes its own root here in place of the
-// system's (TLSV-040).
+// NewWebCheck is the check over roots and only those: a bundle the host declares as its trust source, or a
+// test's own root in place of the system's (TLSV-040).
 func NewWebCheck(roots []*x509.Certificate) *WebCheck {
 	pool := x509.NewCertPool()
 	for _, root := range roots {
@@ -72,7 +70,7 @@ func SystemWebCheck() (*WebCheck, error) {
 	return &WebCheck{roots: pool}, nil
 }
 
-// Verify judges the server that presented chain (DER, end entity first) for a connection to host, at now,
+// verify judges the server that presented chain (DER, end entity first) for a connection to host, at now,
 // with the OCSP response it stapled, nil if none; fetch reaches its responder and CRL host, asked only about
 // a server that passed everything else.
 //
@@ -80,7 +78,7 @@ func SystemWebCheck() (*WebCheck, error) {
 // entity alone: the first path without a weak signature and whose CAs' keys are admissible is taken, and
 // its first CA below the anchor is the issuer revocation asks about. When no path qualifies, the first
 // path's finding is the result.
-func (c *WebCheck) Verify(ctx context.Context, chain [][]byte, host string, stapled []byte, now time.Time, fetch Fetcher) Verdict {
+func (c *WebCheck) verify(ctx context.Context, chain [][]byte, host string, stapled []byte, now time.Time, fetch Fetcher) Verdict {
 	if len(chain) == 0 {
 		return refuse(ChainIncomplete, "the server sent no certificate")
 	}
@@ -106,8 +104,14 @@ func (c *WebCheck) Verify(ctx context.Context, chain [][]byte, host string, stap
 	if err != nil {
 		return pathRefusal(err, leaf, sent, c.roots, now)
 	}
-	firstWeak := weakIn(paths[0])
-	paths = slices.DeleteFunc(paths, func(path []*x509.Certificate) bool { return weakIn(path) != "" })
+	firstWeak := ""
+	paths = slices.DeleteFunc(paths, func(path []*x509.Certificate) bool {
+		weak := weakIn(path)
+		if firstWeak == "" {
+			firstWeak = weak
+		}
+		return weak != ""
+	})
 	if len(paths) == 0 {
 		return refuse(SignatureAlgorithmNotAllowed, firstWeak)
 	}
@@ -115,7 +119,7 @@ func (c *WebCheck) Verify(ctx context.Context, chain [][]byte, host string, stap
 		return refuse(KeyUsageMismatch, "keyUsage without digitalSignature")
 	}
 	key := keyOf(leaf)
-	if !key.admissibleEndEntity() {
+	if !key.admissible() {
 		return refuse(KeyNotAdmissible, "end entity key "+key.String())
 	}
 	index := slices.IndexFunc(paths, func(path []*x509.Certificate) bool { return inadmissibleCA(path) == nil })
@@ -127,7 +131,7 @@ func (c *WebCheck) Verify(ctx context.Context, chain [][]byte, host string, stap
 	if !namesHost(leaf, host) {
 		return refuse(NameMismatch, host+" is not a dNSName or iPAddress of the certificate")
 	}
-	if leaf.NotAfter.Sub(leaf.NotBefore) > MaxValidity {
+	if leaf.NotAfter.Sub(leaf.NotBefore) > maxValidity {
 		return refuse(ValidityTooLong, "valid for more than 398 days")
 	}
 	if len(path) < 2 {
@@ -142,9 +146,9 @@ func (c *WebCheck) Verify(ctx context.Context, chain [][]byte, host string, stap
 
 // weakIn names the first weak signature below the anchor of path.
 func weakIn(path []*x509.Certificate) string {
-	for _, cert := range path[:len(path)-1] {
-		if name, weak := weakSignature(cert); weak {
-			return fmt.Sprintf("%q is signed with %s", cert.Subject.CommonName, name)
+	for _, cert := range path[:max(len(path)-1, 0)] {
+		if weak := weakSignature(cert); weak != "" {
+			return weak
 		}
 	}
 	return ""
@@ -156,7 +160,7 @@ func inadmissibleCA(path []*x509.Certificate) *x509.Certificate {
 		return nil
 	}
 	for _, ca := range path[1 : len(path)-1] {
-		if !keyOf(ca).admissibleCA() {
+		if !keyOf(ca).admissible() {
 			return ca
 		}
 	}
@@ -186,46 +190,48 @@ func pathRefusal(err error, leaf *x509.Certificate, sent []*x509.Certificate, ro
 	visited := []*x509.Certificate{leaf}
 	weakLink := ""
 	for cert := leaf; ; {
-		name, weak := weakSignature(cert)
-		if weak && weakLink == "" {
-			weakLink = fmt.Sprintf("%q is signed with %s", cert.Subject.CommonName, name)
+		weak := weakSignature(cert)
+		if weakLink == "" {
+			weakLink = weak
 		}
 		index := slices.IndexFunc(sent, func(candidate *x509.Certificate) bool {
 			return string(candidate.RawSubject) == string(cert.RawIssuer) && !slices.Contains(visited, candidate)
 		})
 		if index < 0 {
-			if weakLink != "" && !weak && reachesAnchor(cert, roots, now) {
+			if weakLink != "" && weak == "" && reachesAnchor(cert, roots, now) {
 				return refuse(SignatureAlgorithmNotAllowed, weakLink)
 			}
 			return refuse(ChainIncomplete, err.Error())
 		}
 		parent := sent[index]
-		if weak {
-			visited = append(visited, parent)
-			cert = parent
-			continue
-		}
-		if signatureErr := cert.CheckSignatureFrom(parent); signatureErr != nil {
-			switch {
-			case errors.Is(signatureErr, x509.ErrUnsupportedAlgorithm):
-				return refuse(SignatureAlgorithmNotAllowed, signatureErr.Error())
-			case !keyOf(parent).admissibleCA():
-				return refuse(KeyNotAdmissible, fmt.Sprintf("CA %q key %s", parent.Subject.CommonName, keyOf(parent)))
+		if weak == "" {
+			if signatureErr := cert.CheckSignatureFrom(parent); signatureErr != nil {
+				return signatureRefusal(signatureErr, parent)
 			}
-			if _, insecure := errors.AsType[x509.InsecureAlgorithmError](signatureErr); insecure {
-				return refuse(SignatureAlgorithmNotAllowed, signatureErr.Error())
+			if now.Before(parent.NotBefore) || now.After(parent.NotAfter) {
+				return validityRefusal(parent, now, err)
 			}
-			if _, constraint := errors.AsType[x509.ConstraintViolationError](signatureErr); constraint {
-				return refuse(Invalid, signatureErr.Error())
-			}
-			return refuse(SignatureInvalid, signatureErr.Error())
-		}
-		if now.Before(parent.NotBefore) || now.After(parent.NotAfter) {
-			return validityRefusal(parent, now, err)
 		}
 		visited = append(visited, parent)
 		cert = parent
 	}
+}
+
+// signatureRefusal names why parent's signature on a certificate below it does not hold.
+func signatureRefusal(err error, parent *x509.Certificate) Verdict {
+	switch {
+	case errors.Is(err, x509.ErrUnsupportedAlgorithm):
+		return refuse(SignatureAlgorithmNotAllowed, err.Error())
+	case !keyOf(parent).admissible():
+		return refuse(KeyNotAdmissible, fmt.Sprintf("CA %q key %s", parent.Subject.CommonName, keyOf(parent)))
+	}
+	if _, insecure := errors.AsType[x509.InsecureAlgorithmError](err); insecure {
+		return refuse(SignatureAlgorithmNotAllowed, err.Error())
+	}
+	if _, constraint := errors.AsType[x509.ConstraintViolationError](err); constraint {
+		return refuse(Invalid, err.Error())
+	}
+	return refuse(SignatureInvalid, err.Error())
 }
 
 // reachesAnchor reports whether crypto/x509 builds a path from cert to one of roots.
@@ -256,10 +262,7 @@ func signs(cert *x509.Certificate) bool {
 func namesHost(cert *x509.Certificate, host string) bool {
 	host = strings.TrimSuffix(host, ".")
 	if ip, err := netip.ParseAddr(host); err == nil {
-		if ip.Zone() != "" {
-			return false
-		}
-		return slices.ContainsFunc(cert.IPAddresses, func(named net.IP) bool {
+		return ip.Zone() == "" && slices.ContainsFunc(cert.IPAddresses, func(named net.IP) bool {
 			addr, ok := netip.AddrFromSlice(named)
 			return ok && addr == ip
 		})
@@ -283,16 +286,12 @@ func keyOf(cert *x509.Certificate) key {
 	return key{}
 }
 
-func (k key) nistCurve() bool { return k.curve == "P-256" || k.curve == "P-384" }
-
-// admissibleEndEntity is TLSV-041: what an end entity may have, RSA from 2048 bits.
-func (k key) admissibleEndEntity() bool { return k.nistCurve() || k.bits >= 2048 }
+// admissible is TLSV-041 for an end entity and TLSV-042 for a CA, which share a floor: P-256, P-384, or RSA
+// from 2048 bits.
+func (k key) admissible() bool { return k.curve == "P-256" || k.curve == "P-384" || k.bits >= 2048 }
 
 // phasedOut is TLSV-041: an RSA key below A_28976's 3000 bits, admitted with [WarningKeyPhasedOut].
 func (k key) phasedOut() bool { return k.bits > 0 && k.bits < 3000 }
-
-// admissibleCA is TLSV-042.
-func (k key) admissibleCA() bool { return k.nistCurve() || k.bits >= 2048 }
 
 func (k key) String() string {
 	switch {
@@ -313,28 +312,32 @@ var weakSignatures = map[string]string{
 	"1.2.840.10045.4.3.1":   "ECDSA with SHA-224",
 }
 
-// weakSignature names the algorithm cert is signed with when it is one of TLSV-023's weak ones, read from the
-// certificate's outer signature algorithm.
-func weakSignature(cert *x509.Certificate) (string, bool) {
+// weakSignature says that cert is signed with one of TLSV-023's weak algorithms, read from the certificate's
+// outer signature algorithm; empty when it is not.
+func weakSignature(cert *x509.Certificate) string {
 	var outer struct {
 		TBS       asn1.RawValue
 		Algorithm pkix.AlgorithmIdentifier
 		Signature asn1.BitString
 	}
-	if _, err := asn1.Unmarshal(cert.Raw, &outer); err != nil {
-		// Parsed certificates were DER already; an outer structure that does not decode is no
-		// certificate to trust.
-		return "an algorithm that does not decode", true
+	name, weak := "an algorithm that does not decode", true
+	// Parsed certificates were DER already; an outer structure that does not decode is no certificate to
+	// trust.
+	if _, err := asn1.Unmarshal(cert.Raw, &outer); err == nil {
+		name, weak = weakSignatures[outer.Algorithm.Algorithm.String()]
 	}
-	name, weak := weakSignatures[outer.Algorithm.Algorithm.String()]
-	return name, weak
+	if !weak {
+		return ""
+	}
+	return fmt.Sprintf("%q is signed with %s", cert.Subject.CommonName, name)
 }
 
 // dnsNameMatches compares a presented name with the reference host case-insensitively in ASCII (TLSV-024):
 // a wildcard is "*" as the whole leftmost label and stands for exactly one label, under at least two.
 func dnsNameMatches(presented, host string) bool {
 	presented = strings.TrimSuffix(presented, ".")
-	if presented == "" || !isASCII(presented) || !isASCII(host) {
+	notASCII := func(r rune) bool { return r >= utf8.RuneSelf }
+	if presented == "" || strings.ContainsFunc(presented, notASCII) || strings.ContainsFunc(host, notASCII) {
 		return false
 	}
 	rest, wildcard := strings.CutPrefix(presented, "*.")
@@ -346,13 +349,4 @@ func dnsNameMatches(presented, host string) bool {
 	}
 	first, parent, ok := strings.Cut(host, ".")
 	return ok && first != "" && strings.EqualFold(parent, rest)
-}
-
-func isASCII(text string) bool {
-	for i := range len(text) {
-		if text[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
 }

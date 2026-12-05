@@ -25,38 +25,14 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"math/big"
-	"slices"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
-
-// webPKI is a root, a CA and a server certificate for www.web.test, valid since an hour before now.
-type webPKI struct {
-	now            time.Time
-	root, ca, leaf *issued
-}
-
-func newWebPKI(t *testing.T) webPKI {
-	t.Helper()
-	now := time.Now().Truncate(time.Second)
-	root := issue(t, caTemplate("TLSV Web Root TEST-ONLY", now.Add(-time.Hour)), nil)
-	ca := issue(t, caTemplate("TLSV Web CA TEST-ONLY", now.Add(-time.Hour)), root)
-	return webPKI{now: now, root: root, ca: ca, leaf: issue(t, serverTemplate("www.web.test", now.Add(-time.Hour)), ca)}
-}
-
-// judge is the verdict on the server with stapled as its only source of status.
-func (p webPKI) judge(t *testing.T, stapled []byte) Verdict {
-	t.Helper()
-	chain := [][]byte{p.leaf.cert.Raw, p.ca.cert.Raw}
-	return NewWebCheck([]*x509.Certificate{p.root.cert}).Verify(t.Context(), chain, "www.web.test", stapled, p.now, Offline{})
-}
-
-func hasStatus(v Verdict) bool { return v.Valid() && len(v.Warnings) == 0 }
-
-func noStatus(v Verdict) bool {
-	return v.Valid() && slices.Equal(v.Warnings, []string{WarningRevocationUnavailable})
-}
 
 // TLSV-044: an OCSP response counts only when its CertID names the server's issuer, not only its serial. A
 // responder authorised for the issuer that answers about another issuer's certificate with the same serial
@@ -64,13 +40,10 @@ func noStatus(v Verdict) bool {
 func TestTLSV044AnOCSPResponseCountsOnlyForTheIssuersCertID(t *testing.T) {
 	p := newWebPKI(t)
 	other := issue(t, caTemplate("TLSV Other CA TEST-ONLY", p.now.Add(-time.Hour)), p.root)
-	next := p.now.Add(time.Hour)
-	spec := ocspSpec{cert: p.leaf.cert, named: p.ca.cert, signer: p.ca, produced: p.now.Add(-time.Minute), next: &next}
-	if v := p.judge(t, buildOCSP(t, spec)); !hasStatus(v) {
+	if v := p.judge(t, respond(t, p.good(), p.ca.cert, p.ca)); !hasStatus(v) {
 		t.Fatalf("the issuer's CertID: %s %q %q", v.Code, v.Detail, v.Warnings)
 	}
-	spec.named = other.cert
-	if v := p.judge(t, buildOCSP(t, spec)); !noStatus(v) {
+	if v := p.judge(t, respond(t, p.good(), other.cert, p.ca)); !noStatus(v) {
 		t.Fatalf("another issuer's CertID: %s %q %q", v.Code, v.Detail, v.Warnings)
 	}
 }
@@ -80,16 +53,17 @@ func TestTLSV044AnOCSPResponseCountsOnlyForTheIssuersCertID(t *testing.T) {
 // revocation cannot be stapled for ever.
 func TestTLSV044AnOCSPResponseWithoutNextUpdateCountsForADay(t *testing.T) {
 	p := newWebPKI(t)
-	fresh := p.now.Add(-time.Hour)
-	v := p.judge(t, buildOCSP(t, ocspSpec{cert: p.leaf.cert, named: p.ca.cert, signer: p.ca, produced: fresh}))
+	response := p.good()
+	response.ThisUpdate, response.NextUpdate = p.now.Add(-time.Hour), time.Time{}
+	v := p.judge(t, respond(t, response, p.ca.cert, p.ca))
 	if !hasStatus(v) {
 		t.Fatalf("an hour old: %s %q %q", v.Code, v.Detail, v.Warnings)
 	}
-	if !v.ReusableUntil.Equal(fresh.Add(MaxStatusReuse)) {
-		t.Fatalf("reusable until %v, want %v", v.ReusableUntil, fresh.Add(MaxStatusReuse))
+	if want := response.ThisUpdate.Add(maxStatusReuse); !v.ReusableUntil.Equal(want) {
+		t.Fatalf("reusable until %v, want %v", v.ReusableUntil, want)
 	}
-	old := p.now.Add(-MaxStatusReuse - time.Second)
-	if v := p.judge(t, buildOCSP(t, ocspSpec{cert: p.leaf.cert, named: p.ca.cert, signer: p.ca, produced: old})); !noStatus(v) {
+	response.ThisUpdate = p.now.Add(-maxStatusReuse - time.Second)
+	if v := p.judge(t, respond(t, response, p.ca.cert, p.ca)); !noStatus(v) {
 		t.Fatalf("a day old: %s %q %q", v.Code, v.Detail, v.Warnings)
 	}
 }
@@ -98,35 +72,134 @@ func TestTLSV044AnOCSPResponseWithoutNextUpdateCountsForADay(t *testing.T) {
 // delegate signed gives no status; a P-256 delegate's counts.
 func TestTLSV044ADelegatesKeyMeetsTLSV042(t *testing.T) {
 	p := newWebPKI(t)
-	next := p.now.Add(time.Hour)
 	delegate := func() *x509.Certificate {
 		template := serverTemplate("TLSV Web OCSP TEST-ONLY", p.now.Add(-time.Hour))
 		template.DNSNames = nil
 		template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageOCSPSigning}
 		return template
 	}
-	good := issue(t, delegate(), p.ca)
-	spec := ocspSpec{cert: p.leaf.cert, named: p.ca.cert, signer: good, produced: p.now.Add(-time.Minute), next: &next}
-	if v := p.judge(t, buildOCSP(t, spec)); !hasStatus(v) {
+	if v := p.judge(t, respond(t, p.good(), p.ca.cert, issue(t, delegate(), p.ca))); !hasStatus(v) {
 		t.Fatalf("a P-256 delegate: %s %q %q", v.Code, v.Detail, v.Warnings)
 	}
-
 	weak, err := rsa.GenerateKey(rand.Reader, 1024) //nolint:gosec // G403: the weak delegate key the rule refuses
 	if err != nil {
 		t.Fatal(err)
 	}
-	template := delegate()
-	template.SerialNumber = big.NewInt(1024)
-	der, err := x509.CreateCertificate(rand.Reader, template, p.ca.cert, &weak.PublicKey, p.ca.key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spec.signer, spec.rsa = &issued{cert: cert}, weak
-	if v := p.judge(t, buildOCSP(t, spec)); !noStatus(v) {
+	if v := p.judge(t, respond(t, p.good(), p.ca.cert, issue(t, delegate(), p.ca, weak))); !noStatus(v) {
 		t.Fatalf("an RSA-1024 delegate: %s %q %q", v.Code, v.Detail, v.Warnings)
+	}
+}
+
+// TLSV-044: a CRL counts when the issuer signed it, the reference time lies in its window, and it covers the
+// end entity's distribution point; otherwise it gives no status, and nothing is refused or accepted on it.
+func TestTLSV044ACRLCountsOnlyWhenItHoldsForTheCertificate(t *testing.T) {
+	const crlURL = "http://crl.web.test/ca.crl"
+	p := newWebPKI(t, func(server *x509.Certificate) { server.CRLDistributionPoints = []string{crlURL} })
+	now, day := p.now, 24*time.Hour
+
+	crl := func(signer *issued, thisUpdate, nextUpdate time.Time, revoked bool, extensions ...pkix.Extension) []byte {
+		list := &x509.RevocationList{
+			Number: big.NewInt(1), ThisUpdate: thisUpdate, NextUpdate: nextUpdate, ExtraExtensions: extensions,
+		}
+		if revoked {
+			list.RevokedCertificateEntries = []x509.RevocationListEntry{{SerialNumber: p.leaf.cert.SerialNumber, RevocationTime: thisUpdate}}
+		}
+		der, err := x509.CreateRevocationList(rand.Reader, list, signer.cert, signer.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return der
+	}
+	critical := func(id asn1.ObjectIdentifier, value any) pkix.Extension {
+		der, err := asn1.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkix.Extension{Id: id, Critical: true, Value: der}
+	}
+	// idp is an issuingDistributionPoint naming url, if any, with its flags.
+	type idpName struct {
+		FullName []asn1.RawValue `asn1:"optional,tag:0"`
+	}
+	type idpFlags struct {
+		DistributionPoint idpName `asn1:"optional,tag:0"`
+		OnlyUser          bool    `asn1:"optional,tag:1"`
+		OnlyCA            bool    `asn1:"optional,tag:2"`
+		Indirect          bool    `asn1:"optional,tag:4"`
+	}
+	idp := func(url string, flags idpFlags) pkix.Extension {
+		if url != "" {
+			flags.DistributionPoint.FullName = []asn1.RawValue{{Class: asn1.ClassContextSpecific, Tag: 6, Bytes: []byte(url)}}
+		}
+		return critical(oidIssuingDistributionPoint, flags)
+	}
+	for name, tc := range map[string]struct {
+		der          []byte
+		counts, gone bool
+	}{
+		"good":                          {crl(p.ca, now, now.Add(day), false), true, false},
+		"revoked":                       {crl(p.ca, now, now.Add(day), true), true, true},
+		"its distribution point":        {crl(p.ca, now, now.Add(day), true, idp(crlURL, idpFlags{OnlyUser: true})), true, true},
+		"another distribution point":    {crl(p.ca, now, now.Add(day), true, idp("http://crl.web.test/other.crl", idpFlags{})), false, false},
+		"CA certificates only":          {crl(p.ca, now, now.Add(day), true, idp("", idpFlags{OnlyCA: true})), false, false},
+		"indirect":                      {crl(p.ca, now, now.Add(day), true, idp("", idpFlags{Indirect: true})), false, false},
+		"an unknown critical extension": {crl(p.ca, now, now.Add(day), true, critical(asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 99999, 1}, asn1.NullRawValue)), false, false},
+		"a delta CRL":                   {crl(p.ca, now, now.Add(day), true, critical(asn1.ObjectIdentifier{2, 5, 29, 27}, 1)), false, false},
+		"past its nextUpdate":           {crl(p.ca, now.Add(-2*day), now, true), false, false},
+		"not yet issued":                {crl(p.ca, now.Add(time.Minute), now.Add(day), true), false, false},
+		"signed by the root":            {crl(p.root, now, now.Add(day), true), false, false},
+		"no CRL at all":                 {[]byte("not a CRL"), false, false},
+	} {
+		s, counts := crlStatus(tc.der, crlURL, p.leaf.cert, p.ca.cert, now)
+		if counts != tc.counts || s.revoked != tc.gone {
+			t.Errorf("%s: counts %v revoked %v, expected %v %v", name, counts, s.revoked, tc.counts, tc.gone)
+		}
+		if counts && !s.nextUpdate.Equal(now.Add(day)) {
+			t.Errorf("%s: nextUpdate %s", name, s.nextUpdate)
+		}
+	}
+
+	// The CRL's nextUpdate bounds the reuse of the verdict it gave (TLSV-050).
+	verdict := revocation(t.Context(), p.leaf.cert, p.ca.cert, nil, now, &network{crl: crl(p.ca, now, now.Add(time.Hour), false)})
+	if !verdict.Valid() || !verdict.ReusableUntil.Equal(now.Add(time.Hour)) {
+		t.Fatalf("%s until %s", verdict.Code, verdict.ReusableUntil)
+	}
+}
+
+// TLSV-044: the host's HTTP reaches responders and CRL hosts with the OCSP media types, follows only http
+// and https, and gives up on an answer larger than its limit or other than 200.
+func TestTLSV044TheHTTPFetcherBoundsWhatItReads(t *testing.T) {
+	server, _ := plainServer(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ocsp":
+			if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/ocsp-request" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_, _ = w.Write([]byte("answer"))
+		case "/big":
+			_, _ = w.Write([]byte(strings.Repeat("x", 100)))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	fetch := &httpFetcher{client: server.Client(), maxOCSP: maxOCSPBytes, maxCRL: 99}
+
+	if body, err := fetch.OCSP(t.Context(), server.URL+"/ocsp", []byte("request")); err != nil || string(body) != "answer" {
+		t.Fatalf("OCSP: %q, %v", body, err)
+	}
+	for name, try := range map[string]func() ([]byte, error){
+		"over the limit": func() ([]byte, error) { return fetch.CRL(t.Context(), server.URL+"/big") },
+		"not found":      func() ([]byte, error) { return fetch.CRL(t.Context(), server.URL+"/none") },
+		"ldap":           func() ([]byte, error) { return fetch.CRL(t.Context(), "ldap://crl.web.test/cn=CA") },
+		"no client":      func() ([]byte, error) { return NewHTTPFetcher(nil).CRL(t.Context(), server.URL+"/big") },
+	} {
+		if _, err := try(); err == nil {
+			t.Errorf("%s: answered", name)
+		}
+	}
+	fetch.maxCRL = 100
+	if body, err := fetch.CRL(t.Context(), server.URL+"/big"); err != nil || len(body) != 100 {
+		t.Fatalf("at the limit: %d bytes, %v", len(body), err)
 	}
 }

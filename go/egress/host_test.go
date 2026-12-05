@@ -25,7 +25,6 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"log/slog"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -34,42 +33,38 @@ import (
 // servers.md rule 24: the host sets each revocation source's share as a duration within (0, 30 s]; unset is the
 // default, anything else stops the start with the variable's name.
 func TestServerRule24_RevocationTimeoutsComeFromTheHostWithinBounds(t *testing.T) {
-	env := func(values map[string]string) func(string) string {
-		return func(name string) string { return values[name] }
+	names := HostNames{OCSPTimeout: "X_OCSP", CRLTimeout: "X_CRL"}
+	fromHost := func(values map[string]string) (Options, error) {
+		getenv, readFile := hostEnv(values)
+		return OptionsFromHost(getenv, readFile, names, slog.Default())
 	}
-	ocsp, crl, err := RevocationTimeoutsFromHost(env(nil), "X_OCSP", "X_CRL")
-	if err != nil || ocsp != 0 || crl != 0 {
-		t.Fatalf("unset: %v %v %v", ocsp, crl, err)
+	opts, err := fromHost(nil)
+	if err != nil || opts.OCSPTimeout != 0 || opts.ocspTimeout() != 3*time.Second || opts.crlTimeout() != 5*time.Second {
+		t.Fatalf("unset: %+v, %v", opts, err)
 	}
-	ocsp, crl, err = RevocationTimeoutsFromHost(env(map[string]string{"X_OCSP": "2500ms", "X_CRL": "30s"}), "X_OCSP", "X_CRL")
-	if err != nil || ocsp != 2500*time.Millisecond || crl != 30*time.Second {
-		t.Fatalf("set: %v %v %v", ocsp, crl, err)
+	opts, err = fromHost(map[string]string{"X_OCSP": "2500ms", "X_CRL": "30s"})
+	if err != nil || opts.ocspTimeout() != 2500*time.Millisecond || opts.crlTimeout() != 30*time.Second {
+		t.Fatalf("set: %+v, %v", opts, err)
 	}
 	for _, bad := range []string{"3", "soon", "0s", "-1s", "31s"} {
-		_, _, err := RevocationTimeoutsFromHost(env(map[string]string{"X_CRL": bad}), "X_OCSP", "X_CRL")
-		if err == nil || !strings.Contains(err.Error(), "X_CRL") {
+		if _, err := fromHost(map[string]string{"X_CRL": bad}); err == nil || !strings.Contains(err.Error(), "X_CRL") {
 			t.Errorf("%q: err = %v, want a refusal naming X_CRL", bad, err)
 		}
 	}
 }
 
-// servers.md rule 24: a request timeout must leave time beyond the revocation fetches, or a silent responder would
-// end every request before the profile's verdict.
-func TestServerRule24_TheEgressClientsTimeoutExceedsTheRevocationFetches(t *testing.T) {
-	opts := Options{OCSPTimeout: 2 * time.Second, CRLTimeout: 3 * time.Second}
-	if _, err := NewClient(5*time.Second, opts); err == nil {
-		t.Fatal("a timeout equal to the revocation budget is accepted")
-	}
-	if _, err := NewClient(6*time.Second, opts); err != nil && !strings.Contains(err.Error(), "root") {
-		t.Fatalf("a timeout beyond the budget: %v", err)
-	}
-}
-
-// servers.md rule 7: the options are reported with the timeouts in effect and the proxy without its credentials.
+// servers.md rules 7 and 30: the options are reported with the timeouts in effect and the proxy in effect, without
+// its credentials.
 func TestServerRule7_TheOptionsAreReportedWithoutCredentials(t *testing.T) {
-	proxy := &Proxy{HTTPS: &url.URL{Scheme: "http", Host: "proxy.example:3128"}, Credentials: url.UserPassword("user", "secret")}
+	getenv, readFile := hostEnv(map[string]string{
+		"HTTPS_PROXY": "http://proxy.example:3128", "X_PATH": "/run/secrets/proxy", "X_CRL": "7s",
+	})
+	opts, err := OptionsFromHost(getenv, readFile, HostNames{ProxyCredentialsPath: "X_PATH", CRLTimeout: "X_CRL"}, slog.Default())
+	if err != nil || opts.proxy == nil || opts.proxy.credentials == nil {
+		t.Fatalf("options %+v, %v", opts, err)
+	}
 	var out bytes.Buffer
-	slog.New(slog.NewJSONHandler(&out, nil)).Info("egress", "options", Options{Proxy: proxy, CRLTimeout: 7 * time.Second})
+	slog.New(slog.NewJSONHandler(&out, nil)).Info("egress", "options", opts)
 	var line struct {
 		Options struct {
 			Proxy       string `json:"proxy"`
@@ -80,22 +75,31 @@ func TestServerRule7_TheOptionsAreReportedWithoutCredentials(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &line); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.String(), "secret") || !strings.Contains(line.Options.Proxy, "proxy.example:3128") {
+	if strings.Contains(out.String(), "s3cret") || strings.Contains(out.String(), "svc") || !strings.Contains(line.Options.Proxy, "proxy.example:3128") {
 		t.Errorf("proxy reported as %q", line.Options.Proxy)
 	}
-	if time.Duration(line.Options.OCSPTimeout) != DefaultOCSPTimeout || time.Duration(line.Options.CRLTimeout) != 7*time.Second {
-		t.Errorf("timeouts reported as %v and %v", time.Duration(line.Options.OCSPTimeout), time.Duration(line.Options.CRLTimeout))
+	if ocsp, crl := time.Duration(line.Options.OCSPTimeout), time.Duration(line.Options.CRLTimeout); ocsp != defaultOCSPTimeout || crl != 7*time.Second {
+		t.Errorf("timeouts reported as %v and %v", ocsp, crl)
+	}
+	if none := (Options{}).LogValue().Group()[0].Value.String(); none != "none" {
+		t.Errorf("no proxy reported as %q", none)
 	}
 }
 
-// servers.md rule 14 and TLSV-044: a server accepted with revocation_unavailable and a refused one are logged at
-// Warn with the host and the code; a plain acceptance only at Debug.
+// servers.md rule 14 and TLSV-044: a host's options log every verdict, so a server accepted with
+// revocation_unavailable and a refused one reach the host's log at Warn with the host and the code; a plain
+// acceptance only at Debug. A host that gives no logger gets no options.
 func TestServerRule14_VerdictsAreLoggedByWhatTheHostMustSee(t *testing.T) {
 	var out bytes.Buffer
-	observe := LogVerdicts(slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	observe("a.example", Verdict{Code: Valid, Detail: "valid without a revocation status", Warnings: []string{WarningRevocationUnavailable}})
-	observe("b.example", Verdict{Code: Revoked, Detail: "revoked (OCSP)"})
-	observe("c.example", Verdict{Code: Valid, Detail: "valid"})
+	logger := slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	getenv, readFile := hostEnv(nil)
+	opts, err := OptionsFromHost(getenv, readFile, HostVariables("PEP"), logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Observe("a.example", Verdict{Code: Valid, Detail: "valid without a revocation status", Warnings: []string{WarningRevocationUnavailable}})
+	opts.Observe("b.example", Verdict{Code: Revoked, Detail: "revoked (OCSP)"})
+	opts.Observe("c.example", Verdict{Code: Valid, Detail: "valid"})
 	type entry struct {
 		Level    string   `json:"level"`
 		Msg      string   `json:"msg"`
@@ -104,7 +108,7 @@ func TestServerRule14_VerdictsAreLoggedByWhatTheHostMustSee(t *testing.T) {
 		Warnings []string `json:"warnings"`
 	}
 	var got []entry
-	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
+	for line := range strings.Lines(out.String()) {
 		var e entry
 		if err := json.Unmarshal([]byte(line), &e); err != nil {
 			t.Fatal(err)
@@ -123,28 +127,26 @@ func TestServerRule14_VerdictsAreLoggedByWhatTheHostMustSee(t *testing.T) {
 	if got[2].Level != "DEBUG" {
 		t.Errorf("accepted: %+v", got[2])
 	}
+	if _, err := OptionsFromHost(getenv, readFile, HostVariables("PEP"), nil); err == nil {
+		t.Error("options without a logger")
+	}
 }
 
-// servers.md rules 7, 14 and 30: a host's options carry its proxy, its timeouts and a log of every verdict, so a
-// server accepted with revocation_unavailable reaches the host's log.
+// servers.md rules 7, 14 and 30: a host's options carry its proxy with the credentials of its file, its timeouts
+// and a log of every verdict, under the names its prefix gives the variables.
 func TestServerRule14_TheHostsOptionsLogTheVerdicts(t *testing.T) {
 	values := map[string]string{
 		"HTTPS_PROXY":                       "http://proxy.example:3128",
 		"PEP_EGRESS_PROXY_CREDENTIALS_PATH": "/run/secrets/proxy",
 		"PEP_EGRESS_OCSP_TIMEOUT":           "2s",
 	}
-	readFile := func(name string) ([]byte, error) {
-		if name != "/run/secrets/proxy" {
-			t.Fatalf("read %s", name)
-		}
-		return []byte("user:secret\n"), nil
-	}
+	getenv, readFile := hostEnv(values)
 	var out bytes.Buffer
-	opts, err := OptionsFromHost(func(name string) string { return values[name] }, readFile, HostVariables("PEP"), slog.New(slog.NewJSONHandler(&out, nil)))
+	opts, err := OptionsFromHost(getenv, readFile, HostVariables("PEP"), slog.New(slog.NewJSONHandler(&out, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.Proxy == nil || opts.Proxy.Credentials == nil || opts.OCSPTimeout != 2*time.Second || opts.crlTimeout() != DefaultCRLTimeout {
+	if opts.proxy == nil || opts.proxy.credentials == nil || opts.OCSPTimeout != 2*time.Second || opts.crlTimeout() != defaultCRLTimeout {
 		t.Fatalf("options %+v", opts)
 	}
 	opts.Observe("a.example", Verdict{Code: Valid, Warnings: []string{WarningRevocationUnavailable}})
@@ -153,7 +155,7 @@ func TestServerRule14_TheHostsOptionsLogTheVerdicts(t *testing.T) {
 	}
 
 	values["PEP_EGRESS_CRL_TIMEOUT"] = "1h"
-	if _, err := OptionsFromHost(func(name string) string { return values[name] }, readFile, HostVariables("PEP"), slog.Default()); err == nil {
+	if _, err := OptionsFromHost(getenv, readFile, HostVariables("PEP"), slog.Default()); err == nil {
 		t.Fatal("an hour's CRL timeout is accepted")
 	}
 }
