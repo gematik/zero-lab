@@ -4,6 +4,7 @@ title: 'Rust: ZETA/ASL client, a sans-I/O core, tested to the limit'
 status: To Do
 assignee: []
 created_date: '2026-12-05 06:53'
+updated_date: '2026-12-05 16:15'
 labels: []
 dependencies: []
 priority: medium
@@ -31,3 +32,9 @@ ML-KEM: RustCrypto ml-kem (maintainer, 2026-12-05), beside p256, aes-gcm and hkd
 - [ ] #9 A traceability table names the tests of each requirement of doc-9 and each AFO it names, generated and checked by a test
 - [ ] #10 New dependencies are approved by the maintainer before they are added, with their reason recorded
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Maintainer, 2026-12-05: CBOR through our own strict decoder, no crate. Only the ASL message shapes: definite lengths, canonical encoding, no duplicate keys, length limits, no unsafe, no dependency; a fuzz target per decoder entry point. ML-KEM stays RustCrypto ml-kem (the only dependency left to approve).
+<!-- SECTION:NOTES:END -->
