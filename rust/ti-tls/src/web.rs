@@ -44,9 +44,6 @@ use crate::algorithms::WEB_CERTIFICATE_ALGORITHMS;
 use crate::fetch::Fetch;
 use crate::verdict::{Code, KEY_PHASED_OUT, REVOCATION_UNAVAILABLE, StatusSource, Verdict};
 
-/// TLSV-045: the CA/Browser Forum's longest validity period.
-pub const MAX_VALIDITY: Duration = Duration::from_hours(398 * 24);
-
 /// TLSV-051: how long a revocation status is reused at most.
 pub const MAX_STATUS_REUSE: Duration = Duration::from_hours(24);
 
@@ -171,9 +168,6 @@ impl WebCheck {
         }
         if let Err(e) = leaf.verify_is_valid_for_subject_name(&server_name(host)) {
             return Verdict::refuse(Code::NameMismatch, format!("{host}: {e}"));
-        }
-        if leaf_info.not_after.saturating_sub(leaf_info.not_before) > MAX_VALIDITY.as_secs() {
-            return Verdict::refuse(Code::ValidityTooLong, "valid for more than 398 days");
         }
         let issuer = path
             .intermediate_certificates()
@@ -509,7 +503,6 @@ struct RsaPublicKey<'a> {
 struct Info {
     key: Key,
     key_usage: Option<x509_cert::ext::pkix::KeyUsage>,
-    not_before: u64,
     not_after: u64,
     crl_urls: Vec<String>,
 }
@@ -538,12 +531,10 @@ impl Info {
                 }
             }
         }
-        let validity = tbs.validity();
         Ok(Info {
             key,
             key_usage,
-            not_before: validity.not_before.to_unix_duration().as_secs(),
-            not_after: validity.not_after.to_unix_duration().as_secs(),
+            not_after: tbs.validity().not_after.to_unix_duration().as_secs(),
             crl_urls,
         })
     }

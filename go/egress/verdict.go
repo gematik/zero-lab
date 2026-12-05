@@ -39,7 +39,6 @@ const (
 	KeyNotAdmissible              Code = "key_not_admissible"              // TLSV-041, TLSV-042
 	UnrecognizedCriticalExtension Code = "unrecognized_critical_extension" // PATH-004
 	Revoked                       Code = "revoked"                         // TLSV-044
-	ValidityTooLong               Code = "validity_too_long"               // TLSV-045
 	// Invalid is a finding the spec has no code of its own for.
 	Invalid Code = "invalid"
 )

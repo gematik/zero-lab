@@ -24,7 +24,7 @@
 #     ├─ web-rsa2048, web-p521             end-entity keys below the 120-bit level, or beside it
 #     ├─ web-wildcard (DNS *.web.test), web-partial (DNS f*.web.test), web-cn-only (no SAN),
 #     │  web-ip (IP 192.0.2.1)
-#     ├─ web-client-eku, web-sha1, web-long (400 days), web-expired
+#     ├─ web-client-eku, web-sha1, web-expired
 #     ├─ web-revoked (OCSP revoked), web-crl-only (CRL only), web-crl-revoked (revoked in the CRL),
 #     │  web-no-status (neither OCSP nor CRL)
 #   web-root ── web-ca-1024 (RSA 1024) ── web-under-weak-ca
@@ -46,7 +46,6 @@ NOW=20260101000000Z
 FIVE_YEARS=20310101000000Z
 TEN_YEARS=20360101000000Z
 NINETY_DAYS=20260401000000Z
-FOUR_HUNDRED_DAYS=20270205000000Z
 PAST_FROM=20240101000000Z
 PAST_TO=20251231000000Z
 
@@ -245,7 +244,6 @@ web_ee web-cn-only p256 www.web.test web_cn_only
 web_ee web-ip p256 192.0.2.1 web_ip
 web_ee web-client-eku p256 www.web.test web_client_eku
 key web-sha1 p256;     cert web-sha1 www.web.test web-ca "$NOW" "$NINETY_DAYS" web -sha1
-key web-long p256;     cert web-long www.web.test web-ca "$NOW" "$FOUR_HUNDRED_DAYS" web -sha256
 key web-expired p256;  cert web-expired www.web.test web-ca "$PAST_FROM" "$PAST_TO" web -sha256
 web_ee web-revoked p256 www.web.test web
 web_ee web-crl-only p256 www.web.test web_crl_only
@@ -268,7 +266,7 @@ ocsp_response ti-good-wrong-hash ti-good ti-ca ti-ocsp good ti-cn-only - embed
 NOW=20251231230000Z ocsp_response ti-good-stale ti-good ti-ca ti-ocsp good ti-good - embed
 
 for ee in web-p256 web-p384 web-rsa3072 web-rsa2048 web-p521 web-wildcard web-partial web-cn-only \
-    web-ip web-client-eku web-sha1 web-long web-expired; do
+    web-ip web-client-eku web-sha1 web-expired; do
     ocsp_response "$ee-good" "$ee" web-ca web-ocsp good - "$NINETY_DAYS" embed
 done
 ocsp_response web-revoked-revoked web-revoked web-ca web-ocsp revoked - "$NINETY_DAYS" embed

@@ -40,10 +40,10 @@
 //
 // The host owns the transport and this package owns trust: the host dials and chooses the profile of each
 // endpoint (TLSV-001); the package builds the tls.Config whose VerifyConnection decides. crypto/tls verifies
-// the path against the system's roots, and VerifyConnection adds the profile's keys, name, validity period
-// and revocation: the stapled OCSP response, the OCSP responder, the CRL. The OCSP and the CRL fetches of a
-// handshake each have their share of time ([Options.OCSPTimeout], [Options.CRLTimeout]); the transport's TLS
-// handshake timeout covers both.
+// the path against the system's roots, and VerifyConnection adds the profile's keys, name and revocation:
+// the stapled OCSP response, the OCSP responder, the CRL. The OCSP and the CRL fetches of a handshake each
+// have their share of time ([Options.OCSPTimeout], [Options.CRLTimeout]); the transport's TLS handshake
+// timeout covers both.
 //
 // Two rules deviate from gemSpec_Krypt, as spec/pki-validation's Deviations record: an end entity with RSA
 // 2048 to 2999 bits is accepted with the warning [WarningKeyPhasedOut] (A_28976 asks for 3000), and a server

@@ -29,9 +29,9 @@ import (
 	"time"
 )
 
-// TLSV-020, TLSV-021, TLSV-022, TLSV-023, TLSV-024, TLSV-040, TLSV-041, TLSV-042, TLSV-043, TLSV-044 and
-// TLSV-045: every web case of the corpus ends in the code it expects, with the case's root standing in for
-// the system store and its OCSP answer and CRL as the network.
+// TLSV-020, TLSV-021, TLSV-022, TLSV-023, TLSV-024, TLSV-040, TLSV-041, TLSV-042, TLSV-043 and TLSV-044:
+// every web case of the corpus ends in the code it expects, with the case's root standing in for the system
+// store and its OCSP answer and CRL as the network.
 func TestTLSV040TheWebCasesAreJudgedAsTheCorpusSays(t *testing.T) {
 	var manifest struct {
 		Trust map[string]struct {

@@ -23,6 +23,10 @@ Verified: `just check-changed` in go/.
 - `NewWebVerifier` with a nil check trusts no root instead of failing.
 - An OCSP response's certHash extension is no longer checked: the TI adds it, the web profile does not ask for
   it (TLSV-044), and the CertID already names the certificate.
+- The web profile no longer caps a server certificate's validity period: TLSV-045 is withdrawn from
+  spec/pki-validation, with the code `validity_too_long` and the corpus case `web-long` (TASK-505). No gematik
+  requirement asks for the cap; the CA/Browser Forum's is the issuing CA's to keep. rust/ti-tls and the schema
+  of `ti pki verify tls-server` drop the code alike.
 
 # Release go/dpop v1.0.0-beta.5
 

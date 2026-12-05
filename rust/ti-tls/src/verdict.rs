@@ -74,8 +74,6 @@ pub enum Code {
     /// TLSV-044 before its deviation; the `web` profile now accepts such a server with the
     /// warning [`REVOCATION_UNAVAILABLE`] and returns this code no more.
     RevocationUnavailable,
-    /// TLSV-045.
-    ValidityTooLong,
     /// A finding the spec has no code of its own for.
     Invalid,
 }
@@ -105,7 +103,6 @@ impl Code {
             Code::OcspResponseInvalid => "ocsp_response_invalid",
             Code::Revoked => "revoked",
             Code::RevocationUnavailable => "revocation_unavailable",
-            Code::ValidityTooLong => "validity_too_long",
             Code::Invalid => "invalid",
         }
     }

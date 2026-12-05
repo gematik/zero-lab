@@ -773,24 +773,6 @@
    ]
   },
   {
-   "name": "web-long",
-   "trust": "web",
-   "chain": [
-    "web-long.pem",
-    "web-ca.pem"
-   ],
-   "host": "www.web.test",
-   "at": "2026-01-01T00:00:00Z",
-   "stapled_ocsp": "ocsp/web-long-good.der",
-   "responder_ocsp": null,
-   "crl": null,
-   "expect": "validity_too_long",
-   "warnings": [],
-   "rules": [
-    "TLSV-045"
-   ]
-  },
-  {
    "name": "web-expired",
    "trust": "web",
    "chain": [
