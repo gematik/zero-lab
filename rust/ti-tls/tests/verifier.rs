@@ -424,12 +424,12 @@ fn tlsv_002_a_refusal_is_a_rustls_error_with_its_reason() {
         Error::InvalidCertificate(CertificateError::Expired)
     );
     let Error::InvalidCertificate(CertificateError::Other(other)) =
-        refuse("web-long.pem", "www.web.test")
+        refuse("web-p521.pem", "www.web.test")
     else {
-        panic!("validity_too_long has no rustls name");
+        panic!("key_not_admissible has no rustls name");
     };
     assert!(
-        other.to_string().starts_with("validity_too_long"),
+        other.to_string().starts_with("key_not_admissible"),
         "{other}"
     );
 }

@@ -9,8 +9,8 @@ profiles of [`spec/pki-validation`](../../spec/pki-validation/README.md):
 - **`web`**, for servers on the internet: the host system's default roots (`WebCheck::system`,
   as Go and the containers' `ca-certificates` have them), with the requirements gematik and the
   ZETA SDK add: end-entity keys ECDSA P-256/P-384 or RSA ≥ 3000, CA keys RSA ≥ 2048, no SHA-1,
-  MD5 or SHA-224, serverAuth, the host in a `dNSName`, at most 398 days of validity, and a
-  revocation status from stapled OCSP, the responder or the CRL; a revoked one refuses.
+  MD5 or SHA-224, serverAuth, the host in a `dNSName`, and a revocation status from stapled
+  OCSP, the responder or the CRL; a revoked one refuses.
 
 The profile is the endpoint's, by configuration; neither falls back to the other.
 

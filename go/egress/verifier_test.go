@@ -205,10 +205,9 @@ func TestTLSV040AWebServerIsAcceptedOverAHandshake(t *testing.T) {
 	}
 }
 
-// TLSV-040 and TLSV-045: httptest's default certificate is refused, by crypto/tls under roots that do not
-// hold it, and by the profile's rules under roots that do: it is valid for decades. Its RSA 2048 key alone
-// would be accepted with a warning (TLSV-041).
-func TestTLSV045HttptestsDefaultCertificateIsRefused(t *testing.T) {
+// TLSV-040: httptest's default certificate is refused, by crypto/tls under roots that do not hold it, and
+// under roots that do because it is its own anchor, with no issuer to vouch for its status.
+func TestTLSV040HttptestsDefaultCertificateIsRefused(t *testing.T) {
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	server.Config.ErrorLog = log.New(io.Discard, "", 0)
 	server.StartTLS()
@@ -219,7 +218,7 @@ func TestTLSV045HttptestsDefaultCertificateIsRefused(t *testing.T) {
 	}
 	own := NewWebVerifier(NewWebCheck([]*x509.Certificate{server.Certificate()}), nil, Options{}).ClientConfig()
 	err := get(t, server, own, "https://example.com/")
-	if refused, ok := errors.AsType[*refusedError](err); !ok || refused.verdict.Code != ValidityTooLong {
+	if refused, ok := errors.AsType[*refusedError](err); !ok || refused.verdict.Code != Invalid {
 		t.Fatalf("under its own root: %v", err)
 	}
 }

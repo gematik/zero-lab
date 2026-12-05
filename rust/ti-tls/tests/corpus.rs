@@ -70,8 +70,8 @@ impl Fetch for Network {
     }
 }
 
-/// TLSV-020, TLSV-021, TLSV-022, TLSV-023, TLSV-024, TLSV-040, TLSV-041, TLSV-042, TLSV-043,
-/// TLSV-044 and TLSV-045: every `web` case of the corpus ends in the code it expects.
+/// TLSV-020, TLSV-021, TLSV-022, TLSV-023, TLSV-024, TLSV-040, TLSV-041, TLSV-042, TLSV-043 and
+/// TLSV-044: every `web` case of the corpus ends in the code it expects.
 #[test]
 fn tlsv_040_the_web_cases_are_judged_as_the_corpus_says() {
     let manifest: Value = serde_json::from_slice(&bytes("manifest.json")).unwrap();

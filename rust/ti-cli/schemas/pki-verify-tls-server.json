@@ -175,10 +175,9 @@
               "key_not_admissible",
               "unrecognized_critical_extension",
               "revoked",
-              "validity_too_long",
               "invalid"
             ],
-            "description": "A TLSV result code (TLSV-020 to 045); schema version 1 may add codes"
+            "description": "A TLSV result code (TLSV-020 to 044); schema version 1 may add codes"
           },
           "message": {
             "type": "string"

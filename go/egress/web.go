@@ -38,9 +38,6 @@ import (
 	"unicode/utf8"
 )
 
-// maxValidity is TLSV-045's cap: the CA/Browser Forum's longest validity period.
-const maxValidity = 398 * 24 * time.Hour
-
 var oidKeyUsage = asn1.ObjectIdentifier{2, 5, 29, 15}
 
 // WebCheck is spec/pki-validation's web profile over one set of roots: a server on the internet, verified
@@ -130,9 +127,6 @@ func (c *WebCheck) verify(ctx context.Context, chain [][]byte, host string, stap
 	path := paths[index]
 	if !namesHost(leaf, host) {
 		return refuse(NameMismatch, host+" is not a dNSName or iPAddress of the certificate")
-	}
-	if leaf.NotAfter.Sub(leaf.NotBefore) > maxValidity {
-		return refuse(ValidityTooLong, "valid for more than 398 days")
 	}
 	if len(path) < 2 {
 		return refuse(Invalid, "the end entity is itself an anchor; no issuer vouches for its status")

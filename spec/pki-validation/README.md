@@ -140,8 +140,8 @@ take `web`.
   without `nextUpdate` counts for 24 hours after its `thisUpdate`, the window of TLSV-051, which then stands
   for its `nextUpdate`, stapled or fetched alike. A CRL counts when the issuer signed it, it is not past
   `nextUpdate`, and it covers the certificate's distribution point.
-- **TLSV-045** The end entity's validity period is at most 398 days (`validity_too_long`), as the CA/Browser
-  Forum's Baseline Requirements cap it.
+- **TLSV-045** Withdrawn, and not to be reused. The validity period is not capped: no gematik requirement
+  asks for it, and the CA/Browser Forum's own, shrinking cap is the issuing CA's to keep.
 
 ### Reuse
 
@@ -166,7 +166,6 @@ take `web`.
 | `key_not_admissible` | TLSV-030 (VALID-002), TLSV-041, TLSV-042 |
 | `ocsp_revoked`, `ocsp_unknown`, `ocsp_unavailable`, `ocsp_response_invalid` | TLSV-032, OCSP-001 |
 | `revoked` | TLSV-044 |
-| `validity_too_long` | TLSV-045 |
 | `trust_material_unavailable` | TLSV-033 |
 | `ca_not_in_tsl`, `cert_type_ca_not_authorized`, `ca_revoked_in_tsl` | TLSV-030, VALID-006, VALID-007, VALID-003 |
 
@@ -183,8 +182,7 @@ Warnings never decide; a verdict carries them in the order of the steps below.
 1. The profile is the endpoint's (TLSV-001); the handshake offers what TLSV-010 to 014 allow.
 2. A reusable verdict is returned (TLSV-050).
 3. The path (TLSV-020), validity (TLSV-021), usage (TLSV-022), signatures (TLSV-023).
-4. The profile: `ti` TLSV-030, then the name (TLSV-031); `web` keys (TLSV-041, 042), the name (TLSV-043),
-   the validity period (TLSV-045).
+4. The profile: `ti` TLSV-030, then the name (TLSV-031); `web` keys (TLSV-041, 042), the name (TLSV-043).
 5. Revocation, only for a server that passed everything else (VALID-004): TLSV-032 or TLSV-044.
 
 The first failing step's code is the result.
