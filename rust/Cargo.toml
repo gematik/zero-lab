@@ -1,5 +1,5 @@
 [workspace]
-members = ["ti-types", "ti-cache", "ti-pki", "ti-pkcs12", "ti-connector-client", "ti-cli", "ti-wasm", "jwz", "ti-jwz", "ti-tls", "ti-idpd-client", "ti-directory-client", "ti-client", "unsafe-audit", "traceability", "ti-hsm-proxy"]
+members = ["ti-types", "ti-cache", "ti-pki", "ti-pkcs12", "ti-connector-client", "ti-cli", "ti-wasm", "jwz", "ti-jwz", "ti-tls", "ti-idpd-client", "ti-directory-client", "ti-client", "unsafe-audit", "traceability", "ti-hsm-proxy", "ti-asl-client"]
 # cargo-fuzz targets need nightly and a dependency tree of their own.
 exclude = ["jwz/fuzz"]
 resolver = "3"
@@ -29,6 +29,7 @@ ti-idpd-client = { version = "0.2", path = "ti-idpd-client" }
 ti-tls = { version = "0.1", path = "ti-tls" }
 ti-directory-client = { version = "0.1", path = "ti-directory-client" }
 ti-client = { version = "0.1", path = "ti-client" }
+ti-asl-client = { version = "0.1", path = "ti-asl-client" }
 # Dev-only: the traceability tables (tests/traceability.rs); never published.
 traceability = { path = "traceability" }
 
@@ -110,6 +111,13 @@ elliptic-curve = { version = "0.14.1", default-features = false }
 signature = { version = "3.0.0", default-features = false }
 aes-gcm = { version = "0.11.1", default-features = false }
 aes-kw = { version = "0.3.1", default-features = false }
+# ti-asl-client: the KDF of ZETA/ASL (gemSpec_Krypt A_26935, A_26937); in the tree already
+# under elliptic-curve's ECDH.
+hkdf = { version = "0.13.0", default-features = false }
+# ti-asl-client: ML-KEM-768 (FIPS 203) of ZETA/ASL, RustCrypto's pure-Rust implementation, whose
+# encapsulation key check (FIPS 203 §7.2) libasl leaves out (backlog doc-8); `zeroize` wipes
+# the decapsulation key on drop. Approved 2026-12-05 (TASK-502).
+ml-kem = { version = "0.3.4", default-features = false, features = ["zeroize"] }
 rand_core = { version = "0.10.1", default-features = false }
 getrandom = { version = "0.4.3", default-features = false }
 

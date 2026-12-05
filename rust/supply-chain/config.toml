@@ -265,6 +265,14 @@ criteria = "safe-to-deploy"
 version = "0.3.105"
 criteria = "safe-to-deploy"
 
+[[exemptions.keccak]]
+version = "0.2.2"
+criteria = "safe-to-deploy"
+
+[[exemptions.kem]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.libc]]
 version = "0.2.191"
 criteria = "safe-to-deploy"
@@ -302,6 +310,14 @@ notes = "jwz's browser tests (just jwz-browser): a wasm32 dev-dependency of wasm
 version = "1.2.5"
 criteria = "safe-to-deploy"
 notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+
+[[exemptions.ml-kem]]
+version = "0.3.4"
+criteria = "safe-to-deploy"
+
+[[exemptions.module-lattice]]
+version = "0.2.4"
+criteria = "safe-to-deploy"
 
 [[exemptions.num-bigint]]
 version = "0.4.8"
@@ -394,6 +410,14 @@ version = "2.17.0"
 criteria = "safe-to-deploy"
 notes = "Host only: the FFI bindings under security-framework. No imported audit covers this version."
 
+[[exemptions.sha3]]
+version = "0.12.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.shake]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.signal-hook-registry]]
 version = "1.4.8"
 criteria = "safe-to-deploy"
@@ -416,6 +440,10 @@ notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the s
 version = "0.6.5"
 criteria = "safe-to-deploy"
 notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+
+[[exemptions.sponge-cursor]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
 
 [[exemptions.tls_codec]]
 version = "0.4.2"
