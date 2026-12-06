@@ -35,6 +35,9 @@ Verified: `just check-changed` in go/.
   spec/pki-validation, with the code `validity_too_long` and the corpus case `web-long` (TASK-505). No gematik
   requirement asks for the cap; the CA/Browser Forum's is the issuing CA's to keep. rust/ti-tls and the schema
   of `ti pki verify tls-server` drop the code alike.
+- A certificate of a web path is held to the same signature allowlist as OCSP responses and CRLs (RSA and
+  ECDSA with SHA-2) instead of a list of weak OIDs, which missed the ISO SHA-1 with RSA and DSA with SHA-1
+  OIDs a platform verifier may still accept (TASK-507).
 
 # Release go/dpop v1.0.0-beta.5
 

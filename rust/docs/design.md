@@ -15,7 +15,7 @@ server, a browser, an air-gapped installation and, through bindings, in other ho
               │                            │                        │
  adapters   ti-client (ureq, files, the commands' operations), ti-tls (rustls), ti-pki's `os`, ti-hsm-sidecar (PKCS#11): the only code that does I/O, holds a TLS library or loads a module
               │
- engines    ti-idpd-client  ti-directory-client  ti-connector-client   (sans I/O)
+ engines    ti-idpd-client  ti-directory-client  ti-connector-client  ti-asl-client   (sans I/O)
               │
  core       ti-pki (+ load)  jwz (+ ti-jwz)         ti-pkcs12
               │
@@ -116,9 +116,10 @@ the interop adapter in `spec/<topic>/interop/rust` prints the code.
   `fn rfc_7516_5_2_…()`; the implementing code cites the requirement in a comment, and
   jwz's `tests/traceability.rs` generates and checks `docs/traceability.md`
   (`JWZ_BLESS=1` rewrites it). The ti crates (ti-pki, ti-pkcs12, ti-idpd-client,
-  ti-directory-client, ti-connector-client, ti-cli, ti-wasm) do the same through the
-  dev-only `traceability` crate, which also reads spec rules (`TSLDET-013`), gematik afos,
-  use cases and tables (`A_28419`, `TUC_PKI_006`, `Tab_PKI_405`) and spec rule IDs in string
+  ti-directory-client, ti-connector-client, ti-asl-client, ti-cli, ti-wasm) do the same
+  through the dev-only `traceability` crate, which also reads spec rules (`TSLDET-013`),
+  gematik afos, use cases and tables (`A_28419`, `TUC_PKI_006`, `Tab_PKI_405`), a backlog
+  brief's numbered requirements (`doc-9 R1`) and spec rule IDs in string
   literals, refuses a spec rule `spec/` does not define, and lists requirement-named tests no citation takes;
   `TRACE_BLESS=1 cargo test -p <crate> --test traceability` rewrites a table.
 - Gated tests are `#[ignore = "needs TI_TEST_KON_PATH: just <recipe>"]`, run by their
@@ -168,6 +169,7 @@ with `cargo fuzz tmin`; structure-aware targets with `arbitrary`.
 | ti-connector-client | `.kon` files, SOAP responses and faults, service directory |
 | ti-idpd-client, ti-directory-client | discovery document, IDP keys and challenge, redirects, token responses |
 | ti-tls | the chain a TLS server presents, under the `web` profile (`fuzz-ti-tls`) |
+| ti-asl-client | what a ZETA/ASL server sends: messages 2 and 4, the signed and the public keys, CertData, error messages, the record header (`fuzz-ti-asl-client`) |
 
 ## 8. Dependencies
 
@@ -181,7 +183,8 @@ are in [development.md](./development.md#known-compromises).
 
 **No `unsafe` in a core, also not through its dependencies.** The cores are ti-types,
 ti-cache, ti-pki, ti-pkcs12, ti-connector-client, jwz,
-ti-jwz, ti-idpd-client and ti-directory-client, with every feature but `test-util`.
+ti-jwz, ti-idpd-client, ti-directory-client and ti-asl-client, with every feature but
+`test-util`.
 The hosts are ti-client, ti-cli and ti-wasm: a crate that reaches the terminal, the
 operating system or foreign code through `unsafe` (rpassword, rustls-platform-verifier)
 belongs there. ti-client is the native host library ti-cli and the desktop app share; it

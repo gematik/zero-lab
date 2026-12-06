@@ -1,0 +1,56 @@
+[package]
+name = "ti-asl-client"
+version = "0.1.0"
+description = "Client of ZETA/ASL (gemSpec_Krypt chapter 7), the VAU protocol on ML-KEM-768: handshake, key checks and records, sans I/O"
+keywords = ["gematik", "telematik", "zeta", "asl", "ml-kem"]
+categories = ["cryptography", "wasm"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[dependencies]
+ti-types.workspace = true
+# The checks of the server's certificate (A_26938): chain to the TI roots, type and role,
+# the stapled OCSP response. Brainpool for the TI's CAs; no RSA, which no CA since GEM.RCA7
+# uses.
+ti-pki = { workspace = true, features = ["brainpool"] }
+p256 = { workspace = true, features = ["alloc", "ecdh", "ecdsa", "arithmetic"] }
+ml-kem.workspace = true
+hkdf.workspace = true
+sha2.workspace = true
+aes-gcm = { workspace = true, features = ["aes", "alloc"] }
+zeroize = { workspace = true, features = ["zeroize_derive"] }
+subtle.workspace = true
+# Randomness per use from the operating system (doc-9 R3), drawn as bytes so that a failing
+# source is an error, not a panic inside a generator.
+getrandom.workspace = true
+const-oid.workspace = true
+base64ct.workspace = true
+thiserror.workspace = true
+
+# A browser has no OS random source: getrandom uses Crypto.getRandomValues there.
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+getrandom = { workspace = true, features = ["wasm_js"] }
+
+[features]
+# The other direction of the messages, for the tests' server and the fuzz round trips: no
+# client decodes message 1 or 3 or encodes what a server sends.
+test-util = []
+
+[dev-dependencies]
+ti-asl-client = { path = ".", features = ["test-util"] }
+traceability.workspace = true
+# The server's certificates and OCSP answers, made in the test with keys that exist only
+# while it runs.
+x509-cert = { workspace = true, features = ["builder"] }
+der.workspace = true
+# The gated run against a ZETA/ASL server: the thin HTTP adapter of tests/zeta.rs, on the
+# native host's agent, whose TLS is verified under ti-tls's `web` profile.
+ureq.workspace = true
+ti-client.workspace = true
+
+[lints]
+workspace = true

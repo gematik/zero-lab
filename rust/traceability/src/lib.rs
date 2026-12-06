@@ -37,7 +37,9 @@
 //!   suffix `-01` is dropped), a use case (`TUC_PKI_006`) or a table (`Tab_PKI_405`);
 //! - an RFC, its section or appendix (`RFC 7292 §4.2`, `RFC 7292 Appendix B.2`; the bare
 //!   `RFC 7292 B.2` is read as the appendix);
-//! - a standard section (`ETSI TS 119 612 §5.3`, `NIST SP 800-56A §5.8.1`).
+//! - a standard section (`ETSI TS 119 612 §5.3`, `NIST SP 800-56A §5.8.1`);
+//! - a requirement of a design document in the backlog (`doc-9 R1`), where a brief
+//!   numbers what a change must meet beyond the specifications.
 //!
 //! A test proves a reference when it is named after it or a subsection of it
 //! (`p12_036_…`, `tuc_pki_006_8a_…`, `rfc_7292_4_2_…`) or cites it in its doc comment, the
@@ -65,6 +67,8 @@ pub enum Kind {
     Rfc,
     /// A section of another standard.
     Standard,
+    /// A numbered requirement of a backlog design document.
+    Design,
 }
 
 /// A reference in normal form.
@@ -202,6 +206,14 @@ fn gematik(word: &str) -> Option<String> {
     }
 }
 
+/// `doc-9` followed by `R1`: the brief's requirement, `doc-9 R1`.
+fn design(word: &str, next: Option<&&str>) -> Option<String> {
+    let number = word.strip_prefix("doc-")?;
+    let requirement = next?.strip_prefix('R')?;
+    (is_digits(number, 1..=4) && is_digits(requirement, 1..=3))
+        .then(|| format!("doc-{number} R{requirement}"))
+}
+
 fn spec_rule(word: &str) -> Option<String> {
     let (prefix, number) = word.split_once('-')?;
     (SPEC_PREFIXES.contains(&prefix) && is_digits(number, 3..=3)).then(|| word.to_string())
@@ -236,6 +248,8 @@ pub fn references(comment: &str) -> Vec<Reference> {
     for (i, word) in words.iter().enumerate() {
         if let Some(rule) = spec_rule(word) {
             found.push(Reference::new(Kind::Spec, rule));
+        } else if let Some(requirement) = design(word, words.get(i + 1)) {
+            found.push(Reference::new(Kind::Design, requirement));
         } else if let Some(id) = gematik(word) {
             found.push(Reference::new(Kind::Gematik, id));
         } else if let Some((number, next)) = word
@@ -262,6 +276,15 @@ pub fn references(comment: &str) -> Vec<Reference> {
             found.push(Reference::new(
                 Kind::Standard,
                 format!("ETSI {series} {a} {b}{part}"),
+            ));
+        } else if *word == "FIPS"
+            && let Some(number) = words.get(i + 1)
+            && is_digits(number, 3..=3)
+        {
+            let part = part(&words, i + 2).unwrap_or_default();
+            found.push(Reference::new(
+                Kind::Standard,
+                format!("FIPS {number}{part}"),
             ));
         } else if *word == "SP"
             && i >= 1
@@ -290,6 +313,7 @@ fn looks_like_a_requirement(test: &str) -> bool {
         .any(|p| p.eq_ignore_ascii_case(first) && digits(second))
         || (first == "a" && digits(second))
         || (first == "rfc" && digits(second))
+        || (first == "doc" && digits(second))
         || matches!(first, "tuc" | "tab" | "gs" | "tip1" | "etsi")
 }
 
@@ -627,6 +651,23 @@ mod tests {
             texts(" ETSI TS 119 612 §5.3 and NIST SP 800-56A §5.8.1"),
             ["ETSI TS 119 612 §5.3", "NIST SP 800-56A §5.8.1"]
         );
+        assert_eq!(
+            texts(" FIPS 203 §7.2, the check; FIPS 203: ML-KEM"),
+            ["FIPS 203 §7.2", "FIPS 203"]
+        );
+    }
+
+    #[test]
+    fn design_requirements_are_recognised() {
+        assert_eq!(
+            texts(" backlog doc-9 R13, doc-8 finding 4, doc-9 Rx and doc-9 R1: the limit"),
+            ["doc-9 R13", "doc-9 R1"]
+        );
+        assert_eq!(references("doc-9 R1").remove(0).kind, Kind::Design);
+        assert_eq!(references("doc-9 R1").remove(0).slug(), "doc_9_r1");
+        assert!(references("doc-9 R1").remove(0).names("doc_9_r1_lengths"));
+        assert!(!references("doc-9 R1").remove(0).names("doc_9_r13_framing"));
+        assert!(looks_like_a_requirement("doc_9_r1_lengths"));
     }
 
     #[test]

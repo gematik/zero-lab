@@ -30,6 +30,7 @@ Every unit of both workspaces has one row below; `just check` fails when one is 
 | Call a Konnektor: cards, PINs, signing, `.kon` configurations | `ti-connector-client` | |
 | Log in at the IDP-Dienst with a smartcard or a software key | `ti-idpd-client` | `idpd` |
 | Get tokens of the FHIR-Directory (VZD) | `ti-directory-client` | |
+| Open a ZETA/ASL channel to a ZETA Guard (VAU on ML-KEM-768), as a client | `ti-asl-client` | |
 | All of the above from a shell or a script | `ti-cli` (`ti`) | |
 | TSL and certificate reports in a browser | `ti-wasm` | |
 | Keep a server's key in an HSM, reached through a sidecar | `ti-hsm-sidecar` (`ti-hsm-pkcs11-sidecar`) | |
@@ -61,6 +62,7 @@ other crate is taken by its git tag `rust/<crate>/vX.Y.Z`
 | [`rust/ti-connector-client`](rust/ti-connector-client) | engine | Client of the Konnektor's SOAP services and its `.kon` configuration; the bindings in `src/api` are generated | ti-cache, ti-pkcs12, ti-pki, ti-types | [README](rust/ti-connector-client/README.md) |
 | [`rust/ti-idpd-client`](rust/ti-idpd-client) | engine | Client of the IDP-Dienst: the Authenticator-Modul flow of a Primärsystem | jwz, ti-jwz, ti-pki, ti-types | crate documentation (`src/lib.rs`) |
 | [`rust/ti-directory-client`](rust/ti-directory-client) | engine | Client of the FHIR-Directory's Auth-Service: its token paths | ti-types | crate documentation (`src/lib.rs`) |
+| [`rust/ti-asl-client`](rust/ti-asl-client) | engine | Client of ZETA/ASL (gemSpec_Krypt chapter 7), the VAU protocol on ML-KEM-768, without I/O: handshake, the checks of the server's signed keys, records | ti-pki, ti-types | [README](rust/ti-asl-client/README.md) |
 | [`rust/ti-tls`](rust/ti-tls) | adapter | TLS server verification as rustls verifiers: TI servers through ti-pki, internet servers under the `web` profile | ti-pki | [README](rust/ti-tls/README.md) |
 | [`rust/ti-client`](rust/ti-client) | adapter | The native host library: transports over ureq, file storage, and each command's operation as a synchronous API | every crate above | [README](rust/ti-client/README.md) |
 | [`rust/ti-cli`](rust/ti-cli) | host | `ti`, the command-line tool; only parses, prompts and prints | ti-client and the cores | [AGENTS.md](rust/ti-cli/AGENTS.md) to use it, [README](rust/ti-cli/README.md) |

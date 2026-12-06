@@ -645,3 +645,54 @@ everything outside the workload untrusted.
     - **Tested** (rule 26): with a dependency stopped, the container turns not ready and
       stays alive; with every worker busy, it stays ready; a probe answers within its
       timeout while the dependency hangs.
+32. **A secret made at run time is shared sealed, volatile, and never counted twice.**
+    Rule 3 has every replica answer any request, and rule 10 avoids state where a value
+    can verify itself. Some protocols leave a rest that is neither: a key pair the
+    server makes itself and names in a handshake, the keys of a channel that came out of
+    one, a counter that belongs to such a key. Any replica must be able to go on with
+    what another began, and affinity to a replica is no answer (rule 3). The pattern:
+    - **The server seals it itself, above the store.** The value is sealed before it is
+      handed to the store, under a key only this server's replicas have, whether or not
+      the store seals what it keeps (rule 5). Who has the store, its backups and its key
+      has none of these secrets.
+    - **One key-encryption key wraps the root and nothing else.** The root is what a
+      replica makes seldom and all need (the key pair). A replica that makes one wraps
+      it once, every other unwraps it once. What hangs on the root (pending handshakes,
+      sessions) is sealed under a key derived from the root with a label of its own, so
+      the key-encryption key is used per replica and root, never per request, and may
+      be an operation of a key service that keeps the key (rule 6) as well as a file.
+    - **Short lives instead of generations.** A keychain with dated entries is for
+      records that must stay readable after their key changed (rule 19, rule 22). Here
+      everything sealed is given a life short enough that nothing outlives a change of
+      the key-encryption key by more than a stated bound: the root is renewed often,
+      and is kept only as long as something sealed under it may still be used. The
+      server takes a list of key-encryption keys, the first wraps and all unwrap; the
+      operator puts a new one first and removes the old one after the bound (rule 22).
+    - **Losing it is not an error.** Nothing depends on the store keeping such a value,
+      so it may be in a store without transactions (rule 11). A replica that finds no
+      root, or one it cannot unwrap, makes a new one and writes it only if no other was
+      written meanwhile (`kv.Store.SetIfAbsent`); the replicas that lose take the
+      winner's. What hung on the lost value ends with the protocol's error that has a
+      client begin again, on every replica, also on one that still has it in memory:
+      a replica does not go on alone with what the others can no longer read.
+    - **A counter that must not repeat is counted in claimed blocks.** Where a key has
+      a counter that no two uses may share (the nonce of an AEAD), replicas neither
+      count from the start each, nor write the store per use. A replica claims a block
+      of the counter for the key by a conditional write and counts inside it. The
+      number of the block is drawn at random from a space far larger than the blocks a
+      key will ever have, so that a store that lost an acknowledged claim (a failover
+      with asynchronous replication) hands the same block out again only with a
+      probability that is stated and negligible; a store that lost nothing refuses the
+      second claim in any case. Before this is chosen it is checked, against the
+      specification and the clients in the field, that no peer expects the counter in
+      order or without gaps, and the check is written down.
+    - **Stated per secret:** its life, what is sealed under what, what a client sees
+      when it is lost, and the bound after which an old key-encryption key may go.
+    - **Tested** (rule 26): with two replicas, a handshake begun at one and finished at
+      the other; the store emptied between two requests; a replica started with a
+      key-encryption key the stored root is not wrapped under; two replicas renewing at
+      once; and that no value of the counter is used twice across replicas, also after
+      the store lost the claims.
+
+    The first use is the ZETA/ASL channel of `zeta-pep-proxy-go` (its
+    `docs/spike-asl.md`, sections 6a and 6b, decided on 2026-12-06).

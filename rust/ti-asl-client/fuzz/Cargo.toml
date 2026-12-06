@@ -1,0 +1,67 @@
+# cargo-fuzz targets for every decoder of what a ZETA/ASL server sends ti-asl-client
+# (doc-9 R14; nightly; `just fuzz-ti-asl-client`). Outside the workspace so that libfuzzer
+# never enters the workspace's lock file and checks.
+[package]
+name = "ti-asl-client-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "EUPL-1.2"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+ti-asl-client = { path = "..", features = ["test-util"] }
+
+[[bin]]
+name = "message2"
+path = "fuzz_targets/message2.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "message4"
+path = "fuzz_targets/message4.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "signed_public_keys"
+path = "fuzz_targets/signed_public_keys.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "public_keys"
+path = "fuzz_targets/public_keys.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cert_data"
+path = "fuzz_targets/cert_data.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "error_message"
+path = "fuzz_targets/error_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "record_header"
+path = "fuzz_targets/record_header.rs"
+test = false
+doc = false
+bench = false
