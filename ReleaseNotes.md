@@ -1,12 +1,19 @@
 # Release Notes
 
-# go/hsmproxy removed
+# Release go/hsm v0.1.0
 
-go/hsmproxy removed, replaced by go/hsm (TASK-506). rust/ti-hsm-sidecar serves gematik's HSM proxy interface
-in its HTTP mapping and no longer over gRPC (TASK-511), so the gRPC client has no server left. go/hsm keeps
-its API (`New`, `Wrap`, `Unwrap`, `Signer`, `Health`) on net/http and encoding/json/v2 alone; its `Config`
-takes a URL (`unix:///path`, `https://host:port`, `http://host:port` with `PlaintextAccepted`) and, over TCP,
-the caller's `*http.Client`. The tag go/hsmproxy/v0.1.0 stays; go/hsm is not tagged yet.
+### added
+- A new module, replacing go/hsmproxy (TASK-506): the client of rust/ti-hsm-sidecar, which serves
+  gematik's HSM proxy interface (gemSpec_ZETA A_28829) in the HTTP mapping hsm-proxy.proto declares
+  (TASK-511). `New`, `Wrap`, `Unwrap`, `Signer` and `Health` as in go/hsmproxy, on net/http and
+  encoding/json/v2 alone, with no requirement in go.mod.
+- `Config` takes a URL: `unix:///path`, `https://host:port`, or `http://host:port` with
+  `PlaintextAccepted`; over TCP the caller's `*http.Client`. Redirects are refused, key_ids are checked
+  before a request is sent, answers are bounded to 1 MiB; a refusal is an `*Error` with the HTTP status,
+  the code and the message.
+
+### removed
+- go/hsmproxy, the gRPC client: the sidecar no longer serves gRPC. The tag go/hsmproxy/v0.1.0 stays.
 
 # Release go/egress v0.3.0
 
