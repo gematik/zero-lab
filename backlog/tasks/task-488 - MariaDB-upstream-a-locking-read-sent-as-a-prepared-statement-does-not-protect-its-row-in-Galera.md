@@ -3,10 +3,10 @@ id: TASK-488
 title: >-
   MariaDB upstream: a locking read sent as a prepared statement does not protect
   its row in Galera
-status: In Progress
+status: To Do
 assignee: []
 created_date: '2026-12-03 19:51'
-updated_date: '2026-12-03 20:01'
+updated_date: '2026-12-06 15:45'
 labels:
   - external
   - kv
@@ -225,4 +225,6 @@ func must(_ sql.Result, err error) {
 ```
 
 Cluster: go/kv/mariadb/testdata/galera.compose.yaml (MARIADB_VERSION, GALERA_PORT1..3), then CREATE DATABASE test.
+
+2026-12-06: back to To Do: the issue waits on the maintainer filing it in MariaDB's Jira (plan step 3).
 <!-- SECTION:NOTES:END -->
