@@ -59,10 +59,13 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
+    // Only the transport's tests hold a store closed.
+    #[cfg(feature = "http")]
     pub(crate) fn close(&self) {
         *self.closed.lock().unwrap_or_else(PoisonError::into_inner) = true;
     }
 
+    #[cfg(feature = "http")]
     pub(crate) fn open(&self) {
         *self.closed.lock().unwrap_or_else(PoisonError::into_inner) = false;
         self.opened.notify_all();

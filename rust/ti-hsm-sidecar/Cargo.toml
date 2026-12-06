@@ -14,6 +14,7 @@ publish.workspace = true
 [[bin]]
 name = "ti-hsm-pkcs11-sidecar"
 path = "src/main.rs"
+required-features = ["http"]
 
 # Development and tests only: provisions a software token before ti-hsm-pkcs11-sidecar starts.
 [[bin]]

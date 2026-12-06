@@ -23,7 +23,7 @@
 
 //! `ti-hsm-pkcs11-sidecar`, the key provider sidecar: gematik's HSM proxy interface in its HTTP
 //! mapping, on a Unix socket, every key reached over PKCS#11. Configured by its environment
-//! (`config.rs`); without the `http` feature it has no transport and refuses to start.
+//! (`config.rs`); built only with the `http` feature, its one transport.
 
 mod config;
 
@@ -171,17 +171,6 @@ fn health(probe: Probe) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-#[cfg(not(feature = "http"))]
-fn health(_: Probe) -> ExitCode {
-    eprintln!("ti-hsm-pkcs11-sidecar health: built without a transport");
-    ExitCode::FAILURE
-}
-
-#[cfg(not(feature = "http"))]
-fn run(_: &Config) -> Result<(), String> {
-    Err("built without a transport; the http feature serves the interface".to_owned())
 }
 
 #[cfg(feature = "http")]
