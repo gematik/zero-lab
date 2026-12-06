@@ -255,12 +255,13 @@ fn run(config: &Config) -> Result<(), String> {
         }
     };
     let backend = Pkcs11Backend::new(pool, config.wait, config.iv, hsm_info.clone());
-    let proxy = HsmProxy::start(backend, &config.keys).map_err(|e| e.to_string())?;
+    let proxy =
+        Arc::new(HsmProxy::start_with(backend, config.keys.clone()).map_err(|e| e.to_string())?);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let (listener, mode) = listener(&config.listen, &config.callers)?;
+    let (listener, mode) = listener(&config.listen)?;
     log::info(
         "ti-hsm-pkcs11-sidecar started",
         &[
@@ -270,12 +271,13 @@ fn run(config: &Config) -> Result<(), String> {
             ("module_info", hsm_info.into()),
             ("token", (&config.token).into()),
             ("sessions", config.sessions.get().into()),
-            ("keys", config.keys.len().into()),
             ("listener", mode.into()),
         ],
     );
+    keys_in_force(&config.keys);
+    runtime.spawn(watch_keys(Arc::clone(&proxy), config.clone_keys_source()));
     let served = runtime.block_on(ti_hsm_sidecar::transport::http::serve(
-        Arc::new(proxy),
+        proxy,
         listener,
         config.health_interval,
         |change: &ti_hsm_sidecar::Change| {
@@ -295,12 +297,100 @@ fn millis(duration: std::time::Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
+/// Reports the keys in force (servers.md rule 7): the SHA-256 of the keys file, which an
+/// operator compares across instances to see that every one has switched, and each `key_id`
+/// with the label behind it and its role.
+#[cfg(feature = "http")]
+fn keys_in_force(keys: &ti_hsm_sidecar::KeySet) {
+    let served = keys
+        .iter()
+        .map(|(key_id, served)| match served.role {
+            Some(role) => format!("{key_id}={} ({})", served.label, role.as_str()),
+            None => format!("{key_id}={}", served.label),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    log::info(
+        "keys in force",
+        &[
+            ("keys_sha256", keys.digest().into()),
+            ("keys", keys.len().into()),
+            ("served", served.into()),
+        ],
+    );
+}
+
+/// Reads the keys file again every `interval`, outside the request path, and puts a changed
+/// one in force as a whole once every key of it is found and checked in the store (servers.md
+/// rule 8, a key set under rotation). A file that does not parse, restricts keys the listener
+/// cannot hold, or names a key the store does not have fit leaves the set in force, and is
+/// reported once, with how many changes were refused so far.
+#[cfg(feature = "http")]
+async fn watch_keys(proxy: std::sync::Arc<ti_hsm_sidecar::HsmProxy>, source: config::KeysSource) {
+    let mut seen = proxy.in_force().digest().to_owned();
+    let mut refused: u64 = 0;
+    let mut ticks = tokio::time::interval(source.interval);
+    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    ticks.tick().await;
+    loop {
+        ticks.tick().await;
+        let file = source.path.clone();
+        let read = tokio::task::spawn_blocking(move || std::fs::read_to_string(file))
+            .await
+            .unwrap_or_else(|e| Err(std::io::Error::other(e)));
+        // An unreadable file is reported once per kind of failure, as a changed one is once.
+        let digest = match &read {
+            Ok(json) => ti_hsm_sidecar::keys_file_digest(json),
+            Err(e) => format!("unread: {}", e.kind()),
+        };
+        if digest == seen {
+            continue;
+        }
+        seen.clone_from(&digest);
+        match take(&proxy, &source.listen, read).await {
+            Ok(keys) => keys_in_force(&keys),
+            Err(reason) => {
+                refused += 1;
+                log::error(
+                    "keys file not taken; the keys in force stay",
+                    &[
+                        ("path", source.path.display().to_string().into()),
+                        ("keys_sha256", digest.into()),
+                        ("in_force_sha256", proxy.in_force().digest().into()),
+                        ("reason", reason.into()),
+                        ("refused", refused.into()),
+                    ],
+                );
+            }
+        }
+    }
+}
+
+/// Puts the keys file `read` in force, if it parses, its restrictions hold on `listen`, and
+/// every key of it is found and fit in the store; the set put in force.
+#[cfg(feature = "http")]
+async fn take(
+    proxy: &std::sync::Arc<ti_hsm_sidecar::HsmProxy>,
+    listen: &config::Listen,
+    read: std::io::Result<String>,
+) -> Result<ti_hsm_sidecar::KeySet, String> {
+    let json = read.map_err(|e| format!("not read: {e}"))?;
+    let keys = ti_hsm_sidecar::KeySet::parse(&json).map_err(|e| e.to_string())?;
+    config::callers_hold(listen, keys.callers()).map_err(|e| format!("it {e}"))?;
+    let proxy = std::sync::Arc::clone(proxy);
+    let in_force = keys.clone();
+    tokio::task::spawn_blocking(move || proxy.replace(keys))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(in_force)
+}
+
 /// The listener of `listen`, with its TLS material read and checked (rules 17 and 29), and
 /// the line that reports its mode.
 #[cfg(feature = "http")]
 fn listener(
     listen: &config::Listen,
-    callers: &ti_hsm_sidecar::Callers,
 ) -> Result<(ti_hsm_sidecar::transport::Listener, String), String> {
     use ti_hsm_sidecar::transport::Listener;
     use ti_hsm_sidecar::transport::tls::{Clients, TlsListener};
@@ -332,7 +422,6 @@ fn listener(
                     }),
                 std::time::SystemTime::now(),
             )
-            .and_then(|tls| tls.with_callers(callers.clone()))
             .map_err(|e| format!("HSM_SIDECAR_LISTEN_TLS_*: {e}"))?;
             let mode = match clients {
                 Some((_, allow)) => {

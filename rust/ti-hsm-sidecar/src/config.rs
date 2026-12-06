@@ -30,12 +30,13 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use ti_hsm_sidecar::secret_mode;
-use ti_hsm_sidecar::{Callers, Iv, KeySpec, parse_callers, parse_keys};
+use ti_hsm_sidecar::{Callers, Iv, KeySet};
 
 const DEFAULT_SESSIONS: usize = 4;
 const DEFAULT_WAIT: Duration = Duration::from_secs(2);
 const DEFAULT_HEALTH_INTERVAL: Duration = Duration::from_secs(5);
 const DEFAULT_START_TIMEOUT: Duration = Duration::from_secs(10);
+const DEFAULT_KEYS_INTERVAL: Duration = Duration::from_secs(10);
 
 /// What the sidecar runs with.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,11 +52,14 @@ pub struct Config {
     pub token: String,
     /// The file holding the user PIN (`HSM_SIDECAR_USER_PIN_PATH`).
     pub user_pin: PathBuf,
-    /// The keys to serve (`HSM_SIDECAR_KEYS_PATH`, a JSON file).
-    pub keys: Vec<KeySpec>,
-    /// The callers each restricted key is for (A_28830), from the keys file; only an mTLS
+    /// The keys to serve, with the callers each restricted key is for (A_28830): only an mTLS
     /// listener can hold a call to them, and the sidecar does not start otherwise.
-    pub callers: Callers,
+    pub keys: KeySet,
+    /// The keys file (`HSM_SIDECAR_KEYS_PATH`, JSON), read again while serving: a key set under
+    /// rotation is refreshed at run time (servers.md rule 8).
+    pub keys_path: PathBuf,
+    /// How often the keys file is read again (`HSM_SIDECAR_KEYS_INTERVAL_MS`, default 10000).
+    pub keys_interval: Duration,
     /// Sessions on the token (`HSM_SIDECAR_SESSIONS`, default 4).
     pub sessions: NonZeroUsize,
     /// How long a call waits for a free session (`HSM_SIDECAR_SESSION_WAIT_MS`, default 2000).
@@ -100,7 +104,7 @@ fn parse_sha256(hex: &str) -> Result<[u8; 32], ConfigError> {
 
 /// Where the sidecar listens (`HSM_SIDECAR_LISTEN_URL`, servers.md rule 29): the URL's scheme
 /// is the mode.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Listen {
     /// `unix:///path`: inside the pod.
     Unix(PathBuf),
@@ -291,30 +295,19 @@ impl Config {
                 Ok(ms) => Duration::from_millis(ms),
             },
         };
-        let callers =
-            parse_callers(&keys).map_err(|e| error(format!("HSM_SIDECAR_KEYS_PATH: {e}")))?;
-        // A_28830 asks for callers authenticated by mTLS: where the listener cannot tell
-        // callers apart, a restriction would not hold, and the sidecar does not start.
-        if !callers.is_empty() {
-            let Listen::Tls {
-                clients: Some((_, admitted)),
-                ..
-            } = &listen
-            else {
-                return Err(error(
-                    "HSM_SIDECAR_KEYS_PATH restricts keys to callers, which only an mTLS listener \
-                     (https:// with HSM_SIDECAR_LISTEN_TLS_CA_PATH) can tell apart",
-                ));
-            };
-            if let Some(name) = callers
-                .identities()
-                .find(|name| !admitted.iter().any(|a| a == name))
-            {
-                return Err(error(format!(
-                    "HSM_SIDECAR_KEYS_PATH names the caller {name}, which HSM_SIDECAR_LISTEN_TLS_PEER_NAME does not admit"
-                )));
-            }
-        }
+        let keys =
+            KeySet::parse(&keys).map_err(|e| error(format!("HSM_SIDECAR_KEYS_PATH: {e}")))?;
+        callers_hold(&listen, keys.callers())
+            .map_err(|e| error(format!("HSM_SIDECAR_KEYS_PATH {e}")))?;
+        let keys_interval = match var("HSM_SIDECAR_KEYS_INTERVAL_MS") {
+            None => DEFAULT_KEYS_INTERVAL,
+            Some(ms) => match ms.parse() {
+                Ok(0) | Err(_) => {
+                    return Err(error("HSM_SIDECAR_KEYS_INTERVAL_MS: milliseconds from 1"));
+                }
+                Ok(ms) => Duration::from_millis(ms),
+            },
+        };
         Ok(Config {
             listen,
             health_interval,
@@ -323,12 +316,63 @@ impl Config {
             module_sha256,
             token: required("HSM_SIDECAR_TOKEN_LABEL")?,
             user_pin,
-            keys: parse_keys(&keys).map_err(|e| error(format!("HSM_SIDECAR_KEYS_PATH: {e}")))?,
-            callers,
+            keys,
+            keys_path,
+            keys_interval,
             sessions,
             wait,
             iv,
         })
+    }
+}
+
+/// Where the keys file is read again from, how often, and the listener its restrictions must
+/// hold on.
+#[derive(Clone, Debug)]
+pub struct KeysSource {
+    /// The keys file.
+    pub path: PathBuf,
+    /// How often it is read again.
+    pub interval: Duration,
+    /// The listener.
+    pub listen: Listen,
+}
+
+impl Config {
+    /// What reading the keys file again needs.
+    pub fn clone_keys_source(&self) -> KeysSource {
+        KeysSource {
+            path: self.keys_path.clone(),
+            interval: self.keys_interval,
+            listen: self.listen.clone(),
+        }
+    }
+}
+
+/// Whether the keys file's restrictions of keys to callers can hold on `listen`
+/// (gemSpec_ZETA A_28830): callers are authenticated by mTLS, so a restriction needs an mTLS
+/// listener and names only callers it admits. Asked at start and of every keys file read again.
+pub fn callers_hold(listen: &Listen, callers: &Callers) -> Result<(), String> {
+    if callers.is_empty() {
+        return Ok(());
+    }
+    let Listen::Tls {
+        clients: Some((_, admitted)),
+        ..
+    } = listen
+    else {
+        return Err("restricts keys to callers, which only an mTLS listener \
+             (https:// with HSM_SIDECAR_LISTEN_TLS_CA_PATH) can tell apart"
+            .to_owned());
+    };
+    match callers
+        .identities()
+        .find(|name| !admitted.iter().any(|a| a == name))
+    {
+        Some(name) => Err(format!(
+            "names the caller {name}, which HSM_SIDECAR_LISTEN_TLS_PEER_NAME does not admit"
+        )),
+        None => Ok(()),
     }
 }
 
@@ -383,7 +427,7 @@ mod tests {
             vars
         };
         let config = with(&mtls("spiffe://zeta/pep, spiffe://zeta/pdp")).unwrap();
-        assert!(!config.callers.is_empty());
+        assert!(!config.keys.callers().is_empty());
         for (listen, says) in [
             (
                 vec![(

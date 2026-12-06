@@ -32,7 +32,19 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 
 ### ti-hsm-sidecar
 
+#### added
+- Key rotation while serving (TASK-514): an entry of the keys file may name the key's label in
+  the store apart from its `key_id`, and a role, `future`, `active` or `deprecated`; a key of
+  `future` is only given out, one of `deprecated` only decrypts and is given out, anything else
+  is refused with `FAILED_PRECONDITION`. The keys file is read again every
+  `HSM_SIDECAR_KEYS_INTERVAL_MS` (default 10000) and a changed one taken as a whole once every
+  key of it is found fit in the store; calls in flight finish on the set they started with, a
+  file that fails a check leaves the set in force. The set in force is logged as it changes,
+  with the file's SHA-256 (servers.md rule 8, a key set under rotation).
+
 #### changed
+- `hsm-provision` derives a key from the seed over its label, and imports `<label>.key.pem`,
+  which are the `key_id` as before where an entry names no label.
 - Renamed from ti-hsm-proxy (TASK-511): the crate is `ti-hsm-sidecar`, the binary and image
   `ti-hsm-pkcs11-sidecar`, the variables `HSM_SIDECAR_*` (were `HSM_PROXY_*`), the socket
   `hsm-sidecar.sock`.

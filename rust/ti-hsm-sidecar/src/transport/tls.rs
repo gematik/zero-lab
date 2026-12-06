@@ -96,7 +96,6 @@ fn error(message: impl Into<String>) -> TlsError {
 pub struct TlsListener {
     config: Arc<ServerConfig>,
     allow: Option<Vec<String>>,
-    callers: Callers,
 }
 
 /// The client CA bundle and the identities, DNS names or URIs such as SPIFFE IDs, that a
@@ -188,19 +187,19 @@ impl TlsListener {
         Ok(TlsListener {
             config: Arc::new(config),
             allow,
-            callers: Callers::default(),
         })
     }
 
-    /// Restricts the keys the keys file restricts to their callers (gemSpec_ZETA A_28830).
+    /// Whether the keys file's restrictions of keys to callers (gemSpec_ZETA A_28830) can hold
+    /// on this listener: none, or every caller named one the mTLS listener admits.
     ///
     /// # Errors
     ///
     /// [`TlsError`] if a key is restricted and the listener is not mTLS, which cannot tell
     /// callers apart, or if a caller named is not one the listener admits.
-    pub fn with_callers(mut self, callers: Callers) -> Result<TlsListener, TlsError> {
+    pub fn check_callers(&self, callers: &Callers) -> Result<(), TlsError> {
         if callers.is_empty() {
-            return Ok(self);
+            return Ok(());
         }
         let Some(allow) = &self.allow else {
             return Err(error(
@@ -215,14 +214,7 @@ impl TlsListener {
                 "the keys file names the caller {name}, which the listener does not admit"
             )));
         }
-        self.callers = callers;
-        Ok(self)
-    }
-
-    /// Whether the caller that named `peer` may use the key `key_id`.
-    pub(crate) fn may_use(&self, peer: Option<&Peer>, key_id: &str) -> bool {
-        self.callers
-            .admits(key_id, peer.map_or(&[][..], |peer| &peer.names))
+        Ok(())
     }
 
     /// Whether this listener asks for client certificates (mTLS).
@@ -349,6 +341,11 @@ pub(crate) struct Peer {
 }
 
 impl Peer {
+    /// The names the client certificate carries.
+    pub(crate) fn names(&self) -> &[String] {
+        &self.names
+    }
+
     fn of(stream: &TlsStream<TcpStream>) -> Option<Peer> {
         let leaf = stream.get_ref().1.peer_certificates()?.first()?;
         let certificate = x509_cert::Certificate::from_der(leaf.as_ref()).ok()?;

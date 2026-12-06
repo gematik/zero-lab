@@ -34,7 +34,7 @@
 //! Derived keys are what tests that compare output and several replicas of a development
 //! deployment need (TASK-389 #3): every run with the same seed has the same keys. A derived
 //! key is as secret as its seed. HKDF-SHA256 (RFC 5869) over the seed, with the kind and the
-//! `key_id` as info; an EC scalar that is zero or not below the order is derived again with
+//! label as info; an EC scalar that is zero or not below the order is derived again with
 //! a counter.
 
 use std::collections::BTreeMap;
@@ -88,15 +88,15 @@ fn hkdf(seed: &[u8; 32], info: &[&[u8]], len: usize) -> Vec<u8> {
     out
 }
 
-/// The signing key of `key_id` on `curve`, as `seed` derives it: its scalar and its
+/// The signing key labelled `label` on `curve`, as `seed` derives it: its scalar and its
 /// uncompressed public point. `None` for a curve the simulator does not derive.
-fn signing_key(seed: &[u8; 32], key_id: &str, curve: Curve) -> Option<(Vec<u8>, Vec<u8>)> {
+fn signing_key(seed: &[u8; 32], label: &str, curve: Curve) -> Option<(Vec<u8>, Vec<u8>)> {
     for attempt in 0u32.. {
         let attempt = attempt.to_be_bytes();
         let info: [&[u8]; 4] = [
             b"ecdsa/",
             curve_name(curve)?.as_bytes(),
-            key_id.as_bytes(),
+            label.as_bytes(),
             &attempt,
         ];
         let scalar = hkdf(seed, &info, curve.field_len());
@@ -116,10 +116,10 @@ fn signing_key(seed: &[u8; 32], key_id: &str, curve: Curve) -> Option<(Vec<u8>, 
     None
 }
 
-/// The AES-256 key-encryption key of `key_id`, as `seed` derives it.
-fn key_encryption_key(seed: &[u8; 32], key_id: &str) -> [u8; 32] {
+/// The AES-256 key-encryption key labelled `label`, as `seed` derives it.
+fn key_encryption_key(seed: &[u8; 32], label: &str) -> [u8; 32] {
     let mut value = [0u8; 32];
-    value.copy_from_slice(&hkdf(seed, &[b"aes-256-gcm/", key_id.as_bytes()], 32));
+    value.copy_from_slice(&hkdf(seed, &[b"aes-256-gcm/", label.as_bytes()], 32));
     value
 }
 
@@ -136,7 +136,7 @@ fn curve_name(curve: Curve) -> Option<&'static str> {
 pub enum Make {
     /// By the token, from its own random source.
     Random,
-    /// Derived from the seed and the `key_id`, and put on the token.
+    /// Derived from the seed and the label, and put on the token.
     Derived([u8; 32]),
 }
 
@@ -150,8 +150,8 @@ struct Import {
     certificate: Option<(Vec<u8>, Vec<u8>, Vec<u8>)>,
 }
 
-/// The keys and certificates of a directory, by `key_id`: `<key_id>.key.pem`, a PKCS#8 private
-/// key (`PRIVATE KEY`) on the key's curve, and `<key_id>.crt.pem`, its X.509 certificate.
+/// The keys and certificates of a directory, by label: `<label>.key.pem`, a PKCS#8 private
+/// key (`PRIVATE KEY`) on the key's curve, and `<label>.crt.pem`, its X.509 certificate.
 /// Either may be absent; both are for signing keys only. A name starting with a dot is
 /// skipped, as Kubernetes' `..data` of a mounted Secret is.
 #[derive(Default)]
@@ -190,35 +190,35 @@ impl Imports {
         names.sort();
         for name in names.into_iter().filter(|name| !name.starts_with('.')) {
             let path = dir.join(&name);
-            let (key_id, is_key) =
+            let (label, is_key) =
                 match (name.strip_suffix(".key.pem"), name.strip_suffix(".crt.pem")) {
-                    (Some(key_id), _) => (key_id, true),
-                    (_, Some(key_id)) => (key_id, false),
+                    (Some(label), _) => (label, true),
+                    (_, Some(label)) => (label, false),
                     _ => {
                         return Err(format!(
-                            "{}: neither <key_id>.key.pem nor <key_id>.crt.pem",
+                            "{}: neither <label>.key.pem nor <label>.crt.pem",
                             path.display()
                         ));
                     }
                 };
             let curve = match keys
                 .iter()
-                .find(|spec| spec.key_id == key_id)
+                .find(|spec| spec.label == label)
                 .map(|spec| spec.kind)
             {
                 Some(KeyKind::EcdsaP256) => Curve::P256,
                 Some(KeyKind::EcdsaP384) => Curve::P384,
                 Some(KeyKind::Aes256Gcm) => {
-                    return Err(format!("{}: {key_id} is not a signing key", path.display()));
+                    return Err(format!("{}: {label} is not a signing key", path.display()));
                 }
                 None => {
                     return Err(format!(
-                        "{}: the keys file has no key {key_id}",
+                        "{}: the keys file has no key {label}",
                         path.display()
                     ));
                 }
             };
-            let import = imports.entry(key_id.to_owned()).or_default();
+            let import = imports.entry(label.to_owned()).or_default();
             if is_key {
                 use std::os::unix::fs::PermissionsExt as _;
                 let mode = std::fs::metadata(&path)
@@ -234,7 +234,7 @@ impl Imports {
                 import.key = Some(
                     private_key(&read_pem(&path, "PRIVATE KEY")?, curve).ok_or_else(|| {
                         format!(
-                            "{}: not a PKCS#8 key on the curve of {key_id}",
+                            "{}: not a PKCS#8 key on the curve of {label}",
                             path.display()
                         )
                     })?,
@@ -246,13 +246,13 @@ impl Imports {
                 );
             }
         }
-        for (key_id, import) in &imports {
+        for (label, import) in &imports {
             if let (Some((_, point)), Some((_, _, certified))) = (&import.key, &import.certificate)
                 && point != certified
             {
                 return Err(format!(
-                    "{}: the certificate of {key_id} is not for the key of {key_id}.key.pem",
-                    dir.join(format!("{key_id}.crt.pem")).display()
+                    "{}: the certificate of {label} is not for the key of {label}.key.pem",
+                    dir.join(format!("{label}.crt.pem")).display()
                 ));
             }
         }
@@ -335,7 +335,7 @@ pub fn keys_with(
     imports: &Imports,
 ) -> Result<(), Error> {
     for spec in keys {
-        let id = spec.key_id.as_str();
+        let id = spec.label.as_str();
         let curve = match spec.kind {
             KeyKind::EcdsaP256 => Some(Curve::P256),
             KeyKind::EcdsaP384 => Some(Curve::P384),
@@ -411,7 +411,7 @@ mod tests {
         assert_eq!(hkdf(&seed, &[b"info"], 48), [&t1[..], &t2[..16]].concat());
     }
 
-    /// TASK-389 #3: one seed and key_id give one key, another key_id or seed another.
+    /// TASK-389 #3: one seed and label give one key, another label or seed another.
     #[test]
     fn task_389_3_a_seed_derives_the_same_key_every_time() {
         let point = |seed: &[u8; 32], id: &str| signing_key(seed, id, Curve::P256).unwrap().1;

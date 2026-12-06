@@ -65,7 +65,8 @@ pub use backend::pkcs11::Pkcs11Backend;
 pub use backend::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
 pub use health::{Change, HealthState, Outcome};
 pub use keys_file::{
-    Callers, KeysFileError, MAX_KEY_ID_LEN, addressable, parse_callers, parse_keys,
+    Callers, KeySet, KeysFileError, MAX_KEY_ID_LEN, Role, Served, addressable,
+    digest as keys_file_digest, parse_callers, parse_keys,
 };
 #[cfg(feature = "conformance")]
 pub use pkcs11::KeyFacts;

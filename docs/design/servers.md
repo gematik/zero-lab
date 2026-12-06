@@ -127,7 +127,11 @@ everything outside the workload untrusted.
         server signs with, the one that signs now and the public keys published beside it.
         A rotation is several steps, each on every replica before the next (rule 22), and
         the consumers' key-set caches set the pace, not a rollout. Where the keys are in an
-        HSM, only their identifiers change.
+        HSM, only their identifiers change: the HSM proxy's keys file maps the stable
+        `key_id`s of each role (the next key, the one in use, the previous one) to the
+        labels of the keys in the store, and the proxy takes a changed file while serving,
+        so that every caller switches in the same step and none restarts for it. Key
+        encryption keys rotate the same way.
      4. **Signed policy bundles** of a policy engine (gemSpec_ZETA A_25739-02, a new bundle
         every 60 s). A producer pulls them from the registry and mounts each as a file; the
         engine never fetches them ([decision-22](../../backlog/decisions/)).

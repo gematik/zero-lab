@@ -988,6 +988,11 @@ hsm-sidecar-test-hsm transport="unix":
     docker rm "$id" >/dev/null
     P11_KIT_CLIENT_SHA256=$( (sha256sum "$dir/p11-kit-client.so" 2>/dev/null || shasum -a 256 "$dir/p11-kit-client.so") | cut -d' ' -f1)
     export P11_KIT_CLIENT_SHA256
+    # The sidecars' keys file in a directory of its own, which the rotation test rewrites.
+    mkdir -m 0777 "$dir/keys"
+    cp ti-hsm-sidecar/simulator/keys.json "$dir/keys/keys.json"
+    chmod 0644 "$dir/keys/keys.json"
+    export HSM_SIDECAR_TEST_KEYS_DIR="$dir/keys"
     echo "==> {{transport}}: hsm, provision once, sidecar-a and sidecar-b (p11-kit-client.so $P11_KIT_CLIENT_SHA256)"
     "${compose[@]}" up -d --wait --quiet-pull
     "${compose[@]}" logs --no-log-prefix provision sidecar-a sidecar-b
@@ -1013,7 +1018,7 @@ hsm-sidecar-test-hsm transport="unix":
     echo "==> shared_pkcs11: what one sidecar signs or encrypts, the other verifies or decrypts"
     suite shared_pkcs11 -v "${project}_socket-a:/run/a" -v "${project}_socket-b:/run/b" \
         -v "$PWD/ti-hsm-sidecar/simulator/keys.json:/etc/keys.json:ro" \
-        -e HSM_SIDECAR_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_SIDECAR_KEYS_PATH=/etc/keys.json || status=1
+        -e HSM_SIDECAR_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_SIDECAR_KEYS_PATH=/etc/keys.json -- task_478 || status=1
     # TASK-480: the HSM restarts under the running sidecars, which initialise their module again
     # and serve again without being restarted themselves.
     started() { docker inspect -f '{{{{.State.StartedAt}}' "$("${compose[@]}" ps -q sidecar-a)" "$("${compose[@]}" ps -q sidecar-b)"; }
@@ -1030,7 +1035,13 @@ hsm-sidecar-test-hsm transport="unix":
     echo "==> shared_pkcs11 after the HSM restarted"
     suite shared_pkcs11 -v "${project}_socket-a:/run/a" -v "${project}_socket-b:/run/b" \
         -v "$PWD/ti-hsm-sidecar/simulator/keys.json:/etc/keys.json:ro" \
-        -e HSM_SIDECAR_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_SIDECAR_KEYS_PATH=/etc/keys.json || status=1
+        -e HSM_SIDECAR_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_SIDECAR_KEYS_PATH=/etc/keys.json -- task_478 || status=1
+    # TASK-514: the sidecars follow a rotation of their keys file while they serve, also unrestarted.
+    echo "==> shared_pkcs11: a rotation announced, switched and retired under the running sidecars"
+    suite shared_pkcs11 -v "${project}_socket-a:/run/a" -v "${project}_socket-b:/run/b" \
+        -v "$dir/keys:/run/keys" -v "${project}_${p11}:/run/p11-kit" -e TI_HSM_PKCS11_MODULE_PATH=/opt/hsm/p11-kit-client.so \
+        -e HSM_SIDECAR_TEST_SOCKETS=/run/a/proxy.sock,/run/b/proxy.sock -e HSM_SIDECAR_TEST_KEYS_DIR=/run/keys -- task_514 || status=1
+    "${compose[@]}" logs --no-log-prefix sidecar-a 2>&1 | grep -E 'keys (in force|file not taken)' || true
     if [ "$(started)" != "$before" ]; then echo "a sidecar was restarted" >&2; status=1; fi
     for sidecar in sidecar-a sidecar-b; do
         if ! "${compose[@]}" logs --no-log-prefix "$sidecar" 2>&1 | grep 'initialised again'; then

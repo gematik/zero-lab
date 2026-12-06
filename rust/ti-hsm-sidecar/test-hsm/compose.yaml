@@ -10,7 +10,9 @@
 # the volume module, as an operator's init container copies a vendor's. sidecar-a and sidecar-b
 # are the production image with that module mounted read-only; they start after provision, find
 # the keys and make none; each serves its socket in a volume of its own, for the workload of its
-# pod. No container has a network: the socket is the only way to the HSM.
+# pod. No container has a network: the socket is the only way to the HSM. The sidecars mount the
+# directory of the keys file, HSM_SIDECAR_TEST_KEYS_DIR, which the rotation test rewrites while
+# they serve, as a ConfigMap is updated.
 
 name: hsm-sidecar-test-hsm
 
@@ -32,6 +34,7 @@ x-sidecar: &sidecar
     HSM_SIDECAR_GCM_IV: random
     HSM_SIDECAR_TOKEN_LABEL: test-hsm
     HSM_SIDECAR_KEYS_PATH: /etc/ti-hsm-pkcs11-sidecar/keys.json
+    HSM_SIDECAR_KEYS_INTERVAL_MS: "500"
     HSM_SIDECAR_USER_PIN_PATH: /run/secrets/ti-hsm-pkcs11-sidecar/pin/user-pin
     HSM_SIDECAR_LISTEN_URL: unix:///run/ti-hsm-pkcs11-sidecar/proxy.sock
   depends_on:
@@ -84,7 +87,7 @@ services:
       - module:/opt/hsm:ro
       - pin:/run/secrets/ti-hsm-pkcs11-sidecar/pin:ro
       - socket-a:/run/ti-hsm-pkcs11-sidecar
-      - ../simulator/keys.json:/etc/ti-hsm-pkcs11-sidecar/keys.json:ro
+      - ${HSM_SIDECAR_TEST_KEYS_DIR:-../simulator}:/etc/ti-hsm-pkcs11-sidecar:ro
 
   sidecar-b:
     <<: *sidecar
@@ -93,7 +96,7 @@ services:
       - module:/opt/hsm:ro
       - pin:/run/secrets/ti-hsm-pkcs11-sidecar/pin:ro
       - socket-b:/run/ti-hsm-pkcs11-sidecar
-      - ../simulator/keys.json:/etc/ti-hsm-pkcs11-sidecar/keys.json:ro
+      - ${HSM_SIDECAR_TEST_KEYS_DIR:-../simulator}:/etc/ti-hsm-pkcs11-sidecar:ro
 
 volumes:
   p11:

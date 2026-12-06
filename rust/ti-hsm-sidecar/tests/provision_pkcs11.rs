@@ -51,7 +51,7 @@ fn specs() -> [KeySpec; 3] {
         ("kek", KeyKind::Aes256Gcm),
     ]
     .map(|(key_id, kind)| KeySpec {
-        key_id: key_id.to_owned(),
+        label: key_id.to_owned(),
         kind,
     })
 }

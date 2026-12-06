@@ -56,7 +56,8 @@ The binary `ti-hsm-pkcs11-sidecar` is configured by its environment:
 | `HSM_SIDECAR_PKCS11_MODULE_SHA256` | its SHA-256 in hex, checked before it is loaded (rule 7) |
 | `HSM_SIDECAR_TOKEN_LABEL` | the token |
 | `HSM_SIDECAR_USER_PIN_PATH` | a file with the user PIN |
-| `HSM_SIDECAR_KEYS_PATH` | the keys to serve: `{"keys": [{"key_id": "…", "kind": "ecdsa-p256"}]}`, kinds `ecdsa-p256`, `ecdsa-p384`, `aes-256-gcm`. An entry may add `"callers": ["spiffe://zeta/pep", …]`, the identities of the mTLS allowlist that may use the key (A_28830); a call by another is refused with `PERMISSION_DENIED`. Callers need an mTLS listener, the only mode that tells callers apart, and must be on its allowlist; otherwise the start stops |
+| `HSM_SIDECAR_KEYS_PATH` | the keys to serve: `{"keys": [{"key_id": "…", "kind": "ecdsa-p256"}]}`, kinds `ecdsa-p256`, `ecdsa-p384`, `aes-256-gcm`. An entry may add `"callers": ["spiffe://zeta/pep", …]`, the identities of the mTLS allowlist that may use the key (A_28830); a call by another is refused with `PERMISSION_DENIED`. Callers need an mTLS listener, the only mode that tells callers apart, and must be on its allowlist; otherwise the start stops. An entry may also add `"label"`, the key's label in the store when it differs from the `key_id`, and `"role"`, `future`, `active` or `deprecated`, for a key under rotation (below). The file is read again while serving |
+| `HSM_SIDECAR_KEYS_INTERVAL_MS` | how often the keys file is read again, default 10000 |
 | `HSM_SIDECAR_GCM_IV` | `random` (C_GenerateRandom, which SoftHSM2 needs) or `token` (an HSM that makes the IV, as in FIPS mode) |
 | `HSM_SIDECAR_SESSIONS` | sessions on the token, default 4 |
 | `HSM_SIDECAR_SESSION_WAIT_MS` | how long a call waits for a free session before UNAVAILABLE, default 2000 |
@@ -69,6 +70,26 @@ the key's kind needs (`CKM_ECDSA`, `CKM_AES_GCM`). A message to sign is hashed b
 and the hash fitted to the curve as ECDSA does, so no token is asked for `CKM_ECDSA_SHA*`. A
 vendor's HSM is provisioned by its own tools.
 
+A key under rotation is served under the same `key_id`s throughout, one per role, and the
+keys file moves the labels behind them (servers.md rule 8, a key set under rotation): the
+next generation is provisioned and announced as `future`, then becomes `active` with the
+previous one `deprecated`, then the deprecated entry is dropped and its key deleted from the
+store. A key's role decides what it is used for:
+
+| Operation | no role | `future` | `active` | `deprecated` |
+|---|---|---|---|---|
+| `Sign`, `Encrypt` | yes | no | yes | no |
+| `Decrypt` | yes | no | yes | yes |
+| `GetPublicKey`, `GetCertificate` | yes | yes | yes | yes |
+
+Anything else is refused with `FAILED_PRECONDITION`. A changed keys file is taken as a
+whole, outside the request path, once it parses, its callers hold on the listener and every
+key of it is found fit in the store as at start; a call in flight finishes on the set it
+started with. The set taken is logged as `keys in force`, with the file's SHA-256, which an
+operator compares across instances to see that every one has switched, and each `key_id`
+with its label and role. A file that fails a check leaves the set in force and is logged
+once as `keys file not taken`, with the reason and how many changes were refused so far.
+
 `hsm-provision` (feature `simulator`) prepares a software token before `ti-hsm-pkcs11-sidecar` starts. It
 reads `HSM_SIDECAR_PKCS11_MODULE_PATH`, `HSM_SIDECAR_TOKEN_LABEL` and `HSM_SIDECAR_KEYS_PATH` as
 `ti-hsm-pkcs11-sidecar` does, initialises the token with TEST-ONLY PINs if it is not, puts each listed key
@@ -78,8 +99,8 @@ module it provisioned unless set:
 
 | Variable | Meaning |
 |---|---|
-| `HSM_PROVISION_SEED_PATH` | a file of at least 16 bytes whose SHA-256 is the seed keys are derived from (HKDF-SHA256 over the seed, the kind and the `key_id`) and put on the token, so that every run and replica with the seed has the same keys; without it they are made at random. TEST-ONLY: a derived key is as secret as the seed |
-| `HSM_PROVISION_IMPORT_DIR` | a directory of signing keys' files, as a mounted Secret: `<key_id>.key.pem`, a PKCS#8 key on the key's curve, imported instead of one made or derived; `<key_id>.crt.pem`, its certificate, put on the token under the key's label, where `GetCertificate` finds it, for a client that asks for one, as gematik's Java provider does. A certificate alone certifies the key made or derived. A name of neither kind, a key not listed or not signing, a key file group or others can write (rule 27), a certificate for another key stop the provisioning; names starting with a dot are skipped |
+| `HSM_PROVISION_SEED_PATH` | a file of at least 16 bytes whose SHA-256 is the seed keys are derived from (HKDF-SHA256 over the seed, the kind and the key's label) and put on the token, so that every run and replica with the seed has the same keys; without it they are made at random. TEST-ONLY: a derived key is as secret as the seed |
+| `HSM_PROVISION_IMPORT_DIR` | a directory of signing keys' files, as a mounted Secret: `<label>.key.pem`, a PKCS#8 key on the key's curve, imported instead of one made or derived; `<label>.crt.pem`, its certificate, put on the token under the key's label, where `GetCertificate` finds it, for a client that asks for one, as gematik's Java provider does. A certificate alone certifies the key made or derived. A name of neither kind, a key not listed or not signing, a key file group or others can write (rule 27), a certificate for another key stop the provisioning; names starting with a dot are skipped |
 
 Each process gets a token directory of its own: two that provision one directory at once can
 each make a missing key, which leaves two keys under one label.
