@@ -4,6 +4,7 @@ title: 'ti-hsm-proxy-sidecar: the same HTTP in, an elder gRPC HSM proxy out'
 status: To Do
 assignee: []
 created_date: '2026-12-06 09:26'
+updated_date: '2026-12-06 13:37'
 labels:
   - hsm
 dependencies:
@@ -25,3 +26,9 @@ Maintainer, 2026-12-06: a second backend of ti-hsm-sidecar, in Rust (maintainer'
 - [ ] #3 The sidecar's suites pass against gematik's hsm_sim unchanged, in a just recipe
 - [ ] #4 Only the client is generated from proto/; the codegen check stays
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06, maintainer: tonic and prost approved, for ti-hsm-proxy-sidecar only (the gRPC client to the elder HSM proxy); ti-hsm-pkcs11-sidecar stays without them.
+<!-- SECTION:NOTES:END -->

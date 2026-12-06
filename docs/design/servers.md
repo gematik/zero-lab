@@ -46,7 +46,7 @@ everything outside the workload untrusted.
      (`gcr.io/distroless/cc` of the current Debian stable, today `cc-debian13:nonroot`; its
      build stages on the same release, so the binary asks for no newer C library than the
      image holds). Its image holds no module: the vendor's is mounted read-only
-     and loaded only by its SHA-256 (rule 7), and the software token of the simulator is in
+     and loaded only by its SHA-256 (rule 7), and the software token of the test HSM is in
      an image of its own, never in production. No other workload or sidecar loads native
      code.
 5. **All data is encrypted outside the workload.** TLS ends inside the workload, not at

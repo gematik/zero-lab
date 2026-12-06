@@ -1,4 +1,4 @@
-# The test HSM across "pods" (TASK-482): as compose.yaml, but the HSM and every connector sit in
+# The test HSM across "pods" (TASK-482): as compose.yaml, but the HSM and every client sit in
 # network namespaces of their own, as pods on different nodes, joined only by forwarders on an
 # internal network in plaintext the operator accepts (hsm-forward, servers.md rule 29). Each
 # "pod" is an application container without a network and a forwarder sharing its /run/p11-kit.
@@ -12,11 +12,14 @@ x-build: &build
   context: ../..
   dockerfile: ti-hsm-sidecar/test-hsm/Dockerfile
 
-x-forwarder: &forwarder
-  image: hsm-sidecar-connector:local
+x-tools: &tools
+  image: hsm-sidecar-test-tools:local
   build:
     <<: *build
-    target: connector
+    target: tools
+
+x-forwarder: &forwarder
+  <<: *tools
   entrypoint: ["/usr/local/bin/hsm-forward"]
   read_only: true
   networks: [hsm]
@@ -28,22 +31,30 @@ x-connect: &connect
     TEST_HSM_PLAINTEXT_ACCEPTED: "true"
     TEST_HSM_ADDRESS: hsm:5541
 
-x-connector: &connector
-  image: hsm-sidecar-connector:local
+x-environment: &environment
+  HSM_SIDECAR_TOKEN_LABEL: test-hsm
+  HSM_SIDECAR_KEYS_PATH: /etc/ti-hsm-pkcs11-sidecar/keys.json
+  HSM_SIDECAR_USER_PIN_PATH: /run/secrets/ti-hsm-pkcs11-sidecar/pin/user-pin
+
+# The production image, with the module provision brought into the volume module (compose.yaml).
+x-sidecar: &sidecar
+  image: ti-hsm-pkcs11-sidecar:local
   build:
-    <<: *build
-    target: connector
+    context: ../..
+    dockerfile: ti-hsm-sidecar/Dockerfile
   network_mode: none
   read_only: true
-  environment: &connector-environment
-    HSM_SIDECAR_TOKEN_LABEL: test-hsm
-    HSM_SIDECAR_KEYS_PATH: /etc/ti-hsm-pkcs11-sidecar/keys.json
-    HSM_SIDECAR_USER_PIN_PATH: /run/secrets/ti-hsm-pkcs11-sidecar/pin/user-pin
-
-x-sidecar-environment: &sidecar-environment
-  <<: *connector-environment
-  HSM_SIDECAR_PKCS11_MODULE_SHA256: ${P11_KIT_CLIENT_SHA256:?the SHA-256 of p11-kit-client.so}
-  HSM_SIDECAR_LISTEN_URL: unix:///run/ti-hsm-pkcs11-sidecar/proxy.sock
+  environment:
+    <<: *environment
+    HSM_SIDECAR_PKCS11_MODULE_PATH: /opt/hsm/p11-kit-client.so
+    HSM_SIDECAR_PKCS11_MODULE_SHA256: ${P11_KIT_CLIENT_SHA256:?the SHA-256 of p11-kit-client.so}
+    P11_KIT_SERVER_ADDRESS: unix:path=/run/p11-kit/hsm.sock
+    HSM_SIDECAR_GCM_IV: random
+    HSM_SIDECAR_LISTEN_URL: unix:///run/ti-hsm-pkcs11-sidecar/proxy.sock
+  healthcheck:
+    test: ["CMD", "/ti-hsm-pkcs11-sidecar", "health", "ready"]
+    interval: 2s
+    retries: 15
 
 services:
   # The HSM's pod: the server without a network, its forwarder on the internal network.
@@ -77,13 +88,16 @@ services:
       - p11-provision:/run/p11-kit
     depends_on: [hsm-forwarder]
   provision:
-    <<: *connector
-    entrypoint: ["/usr/local/bin/hsm-provision"]
+    <<: *tools
+    network_mode: none
+    read_only: true
+    environment: *environment
     restart: on-failure:10
     depends_on: [provision-forwarder]
     volumes:
       - p11-provision:/run/p11-kit
       - pin:/run/secrets/ti-hsm-pkcs11-sidecar/pin
+      - module:/opt/hsm
       - ../simulator/keys.json:/etc/ti-hsm-pkcs11-sidecar/keys.json:ro
 
   # Two sidecars' pods.
@@ -93,8 +107,7 @@ services:
       - p11-a:/run/p11-kit
     depends_on: [hsm-forwarder]
   sidecar-a:
-    <<: *connector
-    environment: *sidecar-environment
+    <<: *sidecar
     depends_on:
       sidecar-a-forwarder:
         condition: service_started
@@ -102,21 +115,17 @@ services:
         condition: service_completed_successfully
     volumes:
       - p11-a:/run/p11-kit
+      - module:/opt/hsm:ro
       - pin:/run/secrets/ti-hsm-pkcs11-sidecar/pin:ro
       - socket-a:/run/ti-hsm-pkcs11-sidecar
       - ../simulator/keys.json:/etc/ti-hsm-pkcs11-sidecar/keys.json:ro
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/ti-hsm-pkcs11-sidecar", "health", "ready"]
-      interval: 2s
-      retries: 15
   sidecar-b-forwarder:
     <<: *connect
     volumes:
       - p11-b:/run/p11-kit
     depends_on: [hsm-forwarder]
   sidecar-b:
-    <<: *connector
-    environment: *sidecar-environment
+    <<: *sidecar
     depends_on:
       sidecar-b-forwarder:
         condition: service_started
@@ -124,13 +133,10 @@ services:
         condition: service_completed_successfully
     volumes:
       - p11-b:/run/p11-kit
+      - module:/opt/hsm:ro
       - pin:/run/secrets/ti-hsm-pkcs11-sidecar/pin:ro
       - socket-b:/run/ti-hsm-pkcs11-sidecar
       - ../simulator/keys.json:/etc/ti-hsm-pkcs11-sidecar/keys.json:ro
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/ti-hsm-pkcs11-sidecar", "health", "ready"]
-      interval: 2s
-      retries: 15
 
   # A forwarder for the suites `just hsm-sidecar-test-hsm tcp` runs.
   tests-forwarder:
@@ -147,6 +153,7 @@ volumes:
   p11-hsm:
   tokens:
   pin:
+  module:
   p11-provision:
   p11-a:
   p11-b:

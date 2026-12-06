@@ -24,7 +24,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         - name: forwarder
-          image: hsm-sidecar-connector
+          image: hsm-sidecar-test-tools
           command: [/usr/local/bin/hsm-forward]
           restartPolicy: Always
           args: [connect]
@@ -40,7 +40,7 @@ spec:
             - {name: p11, mountPath: /run/p11-kit}
       containers:
         - name: provision
-          image: hsm-sidecar-connector
+          image: hsm-sidecar-test-tools
           command: [/usr/local/bin/hsm-provision]
           env:
             - {name: HSM_SIDECAR_TOKEN_LABEL, value: test-hsm}

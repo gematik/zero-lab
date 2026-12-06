@@ -7,12 +7,13 @@
 # servers.md rule 4, because a PKCS#11 module is loaded with dlopen. It holds no module and has
 # neither the simulator nor the conformance probes (rule 17): the vendor's module is mounted
 # read-only and named by HSM_SIDECAR_PKCS11_MODULE_PATH and HSM_SIDECAR_PKCS11_MODULE_SHA256
-# (rule 7). The simulator for development and tests is Dockerfile.simulator.
+# (rule 7). For development and tests the same image connects to the test HSM (test-hsm/).
 
 FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
 WORKDIR /src
 COPY . ./
 RUN cargo build --release --locked -p ti-hsm-sidecar --bin ti-hsm-pkcs11-sidecar
+RUN mkdir -p /out/run/ti-hsm-pkcs11-sidecar
 
 # distroless/cc: glibc, libgcc and libstdc++, no shell, user 65532.
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
@@ -22,6 +23,9 @@ USER 65532:0
 # not start there.
 WORKDIR /
 COPY --from=build /src/target/release/ti-hsm-pkcs11-sidecar /ti-hsm-pkcs11-sidecar
+# The socket's directory, the group 0's: a volume mounted there that is still empty takes it
+# over, so the sidecar may bind its socket under any UID without a pod setting a group.
+COPY --from=build --chown=65532:0 --chmod=0775 /out/run/ti-hsm-pkcs11-sidecar /run/ti-hsm-pkcs11-sidecar
 # Docker and compose ask the same as a Kubernetes exec probe, without a shell in the image
 # (servers.md rule 31); the probe reads the kept state and answers within its own 3 s.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \

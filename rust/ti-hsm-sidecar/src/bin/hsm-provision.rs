@@ -24,7 +24,7 @@
 //! `hsm-provision`, for development and tests only: initialises a software token with
 //! TEST-ONLY PINs, puts on it each key of the keys file that is not there, and writes the
 //! user PIN where `ti-hsm-pkcs11-sidecar` reads it. With a command after `--` it then runs that command
-//! in its place, `ti-hsm-pkcs11-sidecar` in the simulator image, so that one entrypoint without a shell
+//! in its place, `ti-hsm-pkcs11-sidecar` in `just hsm-sidecar-simulator`, so that one command
 //! provisions and serves. `ti-hsm-pkcs11-sidecar` itself makes no key (servers.md rule 17).
 //!
 //! Configured by the variables `ti-hsm-pkcs11-sidecar` reads, where they mean the same:

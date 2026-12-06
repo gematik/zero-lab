@@ -1,6 +1,6 @@
 # The test HSM across pods in a Kubernetes test namespace (TASK-482), e.g. on GKE. Test keys
-# only, never production. Set the namespace, the registry the two images were pushed to, and
-# the SHA-256 of p11-kit-client.so in hsm-sidecar-connector (README), then:
+# only, never production. Set the namespace, the registry the three images were pushed to, and
+# the SHA-256 of /opt/hsm/p11-kit-client.so in hsm-sidecar-test-tools (README), then:
 #
 #   kubectl --context <test cluster> apply -k ti-hsm-sidecar/test-hsm/kubernetes
 
@@ -16,9 +16,16 @@ images:
   - name: hsm-sidecar-test-hsm
     newName: REGISTRY/hsm-sidecar-test-hsm
     newTag: TAG
-  - name: hsm-sidecar-connector
-    newName: REGISTRY/hsm-sidecar-connector
+  - name: hsm-sidecar-test-tools
+    newName: REGISTRY/hsm-sidecar-test-tools
     newTag: TAG
+  - name: ti-hsm-pkcs11-sidecar
+    newName: REGISTRY/ti-hsm-pkcs11-sidecar
+    newTag: TAG
+
+# The images transformer rewrites containers only; this adds the image volume of the module.
+configurations:
+  - kustomizeconfig.yaml
 
 configMapGenerator:
   # The keys provisioned once and served by every sidecar; the same as simulator/keys.json.

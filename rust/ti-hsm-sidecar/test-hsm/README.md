@@ -1,28 +1,35 @@
-# A central test HSM, sidecars as connectors
+# A central test HSM, the one way to simulate
 
 One HSM for development and test operation, and `ti-hsm-pkcs11-sidecar` sidecars that only connect to it,
 as they connect to a vendor's network HSM in production: the keys are provisioned once, every
-sidecar finds them, none makes any (TASK-478). Never production.
+sidecar finds them, none makes any (TASK-478). Never production. It is the one way to simulate
+an HSM for the sidecar (TASK-513): with one token per pod, like keys would need a seed or an
+import, and a rotation or a restart would be one pod's, so the administration of an HSM could not
+be practised. `just hsm-sidecar-simulator` remains for a developer's local run.
 
 ```
 hsm (one container)                          provision (once)          sidecar-a, sidecar-b, …
-  SoftHSM2 2.7.0                               hsm-provision             ti-hsm-pkcs11-sidecar, unchanged
+  SoftHSM2 2.7.0                               hsm-provision             ti-hsm-pkcs11-sidecar, production image
   └─ p11-kit server 0.26.6, ONE process        └─ p11-kit-client.so      └─ p11-kit-client.so (by SHA-256)
        unix:/run/p11-kit/hsm.sock  ◄──────────────── volume p11 ─────────────────┘
   tokens in a volume (they outlive a restart)  PIN → volume pin ──────► read-only
+                                               module → volume module ► read-only
 ```
 
 - **One process holds the token.** `p11-kit server` loads SoftHSM2 once and serves it on a Unix
-  socket; every connector loads `p11-kit-client.so`, which forwards each PKCS#11 call there
+  socket; every client loads `p11-kit-client.so`, which forwards each PKCS#11 call there
   (`P11_KIT_SERVER_ADDRESS`). So all sidecars see the same keys, and SoftHSM2's file store has
   one writer.
-- **The sidecar is unchanged:** another module path and its SHA-256, as for a vendor's module.
+- **The sidecar is unchanged:** its production image, with `p11-kit-client.so` mounted read-only
+  and named by path and SHA-256, as an operator mounts a vendor's module
+  ([operating](../docs/operating.md)). The module needs only the C library.
 - **No network:** every container runs with `network_mode: none`; the socket is the only way to
   the HSM.
 - **Everything may be redistributed** (SoftHSM2 BSD-2-Clause, p11-kit BSD-3-Clause), so this
   can run in a shared test environment and in public CI, unlike a vendor's simulator.
-- Both images are distroless on trixie (about 10 MB each); `p11-kit-client.so` is built on the
-  production image's base and can be mounted into it as well.
+- Two images of their own, distroless on trixie (about 10 MB each): `hsm`, and `tools` with
+  `hsm-provision`, `hsm-forward` and `/opt/hsm/p11-kit-client.so`, built on the production
+  image's base.
 
 ## Running
 
@@ -35,7 +42,7 @@ verifies or decrypts (`tests/shared_pkcs11.rs`), runs the suites against a token
 `p11-kit-client.so`, and removes containers and volumes. To keep it running, from `rust/`:
 
 ```console
-P11_KIT_CLIENT_SHA256=<sha256 of p11-kit-client.so in hsm-sidecar-connector:local> \
+P11_KIT_CLIENT_SHA256=<sha256 of /opt/hsm/p11-kit-client.so in hsm-sidecar-test-tools:local> \
   docker compose -f ti-hsm-sidecar/test-hsm/compose.yaml up -d --wait
 ```
 
@@ -69,8 +76,8 @@ would be ours to put in front (stage 2, below).
 
 p11-kit has no TCP transport, so a forwarder carries the socket across the network:
 `hsm-forward serve` beside the HSM (TCP 5541 to its Unix socket) and `hsm-forward connect` in each
-connector's pod (a Unix socket for `p11-kit-client.so` to the HSM's address). `hsm-forward` is a
-binary of this crate in the connector image, built with the feature `simulator` only, and uses
+client's pod (a Unix socket for `p11-kit-client.so` to the HSM's address). `hsm-forward` is a
+binary of this crate in the tools image, built with the feature `simulator` only, and uses
 the standard library alone. `ti-hsm-pkcs11-sidecar` is unchanged.
 
 Each direction of a connection has a thread of its own, so a read waiting on one side never holds
@@ -115,26 +122,29 @@ Result on 2026-12-03: shared 1/1, token 15/15, grpc 8/8, recovery 1/1, tcp 2/2.
 
 ### On GKE, in a test namespace
 
-1. Build the two images and push them to the test project's registry (they hold nothing
+1. Build the three images and push them to the test project's registry (they hold nothing
    proprietary and may be pushed):
 
    ```console
    docker build -f ti-hsm-sidecar/test-hsm/Dockerfile --target hsm -t "$REGISTRY/hsm-sidecar-test-hsm:$TAG" .
-   docker build -f ti-hsm-sidecar/test-hsm/Dockerfile --target connector -t "$REGISTRY/hsm-sidecar-connector:$TAG" .
+   docker build -f ti-hsm-sidecar/test-hsm/Dockerfile --target tools -t "$REGISTRY/hsm-sidecar-test-tools:$TAG" .
+   docker build -f ti-hsm-sidecar/Dockerfile -t "$REGISTRY/ti-hsm-pkcs11-sidecar:$TAG" .
    ```
 
 2. In [kubernetes/kustomization.yaml](kubernetes/kustomization.yaml): the namespace, `REGISTRY` and
-   `TAG`, and the SHA-256 of `/usr/local/lib/p11-kit-client.so` in the connector image (resolve
-   the link: `docker cp -L`).
+   `TAG`, and the SHA-256 of `/opt/hsm/p11-kit-client.so` in the tools image.
 3. `kubectl --context <test cluster> apply -k ti-hsm-sidecar/test-hsm/kubernetes`
 
 What it makes: the HSM as a StatefulSet of one, its tokens on a volume, with a Service; the
 provisioning as a Job, its forwarder a native sidecar (Kubernetes 1.29) so the Job ends when
-`hsm-provision` does; `hsm-sidecar-example`, two replicas of a pod with `ti-hsm-pkcs11-sidecar` and its
-forwarder, to which a workload is added as a container mounting the volume `hsm`; the
+`hsm-provision` does; `hsm-sidecar-example`, two replicas of a pod with `ti-hsm-pkcs11-sidecar` in its
+production image, the module mounted from the tools image as an image volume, and its forwarder, to which a workload is added as a container mounting the volume `hsm`; the
 NetworkPolicies; the PIN as a Secret and the keys as a ConfigMap. Everything runs as 65532, with
 a read-only root and no capabilities. The manifests validate (`kubeconform -strict`, Kubernetes
-1.33) and run in kind (TASK-483, TASK-491).
+1.33) and run in kind (TASK-483, TASK-491); the module's image volume needs a cluster that mounts
+image volumes, as kind's Kubernetes 1.37 does, where the sidecars stayed ready without a restart
+of their own when the HSM's pod was deleted (TASK-513). Until the provisioning Job has made the
+token, a sidecar stops and is restarted.
 
 Production is different: a vendor's network HSM brings its own authentication, TLS and high
 availability, and the sidecar loads the vendor's module ([operating](../docs/operating.md)).

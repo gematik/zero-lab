@@ -24,10 +24,10 @@ The layers of one crate, each usable without the next:
 ## Running
 
 ```console
-just hsm-sidecar-simulator   # hsm-provision, then ti-hsm-pkcs11-sidecar, on a fresh SoftHSM2 token: one command
+just hsm-sidecar-simulator   # a developer's local run: hsm-provision, then ti-hsm-pkcs11-sidecar, on a fresh SoftHSM2 token
 just hsm-sidecar-softhsm2    # the suites against a token: SoftHSM2 2.7, or TI_HSM_PKCS11_MODULE_PATH
 just hsm-sidecar-utimaco     # the same suites against Utimaco's simulator, with UTIMACO_SDK_ZIP (vendor/utimaco)
-just hsm-sidecar-test-hsm    # one central test HSM (SoftHSM2 behind p11-kit), sidecars that only connect (test-hsm)
+just hsm-sidecar-test-hsm    # the way to simulate: one central test HSM (SoftHSM2 behind p11-kit), the production image connects (test-hsm)
 just fuzz-ti-hsm-sidecar     # the request bodies' readers under cargo-fuzz (nightly)
 ```
 
@@ -86,21 +86,19 @@ each make a missing key, which leaves two keys under one label.
 
 ## Images
 
-Two Dockerfiles, built from `rust/`, on base images pinned by digest:
-
-| File | What it holds | For |
-|---|---|---|
-| [`Dockerfile`](Dockerfile) | the binary on `gcr.io/distroless/cc` (glibc), no module, no simulator | production: the vendor's module is mounted read-only and named with its SHA-256 |
-| [`Dockerfile.simulator`](Dockerfile.simulator) | `ti-hsm-pkcs11-sidecar` and `hsm-provision`, SoftHSM2 2.7.0 built from source; the entrypoint provisions the token and runs `ti-hsm-pkcs11-sidecar` | development and tests only |
+One image, built from `rust/`, on a base image pinned by digest: the binary on
+`gcr.io/distroless/cc` (glibc), no module, no simulator. In production the vendor's module is
+mounted read-only and named with its SHA-256; in development and tests the same image connects to
+the test HSM, with `p11-kit-client.so` mounted the same way ([test-hsm](test-hsm/README.md)). There
+is no simulator image of its own: one token per pod could not practise what an HSM's
+administration does, provisioning once, rotating and restarting under running sidecars.
 
 ```console
 docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-pkcs11-sidecar .
-docker build -f ti-hsm-sidecar/Dockerfile.simulator -t hsm-sidecar-simulator .
 ```
 
 The image runs under any UID with group 0 and a read-only root filesystem (servers.md rule
-27); it writes only the socket's directory and, in the simulator, `/var/lib/softhsm/tokens`,
-each an `emptyDir` or tmpfs. Dynamic linking is the one exception to rule 4, for `dlopen` of
+27); it writes only the socket's directory, an `emptyDir` or tmpfs. Dynamic linking is the one exception to rule 4, for `dlopen` of
 the module.
 
 ## Health in a pod
@@ -208,21 +206,21 @@ or CC certificate it requires.
 
 ## Simulator token and ngx_pep's hsm_sim
 
-The simulator image brings SoftHSM2 2.7.0, built from source (maintainer, 2026-11-20). Kryoptic
+The test HSM brings SoftHSM2 2.7.0, built from source (maintainer, 2026-11-20). Kryoptic
 was weighed and not taken: its token has no brainpool curves, macOS is untested upstream, its
 default build does not build on Debian bookworm, and fixes for sensitive keys were not yet in a
 release.
 
-ngx_pep's `hsm_sim` stays beside the sidecar; the choice is ngx_pep's. `ti-hsm-pkcs11-sidecar` in the
-simulator image serves the same operations in the interface's HTTP mapping, not over gRPC, so a
+ngx_pep's `hsm_sim` stays beside the sidecar; the choice is ngx_pep's. `ti-hsm-pkcs11-sidecar` at the
+test HSM serves the same operations in the interface's HTTP mapping, not over gRPC, so a
 gRPC client reaches it only through a transcoder; the other differences:
 
-| | `hsm_sim` | `ti-hsm-pkcs11-sidecar`, simulator image |
+| | `hsm_sim` | `ti-hsm-pkcs11-sidecar` at the test HSM |
 |---|---|---|
 | Keys | derived from the `key_id` by HKDF, the curve from its suffix (`.p256`, …), so every replica has the same key | listed in `HSM_SIDECAR_KEYS_PATH` with their kind; made on the token at random by `hsm-provision`, or derived from `HSM_PROVISION_SEED_PATH` and put on it, the same in every replica; a key not listed is not found |
 | Way to the key | in process, OpenSSL | PKCS#11, as with a vendor's HSM |
 | Listener | gRPC on TCP, TLS optional | HTTP/1.1 on a Unix socket, or on TCP with own TLS/mTLS or in plaintext the operator accepts |
-| Certificates | issued by a configured CA | the one the token keeps under the key's label, if any; in the simulator image the one of `HSM_PROVISION_IMPORT_DIR` |
+| Certificates | issued by a configured CA | the one the token keeps under the key's label, if any; provisioned, the one of `HSM_PROVISION_IMPORT_DIR` |
 
 How an operator brings a vendor's module into the pod, what the image holds and what was
 verified of each vendor's terms is in [docs/operating.md](docs/operating.md).

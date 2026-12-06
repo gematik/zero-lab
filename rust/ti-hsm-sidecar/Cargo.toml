@@ -42,7 +42,7 @@ transport = [
 # operations, and the binary serves nothing.
 http = ["transport", "dep:hyper", "dep:hyper-util"]
 # Provisioning a software token (module provision, binary hsm-provision): TEST-ONLY PINs, keys
-# made or derived from a seed. For the simulator image and the tests only, never in a
+# made or derived from a seed. For the test HSM and the tests only, never in a
 # production build (rule 17); ti-hsm-pkcs11-sidecar makes no key in any build.
 simulator = ["dep:hmac", "dep:p256", "dep:p384"]
 # Probes that ask a token to do what it must refuse, for the conformance suite against a token

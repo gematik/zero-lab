@@ -51,6 +51,12 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   ti-hsm-proxy-sidecar (TASK-512) into a directory that is not committed.
 - Plaintext on loopback without acceptance: `http://` needs
   `HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true` on every address.
+- The simulator image (`Dockerfile.simulator`, TASK-513): the central test HSM is the one way to
+  simulate, and its sidecars run the production image with `p11-kit-client.so` mounted as an
+  operator mounts a vendor's module; the test HSM's connector image is now `tools`
+  (`hsm-provision`, `hsm-forward`, `/opt/hsm/p11-kit-client.so`). `just hsm-sidecar-simulator`
+  stays for a developer's local run. The production image holds its socket directory as group
+  0's, so a volume mounted there takes it over.
 
 #### added
 - A key can be restricted to named callers (gemSpec_ZETA A_28830, TASK-402): an entry of the
