@@ -41,8 +41,19 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   key of it is found fit in the store; calls in flight finish on the set they started with, a
   file that fails a check leaves the set in force. The set in force is logged as it changes,
   with the file's SHA-256 (servers.md rule 8, a key set under rotation).
+- `ti-hsm-proxy-sidecar` (TASK-512): the same interface, keys file and probes on keys an elder
+  HSM proxy holds, called over gRPC (`HsmProxyService`) on TLS, mTLS or plaintext the operator
+  accepts (`HSM_SIDECAR_UPSTREAM_*`); the elder's status codes become the profile's errors. A
+  static image on scratch (`Dockerfile.proxy`). Features `pkcs11` (default) and `grpc` keep each
+  image free of the other's dependencies (`just hsm-sidecar-apart`); the gRPC client is
+  generated from `proto/` and checked by `just hsm-sidecar-codegen-check`. `just
+  hsm-sidecar-hsm-sim` runs it against gematik's published `hsm_sim`. New dependencies, for this
+  binary only: tonic and prost, and with them and hyper's HTTP/2 h2, tokio-util, tracing and
+  their own.
 
 #### changed
+- The sidecar around a backend is the library module `sidecar`, which both binaries share;
+  `ti-hsm-pkcs11-sidecar` keeps its PKCS#11 configuration only.
 - `hsm-provision` derives a key from the seed over its label, and imports `<label>.key.pem`,
   which are the `key_id` as before where an entry names no label.
 - Renamed from ti-hsm-proxy (TASK-511): the crate is `ti-hsm-sidecar`, the binary and image

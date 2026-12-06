@@ -33,7 +33,7 @@ Every unit of both workspaces has one row below; `just check` fails when one is 
 | Open a ZETA/ASL channel to a ZETA Guard (VAU on ML-KEM-768), as a client | `ti-asl-client` | |
 | All of the above from a shell or a script | `ti-cli` (`ti`) | |
 | TSL and certificate reports in a browser | `ti-wasm` | |
-| Keep a server's key in an HSM, reached through a sidecar | `ti-hsm-sidecar` (`ti-hsm-pkcs11-sidecar`) | |
+| Keep a server's key in an HSM, reached through a sidecar | `ti-hsm-sidecar` (`ti-hsm-pkcs11-sidecar`; `ti-hsm-proxy-sidecar` in front of an elder gRPC HSM proxy) | |
 | ePA für alle: the VAU channel, a client proxy | | `epa` (`zero-epa`) |
 | OpenID Connect login; relying party of the TI's OpenID Federation | | `openid`, `oidf` |
 | DPoP proofs, for clients and servers (RFC 9449) | | `dpop` |
@@ -67,7 +67,7 @@ other crate is taken by its git tag `rust/<crate>/vX.Y.Z`
 | [`rust/ti-client`](rust/ti-client) | adapter | The native host library: transports over ureq, file storage, and each command's operation as a synchronous API | every crate above | [README](rust/ti-client/README.md) |
 | [`rust/ti-cli`](rust/ti-cli) | host | `ti`, the command-line tool; only parses, prompts and prints | ti-client and the cores | [AGENTS.md](rust/ti-cli/AGENTS.md) to use it, [README](rust/ti-cli/README.md) |
 | [`rust/ti-wasm`](rust/ti-wasm) | host | TSL and certificate reports as WebAssembly: pure functions, no network, no clock | ti-pki | [README](rust/ti-wasm/README.md) |
-| [`rust/ti-hsm-sidecar`](rust/ti-hsm-sidecar) | host | `ti-hsm-pkcs11-sidecar`, a sidecar that serves gematik's HSM proxy interface in its HTTP mapping (JSON over HTTP/1.1) on keys reached over PKCS#11, `hsm-provision`, which prepares a software token for development, and `hsm-forward`, which carries the test HSM's socket over TCP; unreleased | | [README](rust/ti-hsm-sidecar/README.md), [HTTP profile](rust/ti-hsm-sidecar/docs/http-profile.md), [operating](rust/ti-hsm-sidecar/docs/operating.md) |
+| [`rust/ti-hsm-sidecar`](rust/ti-hsm-sidecar) | host | `ti-hsm-pkcs11-sidecar`, a sidecar that serves gematik's HSM proxy interface in its HTTP mapping (JSON over HTTP/1.1) on keys reached over PKCS#11, `ti-hsm-proxy-sidecar`, the same interface on keys an elder HSM proxy holds, called over gRPC (features `pkcs11` and `grpc`, neither image holding the other's), `hsm-provision`, which prepares a software token for development, and `hsm-forward`, which carries the test HSM's socket over TCP; unreleased | | [README](rust/ti-hsm-sidecar/README.md), [HTTP profile](rust/ti-hsm-sidecar/docs/http-profile.md), [operating](rust/ti-hsm-sidecar/docs/operating.md) |
 | [`rust/traceability`](rust/traceability) | tooling | Writes and checks the crates' requirement traceability tables; a dev-dependency | | `src/lib.rs` |
 | [`rust/unsafe-audit`](rust/unsafe-audit) | tooling | Checks that the cores' dependencies hold no `unsafe` beyond the approved exceptions | | [unsafe exceptions](rust/docs/unsafe-exceptions.md) |
 

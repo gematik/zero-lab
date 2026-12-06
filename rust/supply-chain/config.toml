@@ -45,6 +45,11 @@ criteria = "safe-to-deploy"
 version = "3.0.12"
 criteria = "safe-to-deploy"
 
+[[exemptions.async-trait]]
+version = "0.1.92"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
 [[exemptions.autocfg]]
 version = "1.5.1"
 criteria = "safe-to-deploy"
@@ -104,6 +109,16 @@ version = "0.5.0"
 criteria = "safe-to-deploy"
 notes = "Host only: the PKCS#11 FFI under cryptoki (TASK-389), mostly generated bindings. No imported audit covers it."
 
+[[exemptions.either]]
+version = "1.19.0"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.equivalent]]
+version = "1.0.3"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
 [[exemptions.errno]]
 version = "0.3.15"
 criteria = "safe-to-deploy"
@@ -130,6 +145,16 @@ criteria = "safe-to-deploy"
 version = "0.3.34"
 criteria = "safe-to-deploy"
 
+[[exemptions.h2]]
+version = "0.4.21"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.hashbrown]]
+version = "0.17.2"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
 [[exemptions.hax-lib]]
 version = "0.4.2"
 criteria = "safe-to-deploy"
@@ -155,6 +180,11 @@ version = "1.1.0"
 criteria = "safe-to-deploy"
 notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
+[[exemptions.http-body-util]]
+version = "0.1.5"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
 [[exemptions.httparse]]
 version = "1.10.1"
 criteria = "safe-to-deploy"
@@ -170,9 +200,19 @@ version = "0.1.21"
 criteria = "safe-to-deploy"
 notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
+[[exemptions.indexmap]]
+version = "2.14.2"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
 [[exemptions.is_terminal_polyfill]]
 version = "1.70.2"
 criteria = "safe-to-deploy"
+
+[[exemptions.itertools]]
+version = "0.10.3"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
 
 [[exemptions.jiff]]
 version = "1.1.0"
@@ -281,6 +321,16 @@ criteria = "safe-to-deploy"
 version = "1.70.2"
 criteria = "safe-to-deploy"
 
+[[exemptions.pin-project]]
+version = "1.2.0"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.pin-project-internal]]
+version = "1.2.0"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
 [[exemptions.pin-project-lite]]
 version = "0.2.19"
 criteria = "safe-to-deploy"
@@ -292,6 +342,16 @@ criteria = "safe-to-deploy"
 [[exemptions.proc-macro2]]
 version = "1.0.107"
 criteria = "safe-to-deploy"
+
+[[exemptions.prost]]
+version = "0.8.0"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.prost-derive]]
+version = "0.8.0"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
 
 [[exemptions.quick-xml]]
 version = "0.42.0"
@@ -372,6 +432,11 @@ version = "0.1.0"
 criteria = "safe-to-deploy"
 notes = "Core: the byte position in the sponge of sha3 and shake (ti-asl-client), carried in with ml-kem, approved 2026-12-05 (TASK-502). unsafe: pointer casts of the u64 state to bytes and two unreachable hints (rust/docs/unsafe-exceptions.md). No imported audit covers this version."
 
+[[exemptions.sync_wrapper]]
+version = "1.0.3"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
 [[exemptions.tls_codec]]
 version = "0.4.2"
 criteria = "safe-to-deploy"
@@ -395,6 +460,46 @@ notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyp
 version = "0.26.6"
 criteria = "safe-to-deploy"
 notes = "Host only: the TLS listener of ti-hsm-sidecar (its transport feature), rustls on ring under the HTTP transport, approved 2026-11-19 (TASK-401). No unsafe code of its own. No core build pulls it in. No imported audit covers this version."
+
+[[exemptions.tokio-stream]]
+version = "0.1.19"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.tokio-util]]
+version = "0.7.20"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.tonic]]
+version = "0.14.9"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.tonic-prost]]
+version = "0.14.9"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.tower-layer]]
+version = "0.1.0"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.tower-service]]
+version = "0.3.1"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.tracing]]
+version = "0.1.44"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
+
+[[exemptions.tracing-attributes]]
+version = "0.1.31"
+criteria = "safe-to-deploy"
+notes = "Host only: the gRPC client of ti-hsm-proxy-sidecar (ti-hsm-sidecar feature grpc) to an elder HSM proxy; tonic and prost approved 2026-12-06 (TASK-512), the rest comes with them and with hyper's HTTP/2. ti-hsm-pkcs11-sidecar and no core build pull it in (just hsm-sidecar-apart). No imported audit covers this version."
 
 [[exemptions.typenum]]
 version = "1.20.1"

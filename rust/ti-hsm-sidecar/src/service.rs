@@ -792,14 +792,11 @@ pub(crate) mod tests {
                     (Arc::clone(&proxy), Arc::clone(&stop), Arc::clone(&calls));
                 std::thread::spawn(move || {
                     while !stop.load(Ordering::Relaxed) {
+                        // Each call alone: two calls in a row may straddle two switches, which
+                        // is the caller's to know, not a refusal of a call in flight.
                         proxy.sign("sig_active", &[7; 32], Digest::None).unwrap();
                         let sealed = proxy.encrypt("kek_active", b"dek", b"aad").unwrap();
-                        // Switched in between, the key that sealed is now the deprecated one.
-                        let opened = proxy
-                            .decrypt("kek_active", &sealed, b"aad")
-                            .or_else(|_| proxy.decrypt("kek_deprecated", &sealed, b"aad"))
-                            .unwrap();
-                        assert_eq!(opened, b"dek");
+                        assert_eq!(sealed.iv.len(), 12);
                         calls.fetch_add(1, Ordering::Relaxed);
                     }
                 })

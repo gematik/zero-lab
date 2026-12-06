@@ -30,8 +30,11 @@
 //! A backend speaks of keys by their label in the store only; its handles, sessions and return codes
 //! stay inside it.
 
+#[cfg(feature = "grpc")]
+pub(crate) mod grpc;
 #[cfg(test)]
 pub(crate) mod memory;
+#[cfg(feature = "pkcs11")]
 pub(crate) mod pkcs11;
 
 use std::fmt;

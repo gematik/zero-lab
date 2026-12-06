@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-06 09:26'
-updated_date: '2026-12-06 14:23'
+updated_date: '2026-12-06 15:23'
 labels:
   - hsm
 dependencies:
@@ -24,7 +24,7 @@ Maintainer, 2026-12-06: tidy up to make simulation simple. The central test HSM 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Each sidecar has one documented way to simulate, started by one just recipe
+- [x] #1 Each sidecar has one documented way to simulate, started by one just recipe
 - [x] #2 What the maintainer confirms is removed, with AGENTS.md, docs/interop.md, READMEs and justfile following
 - [x] #3 The admin lifecycle runs against the test HSM in a recipe: provision once, rotate a key while sidecars serve, restart the HSM, and every sidecar follows without a restart of its own
 <!-- AC:END -->
@@ -47,4 +47,6 @@ Maintainer, 2026-12-06: tidy up to make simulation simple. The central test HSM 
 2026-12-06: Dockerfile.simulator removed; the test HSM's sidecars run the production image with p11-kit-client.so (libc only) mounted: from a volume provision fills under compose, from an image volume under Kubernetes (kustomize rewrites its reference). The connector image is now tools (hsm-provision, hsm-forward, /opt/hsm/p11-kit-client.so). just hsm-sidecar-test-hsm green over unix and tcp, HSM restart included; the manifests ran in kind with Kubernetes 1.37 and the sidecars stayed ready without a restart when the HSM's pod was deleted. Open: AC3 (rotation) after TASK-514, AC1 for ti-hsm-proxy-sidecar after TASK-512.
 
 2026-12-06: AC3 by shared_pkcs11 task_514_running_sidecars_follow_a_rotation_without_a_restart in just hsm-sidecar-test-hsm, unix and tcp (c2e3602a).
+
+2026-12-06: AC1: ti-hsm-pkcs11-sidecar simulates with just hsm-sidecar-test-hsm, ti-hsm-proxy-sidecar with just hsm-sidecar-hsm-sim (gematik's hsm_sim), both in the README.
 <!-- SECTION:NOTES:END -->

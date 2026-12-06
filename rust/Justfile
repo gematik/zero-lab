@@ -403,6 +403,7 @@ check-changed base="main":
     if grep -qwE 'ti-types|ti-cache|ti-connector-client|ti-pki|ti-pkcs12|ti-wasm|jwz|ti-jwz|ti-idpd-client|ti-directory-client|ti-asl-client' <<<"$CRATES"; then
         just wasm32 wasm-unsafe-free
     fi
+    if grep -qw ti-hsm-sidecar <<<"$CRATES"; then just hsm-sidecar-apart hsm-sidecar-codegen-check; fi
     if grep -qw ti-pki <<<"$CRATES"; then
         cargo clippy -p ti-pki --all-targets --no-default-features --features load -- -D warnings
         just nonprod-absent
@@ -411,7 +412,7 @@ check-changed base="main":
     if [ -n "$SCRIPTS" ]; then just scripts-test; fi
 
 # Everything a PR must pass, in the order that fails fastest
-check: fmt clippy doc test scripts-test wasm32 wasm-unsafe-free unsafe-free core-deps nonprod-absent jwz-backends jwz-rsa-guard machete deny vet agents-map
+check: fmt clippy doc test scripts-test wasm32 wasm-unsafe-free unsafe-free core-deps nonprod-absent hsm-sidecar-apart hsm-sidecar-codegen-check jwz-backends jwz-rsa-guard machete deny vet agents-map
     just brainpool-absent jwz
     just brainpool-absent ti-jwz
 
@@ -1061,6 +1062,89 @@ hsm-sidecar-test-hsm transport="unix":
     done
     exit "$status"
 
+# ti-hsm-proxy-sidecar's suite against gematik's hsm_sim as it is published (TASK-512 #3): one
+# hsm_sim over mTLS with a plaintext listener beside it, one over TLS, on a network of their
+# own. The TLS material is made for the run and removed with it (TEST-ONLY). hsm_sim is
+# published for linux/amd64 only and runs emulated elsewhere; the suite runs on this Docker's
+# own platform.
+hsm-sidecar-hsm-sim:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    hsm_sim=europe-west3-docker.pkg.dev/gematik-pt-zeta-prod/zeta-dcr/hsm_sim:2.0.2@sha256:ff348d4af47a25fbee8aa4f87bcef0d4dca06e59c7a98a0314b6ca970a5d2d6a
+    rust=rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
+    network=hsm-sidecar-hsm-sim
+    dir=""
+    cleanup() {
+        docker rm -f hsm-sim-mtls hsm-sim-tls hsm-sim-sidecar >/dev/null 2>&1 || true
+        docker network rm "$network" >/dev/null 2>&1 || true
+        if [ -n "$dir" ]; then rm -rf "$dir"; fi
+    }
+    trap cleanup EXIT
+    cleanup
+    dir=$(mktemp -d)
+    echo "==> TEST-ONLY TLS material: a CA, hsm_sim's certificate and the sidecar's"
+    docker run --rm -v "$dir":/tls -w /tls "$rust" bash -euo pipefail -c '
+        ec() { openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$1.key" -subj "/CN=$1" "${@:2}" 2>/dev/null; }
+        ec ca -x509 -days 1 -out ca.pem -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign
+        for name in server client; do
+            ec "$name" -out "$name.csr"
+            case $name in
+                server) ext="subjectAltName=DNS:hsm-sim-tls,DNS:hsm-sim-mtls\nextendedKeyUsage=serverAuth" ;;
+                client) ext="subjectAltName=URI:spiffe://zero-lab/ti-hsm-proxy-sidecar\nextendedKeyUsage=clientAuth" ;;
+            esac
+            openssl x509 -req -in "$name.csr" -CA ca.pem -CAkey ca.key -CAcreateserial -days 1 \
+                -out "$name.pem" -extfile <(printf "$ext\n") 2>/dev/null
+        done
+        rm -f ./*.csr ca.key ca.srl
+        chmod 0644 ./*'
+    docker network create "$network" >/dev/null
+    echo "==> hsm_sim over mTLS with plaintext beside it, and over TLS ($hsm_sim)"
+    keys=(--keys-dir /etc/hsm_sim/keys/ --tls-cert /tls/server.pem --tls-key /tls/server.key)
+    docker run -d --name hsm-sim-mtls --network "$network" --platform linux/amd64 -v "$dir":/tls:ro "$hsm_sim" \
+        --listen 0.0.0.0:50051 "${keys[@]}" --tls-client-ca /tls/ca.pem --plaintext-listen 0.0.0.0:50052 >/dev/null
+    docker run -d --name hsm-sim-tls --network "$network" --platform linux/amd64 -v "$dir":/tls:ro "$hsm_sim" \
+        --listen 0.0.0.0:50051 "${keys[@]}" >/dev/null
+    platform=$(docker version -f '{{{{.Server.Os}}/{{{{.Server.Arch}}')
+    echo "==> the suite, built for this Docker's platform ($platform)"
+    suite=$(docker run --rm --platform "$platform" -v "$PWD":/src:ro -v hsm-sidecar-native-target:/target \
+        -v hsm-sidecar-native-cargo:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target -w /src "$rust" \
+        cargo test --locked -p ti-hsm-sidecar --no-default-features --features http,grpc --test http_grpc --no-run \
+        --message-format=json 2>/dev/null \
+        | jq -r 'select(.reason == "compiler-artifact" and .target.name == "http_grpc") | .executable')
+    for address in hsm-sim-mtls:50052 hsm-sim-mtls:50051 hsm-sim-tls:50051; do
+        docker run --rm --network "$network" "$rust" bash -c \
+            "for _ in \$(seq 1 60); do (exec 3<>/dev/tcp/${address%:*}/${address#*:}) 2>/dev/null && exit 0; sleep 1; done; exit 1" \
+            || { echo "hsm_sim on $address did not come up" >&2; docker logs hsm-sim-mtls >&2; exit 1; }
+    done
+    echo "==> http_grpc through ti-hsm-proxy-sidecar's backend"
+    docker run --rm --network "$network" --read-only --tmpfs /tmp -v hsm-sidecar-native-target:/target:ro -v "$dir":/tls:ro \
+        -e HSM_SIDECAR_TEST_UPSTREAM_PLAINTEXT=http://hsm-sim-mtls:50052 \
+        -e HSM_SIDECAR_TEST_UPSTREAM_TLS=https://hsm-sim-tls:50051 \
+        -e HSM_SIDECAR_TEST_UPSTREAM_MTLS=https://hsm-sim-mtls:50051 \
+        -e HSM_SIDECAR_TEST_UPSTREAM_CA_PATH=/tls/ca.pem \
+        -e HSM_SIDECAR_TEST_UPSTREAM_CERT_PATH=/tls/client.pem \
+        -e HSM_SIDECAR_TEST_UPSTREAM_KEY_PATH=/tls/client.key \
+        --entrypoint "$suite" "$rust" --ignored
+    echo "==> the image ti-hsm-proxy-sidecar:local, static on scratch, over mTLS to hsm_sim"
+    docker build -q -f ti-hsm-sidecar/Dockerfile.proxy -t ti-hsm-proxy-sidecar:local . >/dev/null
+    printf '%s' '{"keys": [{"key_id": "sig-p256", "label": "zero-lab-sig.p256", "kind": "ecdsa-p256"}, {"key_id": "kek-v1", "label": "zero-lab-kek", "kind": "aes-256-gcm"}]}' > "$dir/keys.json"
+    docker run -d --name hsm-sim-sidecar --network "$network" --read-only -v "$dir":/tls:ro \
+        --tmpfs /run/ti-hsm-proxy-sidecar:uid=65532,gid=0,mode=0775 \
+        -e HSM_SIDECAR_LISTEN_URL=unix:///run/ti-hsm-proxy-sidecar/proxy.sock \
+        -e HSM_SIDECAR_KEYS_PATH=/tls/keys.json \
+        -e HSM_SIDECAR_UPSTREAM_URL=https://hsm-sim-mtls:50051 \
+        -e HSM_SIDECAR_UPSTREAM_TLS_CA_PATH=/tls/ca.pem \
+        -e HSM_SIDECAR_UPSTREAM_TLS_CERT_PATH=/tls/client.pem \
+        -e HSM_SIDECAR_UPSTREAM_TLS_KEY_PATH=/tls/client.key \
+        ti-hsm-proxy-sidecar:local >/dev/null
+    ready=false
+    for _ in $(seq 1 30); do
+        if docker exec hsm-sim-sidecar /ti-hsm-proxy-sidecar health ready 2>/dev/null; then ready=true; break; fi
+        sleep 1
+    done
+    docker logs hsm-sim-sidecar 2>&1
+    $ready || { echo "ti-hsm-proxy-sidecar did not become ready" >&2; exit 1; }
+
 # ti-hsm-pkcs11-sidecar and ti-hsm-sidecar's suites against Utimaco's CryptoServer simulator (TASK-389 #2, #8),
 # on a private machine only: UTIMACO_SDK_ZIP names the SDK archive of a registered download (its
 # EULA allows test and evaluation, no redistribution), checked by its SHA-256. The simulator and
@@ -1175,6 +1259,30 @@ hsm-sidecar-utimaco:
 # for ti-hsm-proxy-sidecar (TASK-512); the HTTP sidecar compiles none of it
 hsm-sidecar-codegen out:
     cargo run -q --locked --manifest-path ti-hsm-sidecar/codegen/Cargo.toml -- "{{out}}"
+
+# ti-hsm-sidecar's two images hold nothing of each other (TASK-512 #2): ti-hsm-proxy-sidecar no
+# PKCS#11 and nothing that loads a library, ti-hsm-pkcs11-sidecar no gRPC
+hsm-sidecar-apart:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    crates() { cargo tree -q -p ti-hsm-sidecar -e normal --prefix none "$@" | cut -d' ' -f1 | sort -u; }
+    proxy=$(crates --no-default-features --features http,grpc)
+    pkcs11=$(crates)
+    if grep -xE 'cryptoki|cryptoki-sys|libloading' <<<"$proxy"; then echo "ti-hsm-proxy-sidecar holds PKCS#11" >&2; exit 1; fi
+    if grep -xE 'tonic|tonic-prost|prost|h2' <<<"$pkcs11"; then echo "ti-hsm-pkcs11-sidecar holds gRPC" >&2; exit 1; fi
+    grep -qx tonic <<<"$proxy" && grep -qx cryptoki <<<"$pkcs11" || { echo "check is blind: the features no longer pull what they should" >&2; exit 1; }
+    echo "ti-hsm-proxy-sidecar without PKCS#11, ti-hsm-pkcs11-sidecar without gRPC"
+
+# ti-hsm-proxy-sidecar's generated gRPC client is what hsm-sidecar-codegen makes of proto/ now
+hsm-sidecar-codegen-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=$(mktemp -d)
+    trap 'rm -rf "$dir"' EXIT
+    just hsm-sidecar-codegen "$dir"
+    diff -ru "$dir" ti-hsm-sidecar/src/backend/grpc/generated \
+        || { echo "ti-hsm-sidecar/src/backend/grpc/generated is stale: just hsm-sidecar-codegen ti-hsm-sidecar/src/backend/grpc/generated" >&2; exit 1; }
+    echo "the generated gRPC client is current"
 
 [private]
 _softhsm2 +command:

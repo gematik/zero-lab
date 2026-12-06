@@ -135,7 +135,9 @@ impl Running {
         tokio::task::spawn_blocking(move || {
             let mut stream = std::os::unix::net::UnixStream::connect(socket).unwrap();
             stream.set_read_timeout(Some(PROBE_TIMEOUT)).unwrap();
-            stream.write_all(&request).unwrap();
+            // A server that refuses at the head closes while the rest is still being written;
+            // what it answered is read below all the same.
+            let _ = stream.write_all(&request);
             let mut response = Vec::new();
             let _ = stream.read_to_end(&mut response);
             String::from_utf8_lossy(&response).into_owned()
