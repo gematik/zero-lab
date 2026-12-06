@@ -4,7 +4,7 @@ title: 'Rust: ZETA/ASL client, a sans-I/O core, tested to the limit'
 status: In Progress
 assignee: []
 created_date: '2026-12-05 06:53'
-updated_date: '2026-12-05 16:16'
+updated_date: '2026-12-06 08:30'
 labels: []
 dependencies: []
 priority: medium
@@ -21,20 +21,31 @@ ML-KEM: RustCrypto ml-kem (maintainer, 2026-12-05), beside p256, aes-gcm and hkd
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The client completes the handshake and exchanges records against libasl's server and against the new zeta-authserver, offline in tests and over HTTP through a thin host adapter
-- [ ] #2 No input of a peer panics the client: each length of doc-9 R1 returns the protocol error of A_26924, one test per length
-- [ ] #3 An ML-KEM key that fails the FIPS 203 check, a point not on P-256 and a crv other than P-256 are refused (R2)
-- [ ] #4 Under enforce the handshake is refused before M3 for each check of A_26938, one test per check; a DER and a raw ES256 signature both verify (R5)
-- [ ] #5 Concurrent records of one session never repeat an IV; counters cannot be copied or set by a caller (R6)
-- [ ] #6 Handshake secrets are cleared on success and on failure, and no type prints key material (R7)
-- [ ] #7 CBOR is decoded strictly (duplicate keys, tags, non-shortest forms, indefinite lengths, trailing bytes and wrong lengths refused), by a decoder the maintainer approved
-- [ ] #8 Every decoder of a peer's bytes has a fuzz target seeded from go/epa/vau/testdata/libasl, run by the workspace's fuzz recipe (R14)
-- [ ] #9 A traceability table names the tests of each requirement of doc-9 and each AFO it names, generated and checked by a test
-- [ ] #10 New dependencies are approved by the maintainer before they are added, with their reason recorded
+- [x] #1 No input of a peer panics the client: each length of doc-9 R1 returns the protocol error of A_26924, one test per length
+- [x] #2 An ML-KEM key that fails the FIPS 203 check, a point not on P-256 and a crv other than P-256 are refused (R2)
+- [x] #3 Under enforce the handshake is refused before M3 for each check of A_26938, one test per check; a DER and a raw ES256 signature both verify (R5)
+- [x] #4 Concurrent records of one session never repeat an IV; counters cannot be copied or set by a caller (R6)
+- [x] #5 Handshake secrets are cleared on success and on failure, and no type prints key material (R7)
+- [x] #6 CBOR is decoded strictly (duplicate keys, tags, non-shortest forms, indefinite lengths, trailing bytes and wrong lengths refused), by a decoder the maintainer approved
+- [ ] #7 Every decoder of a peer's bytes has a fuzz target seeded from go/epa/vau/testdata/libasl, run by the workspace's fuzz recipe (R14)
+- [x] #8 A traceability table names the tests of each requirement of doc-9 and each AFO it names, generated and checked by a test
+- [x] #9 New dependencies are approved by the maintainer before they are added, with their reason recorded
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Maintainer, 2026-12-05: CBOR through our own strict decoder, no crate. Only the ASL message shapes: definite lengths, canonical encoding, no duplicate keys, length limits, no unsafe, no dependency; a fuzz target per decoder entry point. ML-KEM stays RustCrypto ml-kem (the only dependency left to approve).
+
+2026-12-05: the client runs against gematik's libasl as the server over HTTP: rust/ti-asl-client/interop/libasl-server (libasl's initiate_handshake, finish_handshake and record functions behind a plain HTTP/1.1 listener, ngx_pep's paths), started by just asl-libasl with a signer made by openssl; handshake, CertData fetch and three records pass. AC1 still lacks a run against the zeta-authserver (just asl-zeta, needs its URL).
+
+2026-12-05: against vsdm-ref.tk.de (ZETA Guard, zeta-api-version 1.3.4): token and DPoP key from a ZETA SDK store (just asl-zeta <storage>), the guard's routing cookie kept; handshake M1-M4, CertData, signature in DER and three records pass; the PEP answers each inner request (PoPPMissing, no PoPP token in the store). Without the cookie M3 or a record lands on another replica: 500, code 102. AC1 met.
+
+2026-12-05, maintainer: AC1 (interop against libasl's server and the zeta-authserver) waived; live interop will be tested differently. The vsdm-ref test code (DPoP, routing cookie, commit 9168db83) is removed; just asl-libasl and its harness stay.
+
+2026-12-05, maintainer: the libasl harness (just asl-libasl, commit 9c57725f) is removed too; the branch keeps the crate and the traceability change.
+
+2026-12-05, maintainer: keccak 0.2.2 (ARMv8 SHA-3 intrinsics, aarch64 only) and sponge-cursor 0.1.0 approved as unsafe exceptions; ml-kem's other new crates (module-lattice, kem, sha3, shake) have no unsafe. Reason: FIPS 203 is built on SHA-3 and SHAKE; there is no ML-KEM without Keccak.
+
+2026-12-06: merged to main with the review's findings (e78392db); AC7 open: the fuzz recipe has not run (cargo-fuzz not installed).
 <!-- SECTION:NOTES:END -->
