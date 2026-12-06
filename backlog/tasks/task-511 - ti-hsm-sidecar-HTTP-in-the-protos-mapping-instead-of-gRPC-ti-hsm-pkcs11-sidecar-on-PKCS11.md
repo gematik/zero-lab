@@ -3,9 +3,10 @@ id: TASK-511
 title: >-
   ti-hsm-sidecar: HTTP in the proto's mapping instead of gRPC,
   ti-hsm-pkcs11-sidecar on PKCS#11
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-06 09:26'
+updated_date: '2026-12-06 09:32'
 labels:
   - hsm
   - dependencies
