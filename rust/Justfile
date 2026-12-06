@@ -400,7 +400,7 @@ check-changed base="main":
         just jwz-rsa-guard brainpool-absent jwz
     fi
     # wasm32 holds the cores; a crate outside them leaves it as it was.
-    if grep -qwE 'ti-types|ti-cache|ti-connector-client|ti-pki|ti-pkcs12|ti-wasm|jwz|ti-jwz|ti-idpd-client|ti-directory-client' <<<"$CRATES"; then
+    if grep -qwE 'ti-types|ti-cache|ti-connector-client|ti-pki|ti-pkcs12|ti-wasm|jwz|ti-jwz|ti-idpd-client|ti-directory-client|ti-asl-client' <<<"$CRATES"; then
         just wasm32 wasm-unsafe-free
     fi
     if grep -qw ti-pki <<<"$CRATES"; then
@@ -490,6 +490,7 @@ wasm32:
     cargo check -p ti-jwz --target wasm32-unknown-unknown --all-features
     cargo check -p ti-idpd-client --target wasm32-unknown-unknown
     cargo check -p ti-directory-client --target wasm32-unknown-unknown
+    cargo check -p ti-asl-client --target wasm32-unknown-unknown
 
 # ti-wasm allows the unsafe glue `#[wasm_bindgen]` expands to; everything else forbids it
 # through the workspace lints.
@@ -533,6 +534,10 @@ core-deps:
         | grep -E '^(reqwest|ureq|rustls|tokio|hyper) ' || true)
     if [ -n "$found" ]; then echo "ti-directory-client depends on: $found" >&2; exit 1; fi
     echo "ti-directory-client is free of HTTP clients, TLS and executors"
+    found=$(cargo tree -p ti-asl-client -e normal --prefix none \
+        | grep -E '^(reqwest|ureq|rustls|tokio|hyper|rsa) ' || true)
+    if [ -n "$found" ]; then echo "ti-asl-client depends on: $found" >&2; exit 1; fi
+    echo "ti-asl-client is free of HTTP clients, TLS, executors and RSA"
 
 # Without dangerous-nonprod, the compiled ti-pki must contain none of the non-prod trust
 # files: compares their bytes, not a marker string (the marker legitimately occurs in code and
@@ -711,6 +716,29 @@ fuzz-ti-cache seconds="30":
             | grep -E "^(stat::number_of_executed_units|Done|==|SUMMARY)" || true
         [ -z "$(ls -A "artifacts/$target" 2>/dev/null)" ] || { echo "$target: crash in artifacts/$target" >&2; exit 1; }
     done
+
+# Fuzz every decoder of what a ZETA/ASL server sends ti-asl-client for `seconds` each
+# (doc-9 R14; design time; nightly and cargo-fuzz). Corpora start from libasl's messages in
+# go/epa/vau/testdata/libasl and ti-asl-client/fuzz/seeds, and grow in
+# ti-asl-client/fuzz/corpus (not committed).
+fuzz-ti-asl-client seconds="30":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd ti-asl-client/fuzz
+    for target in message2 message4 signed_public_keys public_keys cert_data error_message \
+            record_header; do
+        mkdir -p "corpus/$target" "seeds/$target"
+        cargo +{{JWZ_NIGHTLY}} fuzz run -O "$target" "corpus/$target" \
+            ../../../go/epa/vau/testdata/libasl "seeds/$target" -- \
+            -max_total_time={{seconds}} -max_len=65536 -print_final_stats=1 2>&1 \
+            | grep -E "^(stat::number_of_executed_units|Done|==|SUMMARY)" || true
+        [ -z "$(ls -A "artifacts/$target" 2>/dev/null)" ] || { echo "$target: crash in artifacts/$target" >&2; exit 1; }
+    done
+
+# Against a live ZETA/ASL server, the zeta-authserver or ngx_pep (TI_TEST_ASL_URL; see
+# ti-asl-client/tests/zeta.rs); fails when the variable is unset.
+asl-zeta:
+    cargo test -p ti-asl-client --test zeta -- --ignored --exact a_26937_a_handshake_and_a_request_against_a_live_server --nocapture
 
 # Fuzz every ti-connector-client parser for `seconds` each (design time; nightly and
 # cargo-fuzz). Corpora start from ti-connector-client/fuzz/seeds and grow in
