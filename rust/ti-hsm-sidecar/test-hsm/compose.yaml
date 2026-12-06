@@ -1,36 +1,55 @@
-# One test HSM and two sidecars that only connect to it (TASK-478). Development and test
-# operation only. `just hsm-sidecar-test-hsm` builds the images, sets P11_KIT_CLIENT_SHA256 and
-# runs it; by hand, from rust/:
+# One test HSM and two sidecars that only connect to it (TASK-478, TASK-513). Development and
+# test operation only. `just hsm-sidecar-test-hsm` builds the images, sets P11_KIT_CLIENT_SHA256
+# and runs it; by hand, from rust/:
 #
 #   P11_KIT_CLIENT_SHA256=<sha256 of p11-kit-client.so> docker compose -f ti-hsm-sidecar/test-hsm/compose.yaml up -d --wait
 #
 # hsm holds SoftHSM2 in one p11-kit server process on the socket in the volume p11. provision
 # runs once: it initialises the token with TEST-ONLY PINs, puts the keys of keys.json on it and
-# writes the user PIN to the volume pin. sidecar-a and sidecar-b start after it, find the keys
-# and make none; each serves its socket in a volume of its own, for the workload of its pod.
-# No container has a network: the socket is the only way to the HSM.
+# writes the user PIN to the volume pin; the module p11-kit-client.so comes with its image into
+# the volume module, as an operator's init container copies a vendor's. sidecar-a and sidecar-b
+# are the production image with that module mounted read-only; they start after provision, find
+# the keys and make none; each serves its socket in a volume of its own, for the workload of its
+# pod. No container has a network: the socket is the only way to the HSM. The sidecars mount the
+# directory of the keys file, HSM_SIDECAR_TEST_KEYS_DIR, which the rotation test rewrites while
+# they serve, as a ConfigMap is updated.
 
 name: hsm-sidecar-test-hsm
 
-x-connector: &connector
-  image: hsm-sidecar-connector:local
+x-build: &build
+  context: ../..
+  dockerfile: ti-hsm-sidecar/test-hsm/Dockerfile
+
+x-sidecar: &sidecar
+  image: ti-hsm-pkcs11-sidecar:local
   build:
     context: ../..
-    dockerfile: ti-hsm-sidecar/test-hsm/Dockerfile
-    target: connector
+    dockerfile: ti-hsm-sidecar/Dockerfile
   network_mode: none
   read_only: true
-  environment: &connector-environment
+  environment:
+    HSM_SIDECAR_PKCS11_MODULE_PATH: /opt/hsm/p11-kit-client.so
+    HSM_SIDECAR_PKCS11_MODULE_SHA256: ${P11_KIT_CLIENT_SHA256:?the SHA-256 of p11-kit-client.so}
+    P11_KIT_SERVER_ADDRESS: unix:path=/run/p11-kit/hsm.sock
+    HSM_SIDECAR_GCM_IV: random
     HSM_SIDECAR_TOKEN_LABEL: test-hsm
     HSM_SIDECAR_KEYS_PATH: /etc/ti-hsm-pkcs11-sidecar/keys.json
+    HSM_SIDECAR_KEYS_INTERVAL_MS: "500"
     HSM_SIDECAR_USER_PIN_PATH: /run/secrets/ti-hsm-pkcs11-sidecar/pin/user-pin
+    HSM_SIDECAR_LISTEN_URL: unix:///run/ti-hsm-pkcs11-sidecar/proxy.sock
+  depends_on:
+    provision:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD", "/ti-hsm-pkcs11-sidecar", "health", "ready"]
+    interval: 2s
+    retries: 15
 
 services:
   hsm:
     image: hsm-sidecar-test-hsm:local
     build:
-      context: ../..
-      dockerfile: ti-hsm-sidecar/test-hsm/Dockerfile
+      <<: *build
       target: hsm
     network_mode: none
     read_only: true
@@ -40,8 +59,16 @@ services:
       - tokens:/var/lib/softhsm/tokens
 
   provision:
-    <<: *connector
-    entrypoint: ["/usr/local/bin/hsm-provision"]
+    image: hsm-sidecar-test-tools:local
+    build:
+      <<: *build
+      target: tools
+    network_mode: none
+    read_only: true
+    environment:
+      HSM_SIDECAR_TOKEN_LABEL: test-hsm
+      HSM_SIDECAR_KEYS_PATH: /etc/ti-hsm-pkcs11-sidecar/keys.json
+      HSM_SIDECAR_USER_PIN_PATH: /run/secrets/ti-hsm-pkcs11-sidecar/pin/user-pin
     # The server's socket appears a moment after it starts; the image has no shell to wait.
     restart: on-failure:10
     depends_on:
@@ -50,49 +77,31 @@ services:
     volumes:
       - p11:/run/p11-kit
       - pin:/run/secrets/ti-hsm-pkcs11-sidecar/pin
+      - module:/opt/hsm
       - ../simulator/keys.json:/etc/ti-hsm-pkcs11-sidecar/keys.json:ro
 
   sidecar-a:
-    <<: *connector
-    depends_on:
-      provision:
-        condition: service_completed_successfully
-    environment:
-      <<: *connector-environment
-      HSM_SIDECAR_PKCS11_MODULE_SHA256: ${P11_KIT_CLIENT_SHA256:?the SHA-256 of p11-kit-client.so}
-      HSM_SIDECAR_LISTEN_URL: unix:///run/ti-hsm-pkcs11-sidecar/proxy.sock
+    <<: *sidecar
     volumes:
       - p11:/run/p11-kit
+      - module:/opt/hsm:ro
       - pin:/run/secrets/ti-hsm-pkcs11-sidecar/pin:ro
       - socket-a:/run/ti-hsm-pkcs11-sidecar
-      - ../simulator/keys.json:/etc/ti-hsm-pkcs11-sidecar/keys.json:ro
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/ti-hsm-pkcs11-sidecar", "health", "ready"]
-      interval: 2s
-      retries: 15
+      - ${HSM_SIDECAR_TEST_KEYS_DIR:-../simulator}:/etc/ti-hsm-pkcs11-sidecar:ro
 
   sidecar-b:
-    <<: *connector
-    depends_on:
-      provision:
-        condition: service_completed_successfully
-    environment:
-      <<: *connector-environment
-      HSM_SIDECAR_PKCS11_MODULE_SHA256: ${P11_KIT_CLIENT_SHA256:?the SHA-256 of p11-kit-client.so}
-      HSM_SIDECAR_LISTEN_URL: unix:///run/ti-hsm-pkcs11-sidecar/proxy.sock
+    <<: *sidecar
     volumes:
       - p11:/run/p11-kit
+      - module:/opt/hsm:ro
       - pin:/run/secrets/ti-hsm-pkcs11-sidecar/pin:ro
       - socket-b:/run/ti-hsm-pkcs11-sidecar
-      - ../simulator/keys.json:/etc/ti-hsm-pkcs11-sidecar/keys.json:ro
-    healthcheck:
-      test: ["CMD", "/usr/local/bin/ti-hsm-pkcs11-sidecar", "health", "ready"]
-      interval: 2s
-      retries: 15
+      - ${HSM_SIDECAR_TEST_KEYS_DIR:-../simulator}:/etc/ti-hsm-pkcs11-sidecar:ro
 
 volumes:
   p11:
   tokens:
   pin:
+  module:
   socket-a:
   socket-b:

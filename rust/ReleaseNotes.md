@@ -32,7 +32,30 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 
 ### ti-hsm-sidecar
 
+#### added
+- Key rotation while serving (TASK-514): an entry of the keys file may name the key's label in
+  the store apart from its `key_id`, and a role, `future`, `active` or `deprecated`; a key of
+  `future` is only given out, one of `deprecated` only decrypts and is given out, anything else
+  is refused with `FAILED_PRECONDITION`. The keys file is read again every
+  `HSM_SIDECAR_KEYS_INTERVAL_MS` (default 10000) and a changed one taken as a whole once every
+  key of it is found fit in the store; calls in flight finish on the set they started with, a
+  file that fails a check leaves the set in force. The set in force is logged as it changes,
+  with the file's SHA-256 (servers.md rule 8, a key set under rotation).
+- `ti-hsm-proxy-sidecar` (TASK-512): the same interface, keys file and probes on keys an elder
+  HSM proxy holds, called over gRPC (`HsmProxyService`) on TLS, mTLS or plaintext the operator
+  accepts (`HSM_SIDECAR_UPSTREAM_*`); the elder's status codes become the profile's errors. A
+  static image on scratch (`Dockerfile.proxy`). Features `pkcs11` (default) and `grpc` keep each
+  image free of the other's dependencies (`just hsm-sidecar-apart`); the gRPC client is
+  generated from `proto/` and checked by `just hsm-sidecar-codegen-check`. `just
+  hsm-sidecar-hsm-sim` runs it against gematik's published `hsm_sim`. New dependencies, for this
+  binary only: tonic and prost, and with them and hyper's HTTP/2 h2, tokio-util, tracing and
+  their own.
+
 #### changed
+- The sidecar around a backend is the library module `sidecar`, which both binaries share;
+  `ti-hsm-pkcs11-sidecar` keeps its PKCS#11 configuration only.
+- `hsm-provision` derives a key from the seed over its label, and imports `<label>.key.pem`,
+  which are the `key_id` as before where an entry names no label.
 - Renamed from ti-hsm-proxy (TASK-511): the crate is `ti-hsm-sidecar`, the binary and image
   `ti-hsm-pkcs11-sidecar`, the variables `HSM_SIDECAR_*` (were `HSM_PROXY_*`), the socket
   `hsm-sidecar.sock`.
@@ -51,6 +74,12 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   ti-hsm-proxy-sidecar (TASK-512) into a directory that is not committed.
 - Plaintext on loopback without acceptance: `http://` needs
   `HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true` on every address.
+- The simulator image (`Dockerfile.simulator`, TASK-513): the central test HSM is the one way to
+  simulate, and its sidecars run the production image with `p11-kit-client.so` mounted as an
+  operator mounts a vendor's module; the test HSM's connector image is now `tools`
+  (`hsm-provision`, `hsm-forward`, `/opt/hsm/p11-kit-client.so`). `just hsm-sidecar-simulator`
+  stays for a developer's local run. The production image holds its socket directory as group
+  0's, so a volume mounted there takes it over.
 
 #### added
 - A key can be restricted to named callers (gemSpec_ZETA A_28830, TASK-402): an entry of the

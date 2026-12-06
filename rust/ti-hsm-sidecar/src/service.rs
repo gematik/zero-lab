@@ -27,8 +27,8 @@
 //! operation is the [`KeyBackend`]'s. Every call may block on the backend; a transport runs
 //! it where blocking is allowed.
 
-use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use base64ct::{Base64UrlUnpadded, Encoding as _};
 use const_oid::ObjectIdentifier;
@@ -41,6 +41,7 @@ use spki::{AlgorithmIdentifierOwned, SubjectPublicKeyInfoOwned};
 
 use crate::backend::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
 use crate::health::Outcome;
+use crate::keys_file::{KeySet, Role, Served};
 
 /// The hash the interface asks for before signing (`DigestAlgorithm`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,16 +143,19 @@ impl From<BackendError> for Failure {
     }
 }
 
-/// Why the sidecar did not start.
+/// Why the sidecar did not start, or did not take a new set of keys.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum StartError {
-    /// A key of the list is not in the store.
+    /// A key of the list is not in the store, by its label.
     #[error("key {0} is not on the token")]
     Missing(String),
     /// Two entries of the list have one `key_id`.
     #[error("key {0} is listed twice")]
     Duplicate(String),
+    /// The keys named are not ones the sidecar serves.
+    #[error(transparent)]
+    Keys(#[from] crate::keys_file::KeysFileError),
     /// The backend refused a key: unfit, an operation its kind needs not offered, or the
     /// store failing.
     #[error(transparent)]
@@ -159,16 +163,20 @@ pub enum StartError {
 }
 
 /// The HSM proxy's operations on the keys it was told to serve, in a [`KeyBackend`].
+///
+/// The keys are a [`KeySet`] in force, which [`HsmProxy::replace`] swaps for another as a
+/// whole while the proxy serves: a call takes the set in force when it starts and finishes on
+/// it, so a switch refuses no call in flight.
 pub struct HsmProxy {
     backend: Box<dyn KeyBackend>,
-    kinds: HashMap<String, KeyKind>,
+    keys: RwLock<Arc<KeySet>>,
     hsm_info: String,
 }
 
 impl fmt::Debug for HsmProxy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("HsmProxy")
-            .field("keys", &self.kinds.len())
+            .field("keys", &self.in_force().len())
             .field("hsm_info", &self.hsm_info)
             .finish_non_exhaustive()
     }
@@ -184,7 +192,8 @@ const GCM_TAG_LEN: usize = 16;
 impl HsmProxy {
     /// Opens each key of `keys` in `backend`, which checks that it is there, fit for its
     /// kind, and that the store offers what the kind needs. Nothing is made: keys are
-    /// provisioned before the sidecar starts.
+    /// provisioned before the sidecar starts. Each key is served under its label as `key_id`;
+    /// [`HsmProxy::start_with`] takes a keys file's set.
     ///
     /// # Errors
     ///
@@ -193,46 +202,99 @@ impl HsmProxy {
         backend: impl KeyBackend + 'static,
         keys: &[KeySpec],
     ) -> Result<HsmProxy, StartError> {
-        let mut kinds = HashMap::with_capacity(keys.len());
-        for spec in keys {
-            if kinds.insert(spec.key_id.clone(), spec.kind).is_some() {
-                return Err(StartError::Duplicate(spec.key_id.clone()));
-            }
+        if let Some(spec) = keys.iter().enumerate().find_map(|(i, spec)| {
+            keys[..i]
+                .iter()
+                .any(|o| o.label == spec.label)
+                .then_some(spec)
+        }) {
+            return Err(StartError::Duplicate(spec.label.clone()));
         }
-        for spec in keys {
-            backend.open(spec).map_err(|e| match e.kind {
-                BackendErrorKind::Missing => StartError::Missing(spec.key_id.clone()),
-                _ => StartError::Backend(e),
-            })?;
-        }
+        let set = KeySet::of(keys)?;
+        HsmProxy::start_with(backend, set)
+    }
+
+    /// As [`HsmProxy::start`], for the keys of `keys`.
+    ///
+    /// # Errors
+    ///
+    /// [`StartError`] for a key that is missing, unfit or not supported.
+    pub fn start_with(
+        backend: impl KeyBackend + 'static,
+        keys: KeySet,
+    ) -> Result<HsmProxy, StartError> {
+        open_all(&backend, &keys)?;
         Ok(HsmProxy {
             hsm_info: backend.describe(),
             backend: Box::new(backend),
-            kinds,
+            keys: RwLock::new(Arc::new(keys)),
         })
     }
 
-    fn kind(&self, key_id: &str) -> Result<KeyKind, Failure> {
-        self.kinds
-            .get(key_id)
-            .copied()
-            .ok_or_else(|| Failure::new(FailureKind::NotFound, format!("no key {key_id}")))
+    /// Puts `keys` in force in place of the set in force, after finding and checking every
+    /// key of it in the store as [`HsmProxy::start`] does. A set that fails a check is not
+    /// taken, and the set in force stays. Calls that started before go on with the set they
+    /// started with.
+    ///
+    /// # Errors
+    ///
+    /// [`StartError`] for a key that is missing, unfit or not supported.
+    pub fn replace(&self, keys: KeySet) -> Result<(), StartError> {
+        open_all(self.backend.as_ref(), &keys)?;
+        *self.keys.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(keys);
+        Ok(())
     }
 
-    /// The field length of the signing key `key_id`.
-    fn signing_key(&self, key_id: &str) -> Result<(KeyKind, usize), Failure> {
-        let kind = self.kind(key_id)?;
-        kind.field_len().map(|len| (kind, len)).ok_or_else(|| {
+    /// The set of keys in force.
+    #[must_use]
+    pub fn in_force(&self) -> Arc<KeySet> {
+        Arc::clone(&self.keys.read().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Whether a caller that is every identity in `names` may use `key_id` under the set in
+    /// force (gemSpec_ZETA A_28830).
+    #[must_use]
+    pub fn admits(&self, key_id: &str, names: &[String]) -> bool {
+        self.in_force().callers().admits(key_id, names)
+    }
+
+    /// The key served under `key_id` now, if `role` allows `operation` on it.
+    fn served(&self, key_id: &str, operation: Operation) -> Result<Served, Failure> {
+        let keys = self.in_force();
+        let served = keys
+            .get(key_id)
+            .ok_or_else(|| Failure::new(FailureKind::NotFound, format!("no key {key_id}")))?;
+        if let Some(role) = served.role
+            && !operation.allowed(role)
+        {
+            return Err(Failure::new(
+                FailureKind::FailedPrecondition,
+                format!(
+                    "key {key_id} is {}: it does not {}",
+                    role.as_str(),
+                    operation.as_str()
+                ),
+            ));
+        }
+        Ok(served.clone())
+    }
+
+    /// The signing key served under `key_id`, and the length of its curve's field.
+    fn signing_key(&self, key_id: &str, operation: Operation) -> Result<(Served, usize), Failure> {
+        let served = self.served(key_id, operation)?;
+        let field = served.kind.field_len().ok_or_else(|| {
             Failure::new(
                 FailureKind::FailedPrecondition,
                 format!("key {key_id} is a key-encryption key, not a signing key"),
             )
-        })
+        })?;
+        Ok((served, field))
     }
 
-    fn encryption_key(&self, key_id: &str) -> Result<(), Failure> {
-        match self.kind(key_id)? {
-            KeyKind::Aes256Gcm => Ok(()),
+    fn encryption_key(&self, key_id: &str, operation: Operation) -> Result<Served, Failure> {
+        let served = self.served(key_id, operation)?;
+        match served.kind {
+            KeyKind::Aes256Gcm => Ok(served),
             _ => Err(Failure::new(
                 FailureKind::FailedPrecondition,
                 format!("key {key_id} is a signing key, not a key-encryption key"),
@@ -252,7 +314,7 @@ impl HsmProxy {
     /// backend that does not answer.
     pub fn sign(&self, key_id: &str, data: &[u8], digest: Digest) -> Result<Vec<u8>, Failure> {
         check_len(data)?;
-        let (_, field) = self.signing_key(key_id)?;
+        let (served, field) = self.signing_key(key_id, Operation::Sign)?;
         let digest = match digest {
             Digest::None if data.len() == field => data.to_vec(),
             Digest::None => {
@@ -265,7 +327,7 @@ impl HsmProxy {
             Digest::Sha384 => fit(&sha2::Sha384::digest(data), field),
             Digest::Sha512 => fit(&sha2::Sha512::digest(data), field),
         };
-        let signature = self.backend.sign_digest(key_id, &digest)?;
+        let signature = self.backend.sign_digest(&served.label, &digest)?;
         if signature.len() != 2 * field {
             return Err(internal(
                 "a signature of another length than r and s of the curve",
@@ -281,9 +343,9 @@ impl HsmProxy {
     /// [`Failure`] for an unknown key, a key-encryption key, or a backend that does not
     /// answer.
     pub fn public_key(&self, key_id: &str) -> Result<PublicKey, Failure> {
-        let (kind, _) = self.signing_key(key_id)?;
-        let point = self.backend.public_point(key_id)?;
-        encode_public_key(kind, &point)
+        let (served, _) = self.signing_key(key_id, Operation::Publish)?;
+        let point = self.backend.public_point(&served.label)?;
+        encode_public_key(served.kind, &point)
     }
 
     /// `Encrypt`: AES-256-GCM of `plaintext` under `key_id`, with `associated_data`
@@ -301,8 +363,10 @@ impl HsmProxy {
     ) -> Result<Sealed, Failure> {
         check_len(plaintext)?;
         check_len(associated_data)?;
-        self.encryption_key(key_id)?;
-        let sealed = self.backend.encrypt(key_id, plaintext, associated_data)?;
+        let served = self.encryption_key(key_id, Operation::Encrypt)?;
+        let sealed = self
+            .backend
+            .encrypt(&served.label, plaintext, associated_data)?;
         if sealed.iv.len() != GCM_IV_LEN || sealed.tag.len() != GCM_TAG_LEN {
             return Err(internal("an IV or tag of another length than AES-GCM's"));
         }
@@ -324,14 +388,16 @@ impl HsmProxy {
     ) -> Result<Vec<u8>, Failure> {
         check_len(&sealed.ciphertext)?;
         check_len(associated_data)?;
-        self.encryption_key(key_id)?;
+        let served = self.encryption_key(key_id, Operation::Decrypt)?;
         if sealed.iv.len() != GCM_IV_LEN || sealed.tag.len() != GCM_TAG_LEN {
             return Err(Failure::new(
                 FailureKind::InvalidArgument,
                 "the IV is 12 bytes and the tag 16",
             ));
         }
-        Ok(self.backend.decrypt(key_id, sealed, associated_data)?)
+        Ok(self
+            .backend
+            .decrypt(&served.label, sealed, associated_data)?)
     }
 
     /// `GetCertificate`: the certificate the store keeps under `key_id`.
@@ -341,9 +407,9 @@ impl HsmProxy {
     /// [`Failure`] with [`FailureKind::NotFound`] for an unknown key or one without a
     /// certificate in the store.
     pub fn certificate(&self, key_id: &str) -> Result<Certificate, Failure> {
-        self.signing_key(key_id)?;
-        let point = self.backend.public_point(key_id)?;
-        let der = self.backend.certificate(key_id)?.ok_or_else(|| {
+        let (served, _) = self.signing_key(key_id, Operation::Publish)?;
+        let point = self.backend.public_point(&served.label)?;
+        let der = self.backend.certificate(&served.label)?.ok_or_else(|| {
             Failure::new(
                 FailureKind::NotFound,
                 format!("the token holds no certificate for key {key_id}"),
@@ -399,6 +465,47 @@ impl HsmProxy {
             serving,
             version: env!("CARGO_PKG_VERSION"),
             hsm_info: self.hsm_info.clone(),
+        }
+    }
+}
+
+fn open_all(backend: &dyn KeyBackend, keys: &KeySet) -> Result<(), StartError> {
+    for spec in keys.store_keys() {
+        backend.open(&spec).map_err(|e| match e.kind {
+            BackendErrorKind::Missing => StartError::Missing(spec.label.clone()),
+            _ => StartError::Backend(e),
+        })?;
+    }
+    Ok(())
+}
+
+/// What a call does with a key, as far as its role decides.
+#[derive(Clone, Copy)]
+enum Operation {
+    Sign,
+    Publish,
+    Encrypt,
+    Decrypt,
+}
+
+impl Operation {
+    /// Whether a key of `role` is used for this: the next key is only announced, the previous
+    /// one only verified against or decrypted with, as a rotation needs.
+    fn allowed(self, role: Role) -> bool {
+        matches!(
+            (self, role),
+            (Operation::Publish, _)
+                | (Operation::Sign | Operation::Encrypt, Role::Active)
+                | (Operation::Decrypt, Role::Active | Role::Deprecated)
+        )
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Operation::Sign => "sign",
+            Operation::Publish => "give out its public key",
+            Operation::Encrypt => "encrypt",
+            Operation::Decrypt => "decrypt",
         }
     }
 }
@@ -473,7 +580,7 @@ pub(crate) mod tests {
 
     fn spec(key_id: &str, kind: KeyKind) -> KeySpec {
         KeySpec {
-            key_id: key_id.to_owned(),
+            label: key_id.to_owned(),
             kind,
         }
     }
@@ -530,6 +637,190 @@ pub(crate) mod tests {
                     &p384::ecdsa::Signature::from_slice(signature).unwrap(),
                 )
                 .is_ok(),
+        }
+    }
+
+    // TEST-ONLY keys of three generations, made here; they protect nothing.
+    fn generations() -> MemoryBackend {
+        let mut keys = HashMap::new();
+        for (generation, byte) in [(1u8, 0x41u8), (2, 0x42), (3, 0x43)] {
+            keys.insert(
+                format!("sig-g{generation}"),
+                Key::P256(p256::ecdsa::SigningKey::from_slice(&[byte; 32]).unwrap()),
+            );
+            keys.insert(format!("kek-g{generation}"), Key::Aes256([byte; 32]));
+        }
+        MemoryBackend {
+            keys,
+            ..MemoryBackend::default()
+        }
+    }
+
+    /// The keys file of one step of a rotation: each `key_id` by role, with the generation
+    /// behind it.
+    fn step(roles: &[(&str, u8)]) -> KeySet {
+        let entries = roles
+            .iter()
+            .flat_map(|(role, generation)| {
+                [
+                    format!(
+                        r#"{{"key_id": "sig_{role}", "label": "sig-g{generation}", "kind": "ecdsa-p256", "role": "{role}"}}"#
+                    ),
+                    format!(
+                        r#"{{"key_id": "kek_{role}", "label": "kek-g{generation}", "kind": "aes-256-gcm", "role": "{role}"}}"#
+                    ),
+                ]
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        KeySet::parse(&format!(r#"{{"keys": [{entries}]}}"#)).unwrap()
+    }
+
+    /// TASK-514: a key's role allows what a rotation needs of it and nothing more: the next
+    /// key is announced (its public key given out) and used for nothing; the key in use signs,
+    /// encrypts and decrypts; the previous one is still given out and still decrypts.
+    #[test]
+    fn task_514_a_role_allows_only_what_a_rotation_needs() {
+        let proxy = HsmProxy::start_with(
+            generations(),
+            step(&[("future", 3), ("active", 2), ("deprecated", 1)]),
+        )
+        .unwrap();
+        let sealed = proxy.encrypt("kek_active", b"dek", b"aad").unwrap();
+        let refused = |result: Result<(), Failure>| {
+            result.is_err_and(|e| e.kind == FailureKind::FailedPrecondition)
+        };
+        for role in ["future", "active", "deprecated"] {
+            let sig = format!("sig_{role}");
+            let kek = format!("kek_{role}");
+            let active = role == "active";
+            assert!(proxy.public_key(&sig).is_ok(), "{role} is given out");
+            assert_eq!(
+                refused(proxy.sign(&sig, &[0; 32], Digest::None).map(drop)),
+                !active,
+                "{role} signs"
+            );
+            assert_eq!(
+                refused(proxy.encrypt(&kek, b"dek", b"aad").map(drop)),
+                !active,
+                "{role} encrypts"
+            );
+            assert_eq!(
+                refused(proxy.decrypt(&kek, &sealed, b"aad").map(drop)),
+                role == "future",
+                "{role} decrypts"
+            );
+        }
+        let plain = HsmProxy::start(backend(), &all()).unwrap();
+        assert!(plain.sign("sig-p256", &[0; 32], Digest::None).is_ok());
+        let sealed = plain.encrypt("kek", b"dek", b"aad").unwrap();
+        assert_eq!(plain.decrypt("kek", &sealed, b"aad").unwrap(), b"dek");
+    }
+
+    /// TASK-514: a rotation announces, switches and retires while the proxy serves; the
+    /// `key_id`s stay, the key behind them changes, and what the previous key encrypted is
+    /// decrypted under `_deprecated` and no longer under `_active`.
+    #[test]
+    fn task_514_a_switch_moves_the_key_behind_the_same_key_ids() {
+        let proxy = HsmProxy::start_with(generations(), step(&[("active", 1)])).unwrap();
+        let before = proxy.encrypt("kek_active", b"dek", b"aad").unwrap();
+        proxy
+            .replace(step(&[("future", 2), ("active", 1)]))
+            .unwrap();
+        let announced = proxy.public_key("sig_future").unwrap().der;
+        assert_ne!(announced, proxy.public_key("sig_active").unwrap().der);
+        proxy
+            .replace(step(&[("active", 2), ("deprecated", 1)]))
+            .unwrap();
+        assert_eq!(proxy.public_key("sig_active").unwrap().der, announced);
+        assert_eq!(
+            proxy.decrypt("kek_deprecated", &before, b"aad").unwrap(),
+            b"dek"
+        );
+        assert_eq!(
+            proxy
+                .decrypt("kek_active", &before, b"aad")
+                .unwrap_err()
+                .kind,
+            FailureKind::InvalidArgument
+        );
+        proxy.replace(step(&[("active", 2)])).unwrap();
+        assert_eq!(
+            proxy
+                .decrypt("kek_deprecated", &before, b"aad")
+                .unwrap_err()
+                .kind,
+            FailureKind::NotFound
+        );
+        assert_eq!(proxy.in_force().len(), 2);
+    }
+
+    /// TASK-514: a set of keys with one the store does not have, or has of another kind, is
+    /// not taken as a whole, and the set in force goes on serving.
+    #[test]
+    fn task_514_a_set_that_fails_a_check_leaves_the_set_in_force() {
+        let proxy = HsmProxy::start_with(generations(), step(&[("active", 1)])).unwrap();
+        let in_force = proxy.in_force();
+        let missing = KeySet::parse(
+            r#"{"keys": [{"key_id": "sig_active", "label": "sig-g9", "kind": "ecdsa-p256", "role": "active"}]}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(proxy.replace(missing), Err(StartError::Missing(label)) if label == "sig-g9")
+        );
+        let other_kind = KeySet::parse(
+            r#"{"keys": [{"key_id": "sig_active", "label": "kek-g2", "kind": "ecdsa-p256", "role": "active"}]}"#,
+        )
+        .unwrap();
+        assert!(proxy.replace(other_kind).is_err());
+        assert_eq!(proxy.in_force(), in_force);
+        assert!(proxy.sign("sig_active", &[0; 32], Digest::None).is_ok());
+    }
+
+    /// TASK-514: calls in flight while the set is switched, again and again, are none of them
+    /// refused: each finishes on the set it started with.
+    #[test]
+    fn task_514_calls_in_flight_are_not_refused_during_a_switch() {
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+        let proxy = Arc::new(HsmProxy::start_with(generations(), step(&[("active", 1)])).unwrap());
+        let stop = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(AtomicU32::new(0));
+        let callers: Vec<_> = (0..4)
+            .map(|_| {
+                let (proxy, stop, calls) =
+                    (Arc::clone(&proxy), Arc::clone(&stop), Arc::clone(&calls));
+                std::thread::spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        // Each call alone: two calls in a row may straddle two switches, which
+                        // is the caller's to know, not a refusal of a call in flight.
+                        proxy.sign("sig_active", &[7; 32], Digest::None).unwrap();
+                        let sealed = proxy.encrypt("kek_active", b"dek", b"aad").unwrap();
+                        assert_eq!(sealed.iv.len(), 12);
+                        calls.fetch_add(1, Ordering::Relaxed);
+                    }
+                })
+            })
+            .collect();
+        let mut switches = 0u32;
+        // A caller that failed ends; the switches stop with it, and its join reports why.
+        while (switches < 200 || calls.load(Ordering::Relaxed) < 2_000)
+            && callers.iter().all(|caller| !caller.is_finished())
+        {
+            let (from, to) = if switches.is_multiple_of(2) {
+                (1, 2)
+            } else {
+                (2, 1)
+            };
+            proxy
+                .replace(step(&[("active", to), ("deprecated", from)]))
+                .unwrap();
+            switches += 1;
+            std::thread::sleep(std::time::Duration::from_micros(50));
+        }
+        stop.store(true, Ordering::Relaxed);
+        for caller in callers {
+            caller.join().unwrap();
         }
     }
 

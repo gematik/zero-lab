@@ -61,7 +61,6 @@ task.
 | libc | 0.2.191 | C library declarations for getrandom and cpufeatures | 2026-10-29 |
 | memchr | 2.8.3 | SIMD byte search (serde_json, quick-xml) | 2026-10-29 |
 | num-traits | 0.2.19 | float-to-int conversion after its range check (crypto-bigint) | 2026-10-29 |
-| once_cell | 1.21.4 | wasm32 only: wasm-bindgen's lazy statics | 2026-10-29 |
 | pem-rfc7468 | 1.0.0 | unchecked UTF-8 of the PEM it wrote | 2026-10-29 |
 | polyval | 0.7.3 | carry-less multiplication intrinsics (CLMUL, PMULL) for GHASH in AES-GCM | 2026-10-29 |
 | rustls-pki-types | 1.16.0 | transmute of an IPv6 address from `[u16; 8]` to `[u8; 16]` | 2026-10-29 |

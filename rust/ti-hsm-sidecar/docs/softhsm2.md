@@ -1,6 +1,6 @@
 # SoftHSM2 as the sidecar's token
 
-What SoftHSM2, the token of the simulator image, does on the sidecar's PKCS#11 path, and how the
+What SoftHSM2, the token of the test HSM, does on the sidecar's PKCS#11 path, and how the
 sidecar measured on it (TASK-389, 2026-11-19). Every statement of the first sections is an
 assertion of [`tests/token_pkcs11.rs`](../tests/token_pkcs11.rs), run with
 `just hsm-sidecar-softhsm2`; the same suite can be pointed at another module.

@@ -254,10 +254,12 @@ impl Caller {
         }
     }
 
-    /// Refuses a caller the keys file does not name for `key_id` (A_28830, HP-9).
-    fn may_use(&self, key_id: &str) -> Result<(), Status> {
+    /// Refuses a caller the keys file in force does not name for `key_id` (A_28830, HP-9).
+    /// Without mTLS no key is restricted: a keys file that restricts one is not taken then.
+    fn may_use(&self, proxy: &HsmProxy, key_id: &str) -> Result<(), Status> {
+        let names = self.peer.as_ref().map_or(&[][..], Peer::names);
         match &self.tls {
-            Some(tls) if !tls.may_use(self.peer.as_ref(), key_id) => Err(Status::new(
+            Some(tls) if tls.is_mutual() && !proxy.admits(key_id, names) => Err(Status::new(
                 Code::PermissionDenied,
                 format!("the caller may not use the key {key_id}"),
             )),
@@ -316,7 +318,7 @@ impl Shared {
         match route {
             Route::Sign => {
                 let request = wire::sign_request(&body)?;
-                caller.may_use(&request.key_id)?;
+                caller.may_use(&self.proxy, &request.key_id)?;
                 let digest = digest(request.algorithm)?;
                 let wire::SignRequest { key_id, data, .. } = request;
                 let (signature, key_id) = self
@@ -325,7 +327,7 @@ impl Shared {
                 wire::write(&wire::SignResponse { signature, key_id })
             }
             Route::PublicKey(key_id) => {
-                caller.may_use(&key_id)?;
+                caller.may_use(&self.proxy, &key_id)?;
                 let key = self.run(move |proxy| proxy.public_key(&key_id)).await?;
                 wire::write(&wire::GetPublicKeyResponse {
                     public_key_pem: key.pem,
@@ -335,7 +337,7 @@ impl Shared {
             }
             Route::Encrypt => {
                 let request = wire::encrypt_request(&body)?;
-                caller.may_use(&request.key_id)?;
+                caller.may_use(&self.proxy, &request.key_id)?;
                 aes_256_gcm(request.algorithm)?;
                 let wire::EncryptRequest {
                     key_id,
@@ -354,7 +356,7 @@ impl Shared {
             }
             Route::Decrypt => {
                 let request = wire::decrypt_request(&body)?;
-                caller.may_use(&request.key_id)?;
+                caller.may_use(&self.proxy, &request.key_id)?;
                 aes_256_gcm(request.algorithm)?;
                 let wire::DecryptRequest {
                     key_id,
@@ -375,7 +377,7 @@ impl Shared {
                 wire::write(&wire::DecryptResponse { plaintext })
             }
             Route::Certificate(key_id) => {
-                caller.may_use(&key_id)?;
+                caller.may_use(&self.proxy, &key_id)?;
                 let certificate = self.run(move |proxy| proxy.certificate(&key_id)).await?;
                 wire::write(&wire::GetCertificateResponse {
                     certificate_pem: certificate.pem,

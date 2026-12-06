@@ -71,7 +71,7 @@ fn started() -> &'static (tokio::runtime::Runtime, PathBuf, Module) {
             ("kek-v1", KeyKind::Aes256Gcm),
         ]
         .map(|(key_id, kind)| KeySpec {
-            key_id: key_id.to_owned(),
+            label: key_id.to_owned(),
             kind,
         });
         provision::keys(&module.open(TOKEN, &pin).unwrap(), &keys, Make::Random)

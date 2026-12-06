@@ -84,71 +84,71 @@ impl Pkcs11Backend {
         }
     }
 
-    fn handle(&self, key_id: &str) -> Result<(Handle, u64), BackendError> {
+    fn handle(&self, label: &str) -> Result<(Handle, u64), BackendError> {
         self.handles
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(key_id)
+            .get(label)
             .cloned()
             .ok_or_else(|| {
                 BackendError::new(
                     BackendErrorKind::Missing,
-                    format!("key {key_id} is not open"),
+                    format!("key {label} is not open"),
                 )
             })
     }
 
-    /// Finds `key_id` of `kind` on the token, with the generation of the session it was found
+    /// Finds `label` of `kind` on the token, with the generation of the session it was found
     /// through; nothing is made.
-    fn find(&self, key_id: &str, kind: KeyKind) -> Result<Option<(Handle, u64)>, Error> {
+    fn find(&self, label: &str, kind: KeyKind) -> Result<Option<(Handle, u64)>, Error> {
         self.pool.with(self.wait, |token| {
             let found = match curve(kind) {
-                Some(curve) => token.find_signing_key(key_id, curve)?.map(Handle::Signing),
+                Some(curve) => token.find_signing_key(label, curve)?.map(Handle::Signing),
                 None => token
-                    .find_key_encryption_key(key_id)?
+                    .find_key_encryption_key(label)?
                     .map(Handle::Encryption),
             };
             Ok(found.map(|handle| (handle, token.generation())))
         })
     }
 
-    /// Finds `key_id` on the token again, after its handle was lost with its session.
-    fn find_again(&self, key_id: &str) -> Result<(), BackendError> {
+    /// Finds `label` on the token again, after its handle was lost with its session.
+    fn find_again(&self, label: &str) -> Result<(), BackendError> {
         let kind = self
             .kinds
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(key_id)
+            .get(label)
             .copied()
             .ok_or_else(|| {
                 BackendError::new(
                     BackendErrorKind::Missing,
-                    format!("key {key_id} is not open"),
+                    format!("key {label} is not open"),
                 )
             })?;
         let handle = self
-            .find(key_id, kind)
+            .find(label, kind)
             .map_err(|e| backend_error(&e, false))?
             .ok_or_else(|| {
                 BackendError::new(
                     BackendErrorKind::Unavailable,
-                    format!("key {key_id} is no longer on the token"),
+                    format!("key {label} is no longer on the token"),
                 )
             })?;
         self.handles
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key_id.to_owned(), handle);
+            .insert(label.to_owned(), handle);
         Ok(())
     }
 
-    /// Runs `operation` with the key `key_id`, once more after a lost session. A handle is
+    /// Runs `operation` with the key `label`, once more after a lost session. A handle is
     /// used only with a session of the generation it was found in: after the module was
     /// initialised again the same number may name another key, so the key is found again
     /// by its label first.
     fn with_key<T>(
         &self,
-        key_id: &str,
+        label: &str,
         decrypting: bool,
         operation: impl Fn(&Token, &Handle) -> Result<T, Error>,
     ) -> Result<T, BackendError> {
@@ -158,17 +158,17 @@ impl Pkcs11Backend {
             } else {
                 Err(Error::Key {
                     op: "use a handle of the module before it was initialised again",
-                    key: key_id.to_owned(),
+                    key: label.to_owned(),
                     rv: Some(cryptoki::error::RvError::ObjectHandleInvalid),
                     detail: String::new(),
                 })
             }
         };
-        let handle = self.handle(key_id)?;
+        let handle = self.handle(label)?;
         match self.pool.with(self.wait, |token| checked(token, &handle)) {
             Err(e) if e.session_lost() => {
-                self.find_again(key_id)?;
-                let handle = self.handle(key_id)?;
+                self.find_again(label)?;
+                let handle = self.handle(label)?;
                 self.pool
                     .with(self.wait, |token| checked(token, &handle))
                     .map_err(|e| backend_error(&e, decrypting))
@@ -179,13 +179,13 @@ impl Pkcs11Backend {
 
     fn with_signing_key<T>(
         &self,
-        key_id: &str,
+        label: &str,
         operation: impl Fn(&Token, &SigningKey) -> Result<T, Error>,
     ) -> Result<T, BackendError> {
-        self.with_key(key_id, false, |token, handle| match handle {
+        self.with_key(label, false, |token, handle| match handle {
             Handle::Signing(key) => operation(token, key),
             Handle::Encryption(_) => Err(Error::KeyMismatch {
-                key: key_id.to_owned(),
+                key: label.to_owned(),
                 reason: "it is a key-encryption key, not a signing key",
             }),
         })
@@ -193,14 +193,14 @@ impl Pkcs11Backend {
 
     fn with_encryption_key<T>(
         &self,
-        key_id: &str,
+        label: &str,
         decrypting: bool,
         operation: impl Fn(&Token, &KeyEncryptionKey) -> Result<T, Error>,
     ) -> Result<T, BackendError> {
-        self.with_key(key_id, decrypting, |token, handle| match handle {
+        self.with_key(label, decrypting, |token, handle| match handle {
             Handle::Encryption(key) => operation(token, key),
             Handle::Signing(_) => Err(Error::KeyMismatch {
-                key: key_id.to_owned(),
+                key: label.to_owned(),
                 reason: "it is a signing key, not a key-encryption key",
             }),
         })
@@ -226,62 +226,62 @@ impl KeyBackend for Pkcs11Backend {
                 BackendErrorKind::Unsupported,
                 format!(
                     "key {}: the token does not offer {mechanism}, which a key of kind {:?} needs",
-                    key.key_id, key.kind
+                    key.label, key.kind
                 ),
             ));
         }
         let handle = self
-            .find(&key.key_id, key.kind)
+            .find(&key.label, key.kind)
             .map_err(|e| backend_error(&e, false))?
             .ok_or_else(|| {
                 BackendError::new(
                     BackendErrorKind::Missing,
-                    format!("key {} is not on the token", key.key_id),
+                    format!("key {} is not on the token", key.label),
                 )
             })?;
         self.kinds
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.key_id.clone(), key.kind);
+            .insert(key.label.clone(), key.kind);
         self.handles
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.key_id.clone(), handle);
+            .insert(key.label.clone(), handle);
         Ok(())
     }
 
-    fn sign_digest(&self, key_id: &str, digest: &[u8]) -> Result<Vec<u8>, BackendError> {
-        self.with_signing_key(key_id, |token, key| token.sign(key, digest))
+    fn sign_digest(&self, label: &str, digest: &[u8]) -> Result<Vec<u8>, BackendError> {
+        self.with_signing_key(label, |token, key| token.sign(key, digest))
     }
 
-    fn public_point(&self, key_id: &str) -> Result<Vec<u8>, BackendError> {
-        self.with_signing_key(key_id, Token::public_point)
+    fn public_point(&self, label: &str) -> Result<Vec<u8>, BackendError> {
+        self.with_signing_key(label, Token::public_point)
     }
 
     fn encrypt(
         &self,
-        key_id: &str,
+        label: &str,
         plaintext: &[u8],
         associated_data: &[u8],
     ) -> Result<Sealed, BackendError> {
-        self.with_encryption_key(key_id, false, |token, key| {
+        self.with_encryption_key(label, false, |token, key| {
             token.encrypt(key, plaintext, associated_data, self.iv)
         })
     }
 
     fn decrypt(
         &self,
-        key_id: &str,
+        label: &str,
         sealed: &Sealed,
         associated_data: &[u8],
     ) -> Result<Vec<u8>, BackendError> {
-        self.with_encryption_key(key_id, true, |token, key| {
+        self.with_encryption_key(label, true, |token, key| {
             token.decrypt(key, sealed, associated_data)
         })
     }
 
-    fn certificate(&self, key_id: &str) -> Result<Option<Vec<u8>>, BackendError> {
-        self.with_signing_key(key_id, |token, _| token.certificate(key_id))
+    fn certificate(&self, label: &str) -> Result<Option<Vec<u8>>, BackendError> {
+        self.with_signing_key(label, |token, _| token.certificate(label))
     }
 
     fn check(&self) -> Result<String, BackendError> {

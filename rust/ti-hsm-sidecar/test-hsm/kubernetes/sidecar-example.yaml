@@ -28,7 +28,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         - name: forwarder
-          image: hsm-sidecar-connector
+          image: hsm-sidecar-test-tools
           command: [/usr/local/bin/hsm-forward]
           restartPolicy: Always
           args: [connect]
@@ -47,8 +47,11 @@ spec:
             limits: {memory: 64Mi}
       containers:
         - name: ti-hsm-pkcs11-sidecar
-          image: hsm-sidecar-connector
+          image: ti-hsm-pkcs11-sidecar
           env:
+            - {name: HSM_SIDECAR_PKCS11_MODULE_PATH, value: /opt/hsm/p11-kit-client.so}
+            - {name: P11_KIT_SERVER_ADDRESS, value: "unix:path=/run/p11-kit/hsm.sock"}
+            - {name: HSM_SIDECAR_GCM_IV, value: random}
             - {name: HSM_SIDECAR_TOKEN_LABEL, value: test-hsm}
             - {name: HSM_SIDECAR_KEYS_PATH, value: /etc/ti-hsm-pkcs11-sidecar/keys.json}
             - {name: HSM_SIDECAR_USER_PIN_PATH, value: /run/secrets/ti-hsm-pkcs11-sidecar/pin/user-pin}
@@ -58,17 +61,18 @@ spec:
                 configMapKeyRef: {name: test-hsm-module, key: p11-kit-client-sha256}
           securityContext: *restricted
           startupProbe:
-            exec: {command: [/usr/local/bin/ti-hsm-pkcs11-sidecar, health, ready]}
+            exec: {command: [/ti-hsm-pkcs11-sidecar, health, ready]}
             periodSeconds: 2
             failureThreshold: 30
           readinessProbe:
-            exec: {command: [/usr/local/bin/ti-hsm-pkcs11-sidecar, health, ready]}
+            exec: {command: [/ti-hsm-pkcs11-sidecar, health, ready]}
             periodSeconds: 5
           livenessProbe:
-            exec: {command: [/usr/local/bin/ti-hsm-pkcs11-sidecar, health, live]}
+            exec: {command: [/ti-hsm-pkcs11-sidecar, health, live]}
             periodSeconds: 10
           volumeMounts:
             - {name: p11, mountPath: /run/p11-kit}
+            - {name: module, mountPath: /opt/hsm, subPath: opt/hsm, readOnly: true}
             - {name: hsm, mountPath: /run/ti-hsm-pkcs11-sidecar}
             - {name: pin, mountPath: /run/secrets/ti-hsm-pkcs11-sidecar/pin, readOnly: true}
             - {name: keys, mountPath: /etc/ti-hsm-pkcs11-sidecar, readOnly: true}
@@ -78,6 +82,10 @@ spec:
       volumes:
         - name: p11
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
+        # The module from the tools image, mounted as an operator mounts a vendor's module
+        # image (docs/operating.md).
+        - name: module
+          image: {reference: hsm-sidecar-test-tools, pullPolicy: IfNotPresent}
         - name: hsm
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
         - name: pin

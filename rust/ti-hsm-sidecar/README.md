@@ -3,31 +3,39 @@
 The HSM proxy sidecar of a workload of the gematik Telematikinfrastruktur (TI): gematik's
 HSM proxy interface (`gematik.zetaguard.hsmproxy.v1.HsmProxyService`, gemSpec_ZETA A_28829)
 in the HTTP mapping its proto declares, JSON over HTTP/1.1 on a Unix socket
-([HTTP profile](docs/http-profile.md)), every key reached over PKCS#11 alone. The workload reaches its key through
-the sidecar; the vendor's library is never in the workload's image
-([servers](../../docs/design/servers.md), rule 6). A software token in development and a
-vendor's module in production get the same calls.
+([HTTP profile](docs/http-profile.md)). The workload reaches its key through the sidecar; the
+vendor's library is never in the workload's image ([servers](../../docs/design/servers.md),
+rule 6). Two binaries, one interface, one keys file and its rotation:
+
+- `ti-hsm-pkcs11-sidecar` reaches every key over PKCS#11: a software token in development and
+  a vendor's module in production get the same calls;
+- `ti-hsm-proxy-sidecar` (TASK-512) calls an elder HSM proxy over gRPC, a ZETA 1.3 or 2.0 HSM
+  proxy or ngx_pep's `hsm_sim`, for a workload that speaks the HTTP mapping while its keys
+  stay behind such a proxy. It holds no PKCS#11, and the PKCS#11 sidecar no gRPC.
 
 The layers of one crate, each usable without the next:
 
 | Layer | What | Depends on |
 |---|---|---|
 | Core | `HsmProxy`: the six operations of the interface without a transport, the keys it was told to serve and their kinds, input limits, hashing a message and fitting the hash to the curve, the forms of a signature and a public key, refusals as `Failure`; it asks a `KeyBackend` for the private-key operation | the PEM/DER/JWK encoders, sha2; not cryptoki |
+| Sidecar | `sidecar`, behind `http`: what both binaries share: the command line and its probes, the listener's configuration, the keys file read again while serving, the background check of the health and its log lines, the end on SIGTERM | the transports |
+| gRPC backend | `GrpcBackend`, behind `grpc`: the elder's `HsmProxyService` with the client generated from `proto/` (`src/backend/grpc/generated`), over hyper's HTTP/2 on TLS, mTLS or accepted plaintext, each call bounded; the elder's status codes become the profile's errors | tonic without its transport, prost, hyper |
 | PKCS#11 backend | `Pkcs11Backend` on the adapter (`Module`, `Token`, `Pool`): load a module, log in, find keys by label and check them, `CKM_ECDSA` over a digest, `CKM_AES_GCM`, a fixed pool of sessions, recovery of lost ones. One generic way to a key for every vendor's module: no per-vendor code | `cryptoki` |
 | Provisioning | `provision` and the binary `hsm-provision`, behind `simulator`: a software token with TEST-ONLY PINs and the keys of the keys file, made at random or derived from a seed | the adapter, hmac, p256, p384 |
 | Transports | `transport`: the listener (Unix socket, TCP with own TLS or mTLS, TCP in plaintext the operator accepts) and its TLS; `transport::http`, behind the `http` feature (on by default): the six operations in the HTTP mapping, rules HP-1 to HP-10 of the [HTTP profile](docs/http-profile.md), and the probe of `ti-hsm-pkcs11-sidecar health` | tokio, rustls; hyper |
 
-`proto/` is gematik's contract, kept as it is; the sidecar compiles no code generated from it.
-`just hsm-sidecar-codegen <dir>` writes a gRPC client of it, for ti-hsm-proxy-sidecar
-(TASK-512), into a directory that is not committed.
+`proto/` is gematik's contract, kept as it is. `ti-hsm-proxy-sidecar` compiles the client
+`just hsm-sidecar-codegen src/backend/grpc/generated` writes of it, and
+`just hsm-sidecar-codegen-check` holds the two to each other; nothing else is generated.
 
 ## Running
 
 ```console
-just hsm-sidecar-simulator   # hsm-provision, then ti-hsm-pkcs11-sidecar, on a fresh SoftHSM2 token: one command
+just hsm-sidecar-simulator   # a developer's local run: hsm-provision, then ti-hsm-pkcs11-sidecar, on a fresh SoftHSM2 token
 just hsm-sidecar-softhsm2    # the suites against a token: SoftHSM2 2.7, or TI_HSM_PKCS11_MODULE_PATH
 just hsm-sidecar-utimaco     # the same suites against Utimaco's simulator, with UTIMACO_SDK_ZIP (vendor/utimaco)
-just hsm-sidecar-test-hsm    # one central test HSM (SoftHSM2 behind p11-kit), sidecars that only connect (test-hsm)
+just hsm-sidecar-test-hsm    # ti-hsm-pkcs11-sidecar's way to simulate: one central test HSM (SoftHSM2 behind p11-kit), the production image connects (test-hsm)
+just hsm-sidecar-hsm-sim     # ti-hsm-proxy-sidecar's way to simulate: gematik's published hsm_sim over plaintext, TLS and mTLS, the suite and the image
 just fuzz-ti-hsm-sidecar     # the request bodies' readers under cargo-fuzz (nightly)
 ```
 
@@ -36,7 +44,9 @@ Features:
 | Feature | Default | What it adds | Where |
 |---|---|---|---|
 | `transport` | with `http` | what every transport shares: the listener (Unix, TLS, plaintext) and the TLS on rustls | every build that serves |
-| `http` | on | the HTTP transport and `ti-hsm-pkcs11-sidecar health` | every build that serves |
+| `http` | on | the HTTP transport, the module `sidecar` and the `health` probes | every build that serves |
+| `pkcs11` | on | the PKCS#11 adapter and backend, `ti-hsm-pkcs11-sidecar`; `cryptoki` | the PKCS#11 image |
+| `grpc` | off | the gRPC backend and `ti-hsm-proxy-sidecar`; tonic, prost, hyper's HTTP/2 | the proxy image: `--no-default-features --features http,grpc` |
 | `simulator` | off | the module `provision` and the binary `hsm-provision`: a software token provisioned with TEST-ONLY PINs and its keys; the binary `hsm-forward`, the test HSM's forwarder ([test-hsm](test-hsm/README.md)) | the simulator image and the tests only |
 | `conformance` | off | the probes the token suite asks a token with: a misuse it must refuse, a secret value it must not give out, a given GCM IV; implies `simulator` | the test suite only |
 
@@ -56,7 +66,8 @@ The binary `ti-hsm-pkcs11-sidecar` is configured by its environment:
 | `HSM_SIDECAR_PKCS11_MODULE_SHA256` | its SHA-256 in hex, checked before it is loaded (rule 7) |
 | `HSM_SIDECAR_TOKEN_LABEL` | the token |
 | `HSM_SIDECAR_USER_PIN_PATH` | a file with the user PIN |
-| `HSM_SIDECAR_KEYS_PATH` | the keys to serve: `{"keys": [{"key_id": "…", "kind": "ecdsa-p256"}]}`, kinds `ecdsa-p256`, `ecdsa-p384`, `aes-256-gcm`. An entry may add `"callers": ["spiffe://zeta/pep", …]`, the identities of the mTLS allowlist that may use the key (A_28830); a call by another is refused with `PERMISSION_DENIED`. Callers need an mTLS listener, the only mode that tells callers apart, and must be on its allowlist; otherwise the start stops |
+| `HSM_SIDECAR_KEYS_PATH` | the keys to serve: `{"keys": [{"key_id": "…", "kind": "ecdsa-p256"}]}`, kinds `ecdsa-p256`, `ecdsa-p384`, `aes-256-gcm`. An entry may add `"callers": ["spiffe://zeta/pep", …]`, the identities of the mTLS allowlist that may use the key (A_28830); a call by another is refused with `PERMISSION_DENIED`. Callers need an mTLS listener, the only mode that tells callers apart, and must be on its allowlist; otherwise the start stops. An entry may also add `"label"`, the key's label in the store when it differs from the `key_id`, and `"role"`, `future`, `active` or `deprecated`, for a key under rotation (below). The file is read again while serving |
+| `HSM_SIDECAR_KEYS_INTERVAL_MS` | how often the keys file is read again, default 10000 |
 | `HSM_SIDECAR_GCM_IV` | `random` (C_GenerateRandom, which SoftHSM2 needs) or `token` (an HSM that makes the IV, as in FIPS mode) |
 | `HSM_SIDECAR_SESSIONS` | sessions on the token, default 4 |
 | `HSM_SIDECAR_SESSION_WAIT_MS` | how long a call waits for a free session before UNAVAILABLE, default 2000 |
@@ -69,6 +80,26 @@ the key's kind needs (`CKM_ECDSA`, `CKM_AES_GCM`). A message to sign is hashed b
 and the hash fitted to the curve as ECDSA does, so no token is asked for `CKM_ECDSA_SHA*`. A
 vendor's HSM is provisioned by its own tools.
 
+A key under rotation is served under the same `key_id`s throughout, one per role, and the
+keys file moves the labels behind them (servers.md rule 8, a key set under rotation): the
+next generation is provisioned and announced as `future`, then becomes `active` with the
+previous one `deprecated`, then the deprecated entry is dropped and its key deleted from the
+store. A key's role decides what it is used for:
+
+| Operation | no role | `future` | `active` | `deprecated` |
+|---|---|---|---|---|
+| `Sign`, `Encrypt` | yes | no | yes | no |
+| `Decrypt` | yes | no | yes | yes |
+| `GetPublicKey`, `GetCertificate` | yes | yes | yes | yes |
+
+Anything else is refused with `FAILED_PRECONDITION`. A changed keys file is taken as a
+whole, outside the request path, once it parses, its callers hold on the listener and every
+key of it is found fit in the store as at start; a call in flight finishes on the set it
+started with. The set taken is logged as `keys in force`, with the file's SHA-256, which an
+operator compares across instances to see that every one has switched, and each `key_id`
+with its label and role. A file that fails a check leaves the set in force and is logged
+once as `keys file not taken`, with the reason and how many changes were refused so far.
+
 `hsm-provision` (feature `simulator`) prepares a software token before `ti-hsm-pkcs11-sidecar` starts. It
 reads `HSM_SIDECAR_PKCS11_MODULE_PATH`, `HSM_SIDECAR_TOKEN_LABEL` and `HSM_SIDECAR_KEYS_PATH` as
 `ti-hsm-pkcs11-sidecar` does, initialises the token with TEST-ONLY PINs if it is not, puts each listed key
@@ -78,30 +109,67 @@ module it provisioned unless set:
 
 | Variable | Meaning |
 |---|---|
-| `HSM_PROVISION_SEED_PATH` | a file of at least 16 bytes whose SHA-256 is the seed keys are derived from (HKDF-SHA256 over the seed, the kind and the `key_id`) and put on the token, so that every run and replica with the seed has the same keys; without it they are made at random. TEST-ONLY: a derived key is as secret as the seed |
-| `HSM_PROVISION_IMPORT_DIR` | a directory of signing keys' files, as a mounted Secret: `<key_id>.key.pem`, a PKCS#8 key on the key's curve, imported instead of one made or derived; `<key_id>.crt.pem`, its certificate, put on the token under the key's label, where `GetCertificate` finds it, for a client that asks for one, as gematik's Java provider does. A certificate alone certifies the key made or derived. A name of neither kind, a key not listed or not signing, a key file group or others can write (rule 27), a certificate for another key stop the provisioning; names starting with a dot are skipped |
+| `HSM_PROVISION_SEED_PATH` | a file of at least 16 bytes whose SHA-256 is the seed keys are derived from (HKDF-SHA256 over the seed, the kind and the key's label) and put on the token, so that every run and replica with the seed has the same keys; without it they are made at random. TEST-ONLY: a derived key is as secret as the seed |
+| `HSM_PROVISION_IMPORT_DIR` | a directory of signing keys' files, as a mounted Secret: `<label>.key.pem`, a PKCS#8 key on the key's curve, imported instead of one made or derived; `<label>.crt.pem`, its certificate, put on the token under the key's label, where `GetCertificate` finds it, for a client that asks for one, as gematik's Java provider does. A certificate alone certifies the key made or derived. A name of neither kind, a key not listed or not signing, a key file group or others can write (rule 27), a certificate for another key stop the provisioning; names starting with a dot are skipped |
 
 Each process gets a token directory of its own: two that provision one directory at once can
 each make a missing key, which leaves two keys under one label.
 
+## ti-hsm-proxy-sidecar
+
+Everything but the backend is the PKCS#11 sidecar's: `HSM_SIDECAR_LISTEN_*`, `HSM_SIDECAR_KEYS_PATH`
+and `_KEYS_INTERVAL_MS`, `HSM_SIDECAR_HEALTH_INTERVAL_MS`, the probes and the log lines. The
+backend:
+
+| Variable | Meaning |
+|---|---|
+| `HSM_SIDECAR_UPSTREAM_URL` | the elder HSM proxy, the scheme is the mode (servers.md rule 29): `https://host:port`, or `http://host:port` in plaintext the operator accepts |
+| `HSM_SIDECAR_UPSTREAM_TLS_CA_PATH` | for `https://`: the CA bundle the elder's certificate is verified against, for the host dialled; required |
+| `HSM_SIDECAR_UPSTREAM_TLS_CERT_PATH`, `_KEY_PATH` | for mTLS: the sidecar's certificate chain and key, PEM, checked at start as a listener's are; both or neither |
+| `HSM_SIDECAR_UPSTREAM_PLAINTEXT_ACCEPTED` | for `http://`: `true`, the operator's statement that the deployment protects the connection; anything else, or unset, stops the start |
+| `HSM_SIDECAR_UPSTREAM_TIMEOUT_MS` | the bound of each call to the elder, default 5000 |
+
+A key's label in the keys file is the elder's `key_id`, so `hsm_sim`'s `sig.p256` can be
+served as `sig-p256`, and a rotation moves the elder's `key_id` behind a stable one. At start
+the elder's `HealthCheck` must answer SERVING, and each signing key's public key must be a
+point on its kind's curve; a key-encryption key cannot be looked up without using it and is
+found at its first use. The elder's status codes become the profile's errors: `NOT_FOUND`
+as a key the store lacks, `INVALID_ARGUMENT` on `Decrypt` as data that does not
+authenticate, `FAILED_PRECONDITION`, `UNIMPLEMENTED` and `UNAVAILABLE` as themselves, a
+timeout as `UNAVAILABLE`, anything else as `INTERNAL`; the message names the operation, the
+key and the elder's code. `hsm_sim` answers a tag that does not authenticate with `INTERNAL`,
+which the sidecar passes on as such.
+
+`just hsm-sidecar-hsm-sim` runs gematik's published `hsm_sim` image, pinned by digest, once
+over mTLS with a plaintext listener beside it and once over TLS, with TLS material made for
+the run; it runs the suite `http_grpc` against both, then starts the image
+`ti-hsm-proxy-sidecar:local` over mTLS until it reports SERVING. `hsm_sim` is published for
+linux/amd64 only and runs emulated on other hosts.
+
 ## Images
 
-Two Dockerfiles, built from `rust/`, on base images pinned by digest:
-
-| File | What it holds | For |
-|---|---|---|
-| [`Dockerfile`](Dockerfile) | the binary on `gcr.io/distroless/cc` (glibc), no module, no simulator | production: the vendor's module is mounted read-only and named with its SHA-256 |
-| [`Dockerfile.simulator`](Dockerfile.simulator) | `ti-hsm-pkcs11-sidecar` and `hsm-provision`, SoftHSM2 2.7.0 built from source; the entrypoint provisions the token and runs `ti-hsm-pkcs11-sidecar` | development and tests only |
+Two images, built from `rust/`, on base images pinned by digest. `ti-hsm-pkcs11-sidecar`: the binary on
+`gcr.io/distroless/cc` (glibc), no module, no simulator. In production the vendor's module is
+mounted read-only and named with its SHA-256; in development and tests the same image connects to
+the test HSM, with `p11-kit-client.so` mounted the same way ([test-hsm](test-hsm/README.md)). There
+is no simulator image of its own: one token per pod could not practise what an HSM's
+administration does, provisioning once, rotating and restarting under running sidecars.
 
 ```console
 docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-pkcs11-sidecar .
-docker build -f ti-hsm-sidecar/Dockerfile.simulator -t hsm-sidecar-simulator .
 ```
 
 The image runs under any UID with group 0 and a read-only root filesystem (servers.md rule
-27); it writes only the socket's directory and, in the simulator, `/var/lib/softhsm/tokens`,
-each an `emptyDir` or tmpfs. Dynamic linking is the one exception to rule 4, for `dlopen` of
+27); it writes only the socket's directory, an `emptyDir` or tmpfs. Dynamic linking is the one exception to rule 4, for `dlopen` of
 the module.
+
+`ti-hsm-proxy-sidecar`: a static musl binary on `scratch` (rule 4), with neither PKCS#11 nor
+anything that loads a library; `just hsm-sidecar-apart` checks that each image's dependencies
+hold nothing of the other's.
+
+```console
+docker build -f ti-hsm-sidecar/Dockerfile.proxy -t ti-hsm-proxy-sidecar .
+```
 
 ## Health in a pod
 
@@ -208,21 +276,22 @@ or CC certificate it requires.
 
 ## Simulator token and ngx_pep's hsm_sim
 
-The simulator image brings SoftHSM2 2.7.0, built from source (maintainer, 2026-11-20). Kryoptic
+The test HSM brings SoftHSM2 2.7.0, built from source (maintainer, 2026-11-20). Kryoptic
 was weighed and not taken: its token has no brainpool curves, macOS is untested upstream, its
 default build does not build on Debian bookworm, and fixes for sensitive keys were not yet in a
 release.
 
-ngx_pep's `hsm_sim` stays beside the sidecar; the choice is ngx_pep's. `ti-hsm-pkcs11-sidecar` in the
-simulator image serves the same operations in the interface's HTTP mapping, not over gRPC, so a
+ngx_pep's `hsm_sim` stays beside the sidecar; the choice is ngx_pep's. `ti-hsm-proxy-sidecar`
+serves the sidecar's interface in front of it (above). `ti-hsm-pkcs11-sidecar` at the
+test HSM serves the same operations in the interface's HTTP mapping, not over gRPC, so a
 gRPC client reaches it only through a transcoder; the other differences:
 
-| | `hsm_sim` | `ti-hsm-pkcs11-sidecar`, simulator image |
+| | `hsm_sim` | `ti-hsm-pkcs11-sidecar` at the test HSM |
 |---|---|---|
 | Keys | derived from the `key_id` by HKDF, the curve from its suffix (`.p256`, …), so every replica has the same key | listed in `HSM_SIDECAR_KEYS_PATH` with their kind; made on the token at random by `hsm-provision`, or derived from `HSM_PROVISION_SEED_PATH` and put on it, the same in every replica; a key not listed is not found |
 | Way to the key | in process, OpenSSL | PKCS#11, as with a vendor's HSM |
 | Listener | gRPC on TCP, TLS optional | HTTP/1.1 on a Unix socket, or on TCP with own TLS/mTLS or in plaintext the operator accepts |
-| Certificates | issued by a configured CA | the one the token keeps under the key's label, if any; in the simulator image the one of `HSM_PROVISION_IMPORT_DIR` |
+| Certificates | issued by a configured CA | the one the token keeps under the key's label, if any; provisioned, the one of `HSM_PROVISION_IMPORT_DIR` |
 
 How an operator brings a vendor's module into the pod, what the image holds and what was
 verified of each vendor's terms is in [docs/operating.md](docs/operating.md).

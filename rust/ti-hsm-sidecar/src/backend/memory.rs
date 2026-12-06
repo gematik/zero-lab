@@ -82,7 +82,7 @@ impl Gate {
     }
 }
 
-/// Keys by `key_id`, certificates beside them, and what the next calls should meet.
+/// Keys by `label`, certificates beside them, and what the next calls should meet.
 #[derive(Default)]
 pub(crate) struct MemoryBackend {
     pub(crate) keys: HashMap<String, Key>,
@@ -102,17 +102,17 @@ pub(crate) struct MemoryBackend {
 }
 
 impl MemoryBackend {
-    fn key(&self, key_id: &str) -> Result<&Key, BackendError> {
+    fn key(&self, label: &str) -> Result<&Key, BackendError> {
         if let Some(kind) = *self.failing.lock().unwrap_or_else(PoisonError::into_inner) {
-            return Err(BackendError::new(kind, format!("key {key_id}: failing")));
+            return Err(BackendError::new(kind, format!("key {label}: failing")));
         }
         self.keys
-            .get(key_id)
-            .ok_or_else(|| BackendError::new(BackendErrorKind::Missing, format!("no key {key_id}")))
+            .get(label)
+            .ok_or_else(|| BackendError::new(BackendErrorKind::Missing, format!("no key {label}")))
     }
 
-    fn aes(&self, key_id: &str) -> Result<Aes256Gcm, BackendError> {
-        match self.key(key_id)? {
+    fn aes(&self, label: &str) -> Result<Aes256Gcm, BackendError> {
+        match self.key(label)? {
             Key::Aes256(value) => Aes256Gcm::new_from_slice(value)
                 .map_err(|_| BackendError::new(BackendErrorKind::Failed, "AES key")),
             _ => Err(BackendError::new(BackendErrorKind::Unfit, "not an AES key")),
@@ -129,22 +129,22 @@ impl KeyBackend for MemoryBackend {
         if self.unsupported.contains(&spec.kind) {
             return Err(BackendError::new(
                 BackendErrorKind::Unsupported,
-                format!("key {}: not offered", spec.key_id),
+                format!("key {}: not offered", spec.label),
             ));
         }
-        if self.key(&spec.key_id)?.kind() != spec.kind {
+        if self.key(&spec.label)?.kind() != spec.kind {
             return Err(BackendError::new(
                 BackendErrorKind::Unfit,
-                format!("key {}: another kind", spec.key_id),
+                format!("key {}: another kind", spec.label),
             ));
         }
         Ok(())
     }
 
-    fn sign_digest(&self, key_id: &str, digest: &[u8]) -> Result<Vec<u8>, BackendError> {
+    fn sign_digest(&self, label: &str, digest: &[u8]) -> Result<Vec<u8>, BackendError> {
         self.signing.pass();
         let failed = |_| BackendError::new(BackendErrorKind::Failed, "sign");
-        let key = self.key(key_id)?;
+        let key = self.key(label)?;
         // The trait's contract, held as a token holds it: a digest of the curve's length.
         if key.kind().field_len() != Some(digest.len()) {
             return Err(BackendError::new(
@@ -169,8 +169,8 @@ impl KeyBackend for MemoryBackend {
         Ok(signature)
     }
 
-    fn public_point(&self, key_id: &str) -> Result<Vec<u8>, BackendError> {
-        match self.key(key_id)? {
+    fn public_point(&self, label: &str) -> Result<Vec<u8>, BackendError> {
+        match self.key(label)? {
             Key::P256(key) => Ok(key.verifying_key().to_sec1_point(false).as_bytes().to_vec()),
             Key::P384(key) => Ok(key.verifying_key().to_sec1_point(false).as_bytes().to_vec()),
             Key::Aes256(_) => Err(BackendError::new(BackendErrorKind::Unfit, "AES")),
@@ -179,11 +179,11 @@ impl KeyBackend for MemoryBackend {
 
     fn encrypt(
         &self,
-        key_id: &str,
+        label: &str,
         plaintext: &[u8],
         associated_data: &[u8],
     ) -> Result<Sealed, BackendError> {
-        let cipher = self.aes(key_id)?;
+        let cipher = self.aes(label)?;
         let mut iv = [0u8; 12];
         iv[4..].copy_from_slice(&self.counter.fetch_add(1, Ordering::Relaxed).to_be_bytes());
         let nonce = Nonce::<Aes256Gcm>::from(iv);
@@ -200,11 +200,11 @@ impl KeyBackend for MemoryBackend {
 
     fn decrypt(
         &self,
-        key_id: &str,
+        label: &str,
         sealed: &Sealed,
         associated_data: &[u8],
     ) -> Result<Vec<u8>, BackendError> {
-        let cipher = self.aes(key_id)?;
+        let cipher = self.aes(label)?;
         let input = |_| BackendError::new(BackendErrorKind::Input, "IV or tag length");
         let nonce = Nonce::<Aes256Gcm>::try_from(sealed.iv.as_slice()).map_err(input)?;
         let tag = Tag::<Aes256Gcm>::try_from(sealed.tag.as_slice()).map_err(input)?;
@@ -219,15 +219,15 @@ impl KeyBackend for MemoryBackend {
             .map_err(|_| {
                 BackendError::new(
                     BackendErrorKind::NotAuthentic,
-                    format!("decrypt with key {key_id}: not authentic"),
+                    format!("decrypt with key {label}: not authentic"),
                 )
             })?;
         Ok(plaintext)
     }
 
-    fn certificate(&self, key_id: &str) -> Result<Option<Vec<u8>>, BackendError> {
-        self.key(key_id)?;
-        Ok(self.certificates.get(key_id).cloned())
+    fn certificate(&self, label: &str) -> Result<Option<Vec<u8>>, BackendError> {
+        self.key(label)?;
+        Ok(self.certificates.get(label).cloned())
     }
 
     fn check(&self) -> Result<String, BackendError> {

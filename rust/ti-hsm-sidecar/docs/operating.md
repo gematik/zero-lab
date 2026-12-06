@@ -16,8 +16,8 @@ software. Everything in it is distributable with the EUPL-1.2:
 | The PKCS#11 declarations (`cryptoki-sys`) | a public-domain header from [latchset/pkcs11-headers](https://github.com/latchset/pkcs11-headers), not the OASIS headers, whose IPR policy is no OSI licence |
 | `gcr.io/distroless/cc` (glibc, libgcc, libstdc++, OpenSSL's libcrypto) | Debian's packages under their own free licences |
 
-The simulator image (`Dockerfile.simulator`) adds SoftHSM2, BSD-2-Clause, built from source. It
-is for development and tests and never runs in production.
+The test HSM (`test-hsm/`) adds SoftHSM2, BSD-2-Clause, and p11-kit, BSD-3-Clause, built from
+source, in images of their own. It is for development and tests and never runs in production.
 
 A vendor's module is proprietary. It is never part of either image, and nothing in this
 repository redistributes it: the operator brings it into the pod at run time.

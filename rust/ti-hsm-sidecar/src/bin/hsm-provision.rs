@@ -24,15 +24,15 @@
 //! `hsm-provision`, for development and tests only: initialises a software token with
 //! TEST-ONLY PINs, puts on it each key of the keys file that is not there, and writes the
 //! user PIN where `ti-hsm-pkcs11-sidecar` reads it. With a command after `--` it then runs that command
-//! in its place, `ti-hsm-pkcs11-sidecar` in the simulator image, so that one entrypoint without a shell
+//! in its place, `ti-hsm-pkcs11-sidecar` in `just hsm-sidecar-simulator`, so that one command
 //! provisions and serves. `ti-hsm-pkcs11-sidecar` itself makes no key (servers.md rule 17).
 //!
 //! Configured by the variables `ti-hsm-pkcs11-sidecar` reads, where they mean the same:
 //! `HSM_SIDECAR_PKCS11_MODULE_PATH`, `HSM_SIDECAR_TOKEN_LABEL`, `HSM_SIDECAR_KEYS_PATH` and
 //! `HSM_SIDECAR_USER_PIN_PATH`; and `HSM_PROVISION_SEED_PATH`, a file whose SHA-256 the keys
 //! are derived from, so that every run with it has the same keys (without it they are made
-//! at random); and `HSM_PROVISION_IMPORT_DIR`, a directory of `<key_id>.key.pem` (a PKCS#8
-//! private key imported instead of one made or derived) and `<key_id>.crt.pem` (its
+//! at random); and `HSM_PROVISION_IMPORT_DIR`, a directory of `<label>.key.pem` (a PKCS#8
+//! private key imported instead of one made or derived) and `<label>.crt.pem` (its
 //! certificate, put beside the key for `GetCertificate`), for signing keys. The command gets `HSM_SIDECAR_PKCS11_MODULE_SHA256` of the module provisioned,
 //! unless it is set.
 

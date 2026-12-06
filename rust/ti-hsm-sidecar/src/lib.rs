@@ -21,7 +21,8 @@
  * find details in the "Readme" file.
  */
 
-//! The HSM proxy sidecar: gematik's HSM proxy interface on keys reached over PKCS#11 alone.
+//! The HSM proxy sidecar: gematik's HSM proxy interface on keys reached over PKCS#11, or held
+//! by an elder HSM proxy called over gRPC.
 //!
 //! A workload that keeps a key in an HSM reaches it through a key provider sidecar over a
 //! Unix socket; the vendor's library is never in the workload's image
@@ -33,7 +34,10 @@
 //!
 //! - the core ([`HsmProxy`]): the interface's operations and rules, without a transport and
 //!   without knowing how keys are reached; it asks a [`KeyBackend`];
-//! - the PKCS#11 backend ([`Pkcs11Backend`]) on the adapter ([`Module`], [`Token`], [`Pool`]):
+//! - the gRPC backend (`GrpcBackend`, behind `grpc`): an elder HSM proxy's `HsmProxyService`,
+//!   the client generated from `proto/`;
+//! - the sidecar around a backend (`sidecar`, behind `http`): what both binaries share;
+//! - the PKCS#11 backend ([`Pkcs11Backend`], behind `pkcs11`) on the adapter ([`Module`], [`Token`], [`Pool`]):
 //!   one generic way to a key, whichever vendor's module is loaded;
 //! - the transports ([`transport`]): what they share, the listener and its TLS, behind the
 //!   feature `transport`, and the HTTP one ([`transport::http`], `docs/http-profile.md`) behind
@@ -52,24 +56,34 @@ mod backend;
 mod health;
 mod keys_file;
 pub mod log;
+#[cfg(feature = "pkcs11")]
 mod pkcs11;
+#[cfg(feature = "pkcs11")]
 mod pool;
 #[cfg(feature = "simulator")]
 pub mod provision;
 mod secret_file;
 mod service;
+#[cfg(feature = "http")]
+pub mod sidecar;
 #[cfg(feature = "transport")]
 pub mod transport;
 
+#[cfg(feature = "grpc")]
+pub use backend::grpc::{GrpcBackend, Upstream};
+#[cfg(feature = "pkcs11")]
 pub use backend::pkcs11::Pkcs11Backend;
 pub use backend::{BackendError, BackendErrorKind, KeyBackend, KeyKind, KeySpec, Sealed};
 pub use health::{Change, HealthState, Outcome};
 pub use keys_file::{
-    Callers, KeysFileError, MAX_KEY_ID_LEN, addressable, parse_callers, parse_keys,
+    Callers, KeySet, KeysFileError, MAX_KEY_ID_LEN, Role, Served, addressable,
+    digest as keys_file_digest, parse_callers, parse_keys,
 };
 #[cfg(feature = "conformance")]
 pub use pkcs11::KeyFacts;
+#[cfg(feature = "pkcs11")]
 pub use pkcs11::{Curve, Error, Iv, KeyEncryptionKey, Module, SigningKey, Token};
+#[cfg(feature = "pkcs11")]
 pub use pool::Pool;
 pub use secret_file::secret_mode;
 pub use service::{

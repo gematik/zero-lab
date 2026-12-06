@@ -27,9 +27,9 @@ import (
 )
 
 // TASK-506 #2, gated (just hsm-sidecar-test): Wrap, Unwrap with associated data, a signer and
-// the health, against ti-hsm-pkcs11-sidecar in its simulator image's setup with the keys of
+// the health, against ti-hsm-pkcs11-sidecar on a SoftHSM2 token provisioned with the keys of
 // rust/ti-hsm-sidecar/simulator/keys.json, whose key_ids follow A_28831.
-func TestTASK506TheSidecarInItsSimulatorMode(t *testing.T) {
+func TestTASK506TheSidecarOnASoftwareToken(t *testing.T) {
 	target := os.Getenv("HSM_TEST_URL")
 	if target == "" {
 		t.Skip("HSM_TEST_URL not set: just hsm-sidecar-test")

@@ -1,0 +1,4 @@
+# Where kustomize's images transformer also looks: the image volume that brings the module.
+images:
+  - path: spec/template/spec/volumes/image/reference
+    kind: Deployment

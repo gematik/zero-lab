@@ -4,5 +4,7 @@
 ./go/epa/portal/templates/static/vendor/*
 # Generated from the Konnektor WSDL by wsdl2openapi
 ./rust/ti-connector-client/src/api/*
+# Generated from hsm-proxy.proto by just hsm-sidecar-codegen, checked by hsm-sidecar-codegen-check
+./rust/ti-hsm-sidecar/src/backend/grpc/generated/*
 # Specification texts and corpora, not code
 ./spec/*

@@ -27,11 +27,14 @@
 //! what input it takes, the form of a signature and a public key, and the kind of a
 //! refusal. A [`KeyBackend`] holds the keys and does the private-key operation; the one in
 //! production is PKCS#11 ([`crate::Pkcs11Backend`]), whichever vendor's module is loaded.
-//! A backend speaks of keys by their `key_id` only; its handles, sessions and return codes
+//! A backend speaks of keys by their label in the store only; its handles, sessions and return codes
 //! stay inside it.
 
+#[cfg(feature = "grpc")]
+pub(crate) mod grpc;
 #[cfg(test)]
 pub(crate) mod memory;
+#[cfg(feature = "pkcs11")]
 pub(crate) mod pkcs11;
 
 use std::fmt;
@@ -62,12 +65,12 @@ impl KeyKind {
     }
 }
 
-/// A key the sidecar serves: its `key_id`, which is the key's label in the store, and its
-/// kind.
+/// A key in the store: its label and its kind. Which `key_id` of the interface it is served
+/// under is the core's ([`crate::KeySet`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeySpec {
-    /// The `key_id` of the interface and the key's label in the store (`CKA_LABEL`).
-    pub key_id: String,
+    /// The key's label in the store (`CKA_LABEL`).
+    pub label: String,
     /// What the key is.
     pub kind: KeyKind,
 }
@@ -92,7 +95,7 @@ pub enum BackendErrorKind {
     Busy,
     /// The store does not answer, or not as the logged-in user.
     Unavailable,
-    /// No key of that `key_id` and kind is in the store.
+    /// No key of that label and kind is in the store.
     Missing,
     /// The key is in the store but not fit to serve: another kind, extractable, or not for
     /// this use.
@@ -139,7 +142,7 @@ impl std::error::Error for BackendError {}
 /// A store of keys that signs, encrypts and decrypts with them and never gives them out.
 ///
 /// Every method may block; the core calls them where blocking is allowed. A backend that
-/// loses its connection finds its keys again by `key_id` and tries once more: every
+/// loses its connection finds its keys again by label and tries once more: every
 /// operation here may be repeated.
 pub trait KeyBackend: Send + Sync {
     /// What the store is, for `HealthCheck` and the start line (a module's `C_GetInfo`).
@@ -154,22 +157,22 @@ pub trait KeyBackend: Send + Sync {
     /// [`BackendErrorKind::Unsupported`], naming the key; others if the store fails.
     fn open(&self, key: &KeySpec) -> Result<(), BackendError>;
 
-    /// An ECDSA signature over `digest` with the opened signing key `key_id`, as r and s
+    /// An ECDSA signature over `digest` with the opened signing key `label`, as r and s
     /// (IEEE P1363). `digest` has the curve's field length: the core hashes and fits it.
     ///
     /// # Errors
     ///
     /// A [`BackendError`] naming the operation and the key.
-    fn sign_digest(&self, key_id: &str, digest: &[u8]) -> Result<Vec<u8>, BackendError>;
+    fn sign_digest(&self, label: &str, digest: &[u8]) -> Result<Vec<u8>, BackendError>;
 
-    /// The public key of the opened signing key `key_id` as an uncompressed SEC1 point.
+    /// The public key of the opened signing key `label` as an uncompressed SEC1 point.
     ///
     /// # Errors
     ///
     /// A [`BackendError`] naming the operation and the key.
-    fn public_point(&self, key_id: &str) -> Result<Vec<u8>, BackendError>;
+    fn public_point(&self, label: &str) -> Result<Vec<u8>, BackendError>;
 
-    /// AES-256-GCM of `plaintext` with the opened key-encryption key `key_id`, with
+    /// AES-256-GCM of `plaintext` with the opened key-encryption key `label`, with
     /// `associated_data` authenticated and a fresh 96-bit IV.
     ///
     /// # Errors
@@ -177,12 +180,12 @@ pub trait KeyBackend: Send + Sync {
     /// A [`BackendError`] naming the operation and the key.
     fn encrypt(
         &self,
-        key_id: &str,
+        label: &str,
         plaintext: &[u8],
         associated_data: &[u8],
     ) -> Result<Sealed, BackendError>;
 
-    /// The plaintext of `sealed` under the opened key-encryption key `key_id`, if it and
+    /// The plaintext of `sealed` under the opened key-encryption key `label`, if it and
     /// `associated_data` authenticate.
     ///
     /// # Errors
@@ -190,17 +193,17 @@ pub trait KeyBackend: Send + Sync {
     /// [`BackendErrorKind::NotAuthentic`] if they do not; others naming the key.
     fn decrypt(
         &self,
-        key_id: &str,
+        label: &str,
         sealed: &Sealed,
         associated_data: &[u8],
     ) -> Result<Vec<u8>, BackendError>;
 
-    /// The DER of the certificate the store keeps under `key_id`, if any.
+    /// The DER of the certificate the store keeps under `label`, if any.
     ///
     /// # Errors
     ///
     /// A [`BackendError`] naming the key.
-    fn certificate(&self, key_id: &str) -> Result<Option<Vec<u8>>, BackendError>;
+    fn certificate(&self, label: &str) -> Result<Option<Vec<u8>>, BackendError>;
 
     /// Whether the store answers now, as the user the keys need, and what answered: a few
     /// words for the log line of a change of health, naming no data.

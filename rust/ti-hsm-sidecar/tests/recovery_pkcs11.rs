@@ -56,7 +56,7 @@ fn task_389_the_sidecar_recovers_from_a_token_that_logs_it_out() {
     let wait = Duration::from_secs(5);
     let keys =
         [("sig", KeyKind::EcdsaP256), ("kek", KeyKind::Aes256Gcm)].map(|(key_id, kind)| KeySpec {
-            key_id: key_id.to_owned(),
+            label: key_id.to_owned(),
             kind,
         });
     provision::keys(&module.open(TOKEN, &pin).unwrap(), &keys, Make::Random)

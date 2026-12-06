@@ -1,0 +1,31 @@
+# The production image of ti-hsm-proxy-sidecar (TASK-512): the sidecar's interface on keys an
+# elder HSM proxy holds, called over gRPC. Build from rust/, the workspace:
+#
+#   docker build -f ti-hsm-sidecar/Dockerfile.proxy -t ti-hsm-proxy-sidecar .
+#
+# A static binary on scratch (servers.md rule 4): built with the features http and grpc only,
+# so it holds no PKCS#11 and loads no library (`just hsm-sidecar-apart`). musl, so that the
+# HSM proxy's name is resolved from /etc/hosts and /etc/resolv.conf without glibc's NSS.
+
+FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends musl-tools \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+COPY . ./
+RUN target="$(uname -m)-unknown-linux-musl" \
+    && rustup target add "$target" \
+    && cargo build --release --locked -p ti-hsm-sidecar --no-default-features --features http,grpc \
+        --bin ti-hsm-proxy-sidecar --target "$target" \
+    && mkdir -p /out/run/ti-hsm-proxy-sidecar \
+    && cp "target/$target/release/ti-hsm-proxy-sidecar" /out/
+
+FROM scratch
+# Not root; the platform may assign any UID (OpenShift does), always with group 0.
+USER 65532:0
+COPY --from=build /out/ti-hsm-proxy-sidecar /ti-hsm-proxy-sidecar
+# The socket's directory, for owner and group 0, as servers.md rules 27 and 29 have it.
+COPY --from=build --chown=65532:0 --chmod=0775 /out/run/ti-hsm-proxy-sidecar /run/ti-hsm-proxy-sidecar
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/ti-hsm-proxy-sidecar", "health", "ready"]
+ENTRYPOINT ["/ti-hsm-proxy-sidecar"]

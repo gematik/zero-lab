@@ -24,24 +24,21 @@
 //! The sidecar's configuration, from its environment and the files it names: read here,
 //! at the edge, and handed to the library typed.
 
-use std::net::{SocketAddr, ToSocketAddrs as _};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub use ti_hsm_sidecar::secret_mode;
-use ti_hsm_sidecar::{Callers, Iv, KeySpec, parse_callers, parse_keys};
+use ti_hsm_sidecar::Iv;
+use ti_hsm_sidecar::sidecar::{Common, ConfigError};
 
 const DEFAULT_SESSIONS: usize = 4;
 const DEFAULT_WAIT: Duration = Duration::from_secs(2);
-const DEFAULT_HEALTH_INTERVAL: Duration = Duration::from_secs(5);
-const DEFAULT_START_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What the sidecar runs with.
+/// What ti-hsm-pkcs11-sidecar runs with.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Config {
-    /// Where it listens (`HSM_SIDECAR_LISTEN_URL`, [`Listen`]).
-    pub listen: Listen,
+    /// What every sidecar runs with.
+    pub common: Common,
     /// The PKCS#11 module (`HSM_SIDECAR_PKCS11_MODULE_PATH`).
     pub module: PathBuf,
     /// The module's SHA-256 (`HSM_SIDECAR_PKCS11_MODULE_SHA256`, hex), checked before it is
@@ -51,32 +48,14 @@ pub struct Config {
     pub token: String,
     /// The file holding the user PIN (`HSM_SIDECAR_USER_PIN_PATH`).
     pub user_pin: PathBuf,
-    /// The keys to serve (`HSM_SIDECAR_KEYS_PATH`, a JSON file).
-    pub keys: Vec<KeySpec>,
-    /// The callers each restricted key is for (A_28830), from the keys file; only an mTLS
-    /// listener can hold a call to them, and the sidecar does not start otherwise.
-    pub callers: Callers,
     /// Sessions on the token (`HSM_SIDECAR_SESSIONS`, default 4).
     pub sessions: NonZeroUsize,
     /// How long a call waits for a free session (`HSM_SIDECAR_SESSION_WAIT_MS`, default 2000).
     pub wait: Duration,
-    /// How often the background check asks the token (`HSM_SIDECAR_HEALTH_INTERVAL_MS`, default
-    /// 5000).
-    pub health_interval: Duration,
-    /// How long the start waits for the module to initialise, find the token and open its
-    /// sessions before the process ends (`HSM_SIDECAR_START_TIMEOUT_MS`, default 10000). It stays
-    /// below what the startup probe allows, so an HSM that does not answer ends the process
-    /// with a message rather than a kill.
-    pub start_timeout: Duration,
     /// Where an AES-GCM IV comes from (`HSM_SIDECAR_GCM_IV`: `random` from C_GenerateRandom,
     /// as SoftHSM2 and Utimaco need, or `token`, made by the token, as HSMs in FIPS mode do).
     pub iv: Iv,
 }
-
-/// What is wrong with the configuration; it names the variable or file, never a secret.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct ConfigError(String);
 
 fn error(message: impl Into<String>) -> ConfigError {
     ConfigError(message.into())
@@ -98,135 +77,6 @@ fn parse_sha256(hex: &str) -> Result<[u8; 32], ConfigError> {
     Ok(out)
 }
 
-/// Where the sidecar listens (`HSM_SIDECAR_LISTEN_URL`, servers.md rule 29): the URL's scheme
-/// is the mode.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Listen {
-    /// `unix:///path`: inside the pod.
-    Unix(PathBuf),
-    /// `https://host:port`: inside the cluster, the sidecar's own TLS from
-    /// `HSM_SIDECAR_LISTEN_TLS_CERT_PATH` and `_KEY_PATH`; with `_CA_PATH` mTLS, admitting the
-    /// identities of `_PEER_NAME`, a comma-separated list of DNS names or URIs.
-    Tls {
-        /// The address.
-        address: SocketAddr,
-        /// The certificate chain, PEM.
-        cert: PathBuf,
-        /// The private key, PEM.
-        key: PathBuf,
-        /// For mTLS: the client CA bundle and the identities admitted.
-        clients: Option<(PathBuf, Vec<String>)>,
-    },
-    /// `http://host:port`: in plaintext, which the operator has accepted with
-    /// `HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true` (servers.md rule 29), loopback included:
-    /// a caller inside the pod takes the Unix socket.
-    Plaintext {
-        /// The address.
-        address: SocketAddr,
-    },
-}
-
-fn address(authority: &str) -> Result<SocketAddr, ConfigError> {
-    let invalid = || error("HSM_SIDECAR_LISTEN_URL: a scheme, host and port, and no path");
-    if authority.is_empty() || authority.contains('/') {
-        return Err(invalid());
-    }
-    authority
-        .to_socket_addrs()
-        .map_err(|_| invalid())?
-        .next()
-        .ok_or_else(invalid)
-}
-
-/// Reads `HSM_SIDECAR_LISTEN_URL` and what its mode needs, and refuses what rule 17 refuses:
-/// TLS settings beside plaintext, plaintext the operator has not accepted, an acceptance
-/// beside TLS or a Unix socket, a client CA without identities, identities without a client
-/// CA.
-pub fn listen(var: impl Fn(&str) -> Option<String>) -> Result<Listen, ConfigError> {
-    let url =
-        var("HSM_SIDECAR_LISTEN_URL").ok_or_else(|| error("HSM_SIDECAR_LISTEN_URL is not set"))?;
-    let tls_set = ["CERT_PATH", "KEY_PATH", "CA_PATH", "PEER_NAME"]
-        .iter()
-        .any(|suffix| var(&format!("HSM_SIDECAR_LISTEN_TLS_{suffix}")).is_some());
-    // Like a terms-of-service agreement: one exact value, so that neither an empty
-    // variable nor a "false" or "no" reads as consent.
-    let accepted = match var("HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED").as_deref() {
-        None => None,
-        Some("true") => Some(true),
-        Some(_) => {
-            return Err(error(
-                "HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED: true, or not set",
-            ));
-        }
-    };
-    if let Some(path) = url.strip_prefix("unix://") {
-        if !path.starts_with('/') {
-            return Err(error("HSM_SIDECAR_LISTEN_URL: unix:///absolute/path"));
-        }
-        if tls_set || accepted.is_some() {
-            return Err(error(
-                "HSM_SIDECAR_LISTEN_TLS_* and HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED are for a TCP listener, not a Unix socket",
-            ));
-        }
-        return Ok(Listen::Unix(PathBuf::from(path)));
-    }
-    if let Some(authority) = url.strip_prefix("https://") {
-        if accepted.is_some() {
-            return Err(error(
-                "HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED is for http://; https:// is the sidecar's own TLS",
-            ));
-        }
-        let path = |suffix: &str| {
-            let name = format!("HSM_SIDECAR_LISTEN_TLS_{suffix}");
-            var(&name)
-                .map(PathBuf::from)
-                .ok_or_else(|| error(format!("{name} is not set")))
-        };
-        let peers: Vec<String> = var("HSM_SIDECAR_LISTEN_TLS_PEER_NAME")
-            .unwrap_or_default()
-            .split(',')
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let clients = match (var("HSM_SIDECAR_LISTEN_TLS_CA_PATH"), peers.is_empty()) {
-            (Some(ca), false) => Some((PathBuf::from(ca), peers)),
-            (None, true) => None,
-            (Some(_), true) => {
-                return Err(error(
-                    "HSM_SIDECAR_LISTEN_TLS_CA_PATH without HSM_SIDECAR_LISTEN_TLS_PEER_NAME: mTLS admits named identities only",
-                ));
-            }
-            (None, false) => {
-                return Err(error(
-                    "HSM_SIDECAR_LISTEN_TLS_PEER_NAME without HSM_SIDECAR_LISTEN_TLS_CA_PATH",
-                ));
-            }
-        };
-        return Ok(Listen::Tls {
-            address: address(authority)?,
-            cert: path("CERT_PATH")?,
-            key: path("KEY_PATH")?,
-            clients,
-        });
-    }
-    if let Some(authority) = url.strip_prefix("http://") {
-        if tls_set {
-            return Err(error("HSM_SIDECAR_LISTEN_TLS_* is for https://"));
-        }
-        let address = address(authority)?;
-        if accepted.is_none() {
-            return Err(error(
-                "http:// is plaintext the sidecar neither encrypts nor checks the caller of; the operator accepts it with HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true; inside the pod the sidecar listens on a Unix socket (servers.md rule 29)",
-            ));
-        }
-        return Ok(Listen::Plaintext { address });
-    }
-    Err(error(
-        "HSM_SIDECAR_LISTEN_URL: unix://, https:// or http://",
-    ))
-}
-
 impl Config {
     /// Reads the configuration through `var` (the environment, in the binary) and the keys
     /// file through `read`.
@@ -235,7 +85,7 @@ impl Config {
         read: impl Fn(&Path) -> std::io::Result<String>,
     ) -> Result<Config, ConfigError> {
         let required = |name: &str| var(name).ok_or_else(|| error(format!("{name} is not set")));
-        let listen = listen(&var)?;
+        let common = Common::from_vars(&var, read)?;
         let module_sha256 = parse_sha256(&var("HSM_SIDECAR_PKCS11_MODULE_SHA256").ok_or_else(
             || {
                 error(
@@ -254,13 +104,6 @@ impl Config {
                 ));
             }
         };
-        let keys_path = PathBuf::from(required("HSM_SIDECAR_KEYS_PATH")?);
-        let keys = read(&keys_path).map_err(|e| {
-            error(format!(
-                "HSM_SIDECAR_KEYS_PATH {}: {e}",
-                keys_path.display()
-            ))
-        })?;
         let sessions = match var("HSM_SIDECAR_SESSIONS") {
             None => NonZeroUsize::new(DEFAULT_SESSIONS),
             Some(n) => n.parse().ok(),
@@ -273,58 +116,12 @@ impl Config {
                     .map_err(|_| error("HSM_SIDECAR_SESSION_WAIT_MS: milliseconds"))?,
             ),
         };
-        let health_interval = match var("HSM_SIDECAR_HEALTH_INTERVAL_MS") {
-            None => DEFAULT_HEALTH_INTERVAL,
-            Some(ms) => match ms.parse() {
-                Ok(0) | Err(_) => {
-                    return Err(error("HSM_SIDECAR_HEALTH_INTERVAL_MS: milliseconds from 1"));
-                }
-                Ok(ms) => Duration::from_millis(ms),
-            },
-        };
-        let start_timeout = match var("HSM_SIDECAR_START_TIMEOUT_MS") {
-            None => DEFAULT_START_TIMEOUT,
-            Some(ms) => match ms.parse() {
-                Ok(0) | Err(_) => {
-                    return Err(error("HSM_SIDECAR_START_TIMEOUT_MS: milliseconds from 1"));
-                }
-                Ok(ms) => Duration::from_millis(ms),
-            },
-        };
-        let callers =
-            parse_callers(&keys).map_err(|e| error(format!("HSM_SIDECAR_KEYS_PATH: {e}")))?;
-        // A_28830 asks for callers authenticated by mTLS: where the listener cannot tell
-        // callers apart, a restriction would not hold, and the sidecar does not start.
-        if !callers.is_empty() {
-            let Listen::Tls {
-                clients: Some((_, admitted)),
-                ..
-            } = &listen
-            else {
-                return Err(error(
-                    "HSM_SIDECAR_KEYS_PATH restricts keys to callers, which only an mTLS listener \
-                     (https:// with HSM_SIDECAR_LISTEN_TLS_CA_PATH) can tell apart",
-                ));
-            };
-            if let Some(name) = callers
-                .identities()
-                .find(|name| !admitted.iter().any(|a| a == name))
-            {
-                return Err(error(format!(
-                    "HSM_SIDECAR_KEYS_PATH names the caller {name}, which HSM_SIDECAR_LISTEN_TLS_PEER_NAME does not admit"
-                )));
-            }
-        }
         Ok(Config {
-            listen,
-            health_interval,
-            start_timeout,
+            common,
             module: PathBuf::from(required("HSM_SIDECAR_PKCS11_MODULE_PATH")?),
             module_sha256,
             token: required("HSM_SIDECAR_TOKEN_LABEL")?,
             user_pin,
-            keys: parse_keys(&keys).map_err(|e| error(format!("HSM_SIDECAR_KEYS_PATH: {e}")))?,
-            callers,
             sessions,
             wait,
             iv,
@@ -335,6 +132,8 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+
+    use ti_hsm_sidecar::secret_mode;
 
     use super::*;
 
@@ -383,7 +182,7 @@ mod tests {
             vars
         };
         let config = with(&mtls("spiffe://zeta/pep, spiffe://zeta/pdp")).unwrap();
-        assert!(!config.callers.is_empty());
+        assert!(!config.common.keys.callers().is_empty());
         for (listen, says) in [
             (
                 vec![(
@@ -429,13 +228,15 @@ mod tests {
     fn servers_rule_7_a_vendor_module_needs_its_hash_a_pin_file_and_an_iv_source() {
         let config = config(VENDOR).unwrap();
         assert_eq!(
-            config.listen,
-            Listen::Unix(PathBuf::from("/run/ti-hsm-pkcs11-sidecar/proxy.sock"))
+            config.common.listen,
+            ti_hsm_sidecar::sidecar::Listen::Unix(PathBuf::from(
+                "/run/ti-hsm-pkcs11-sidecar/proxy.sock"
+            ))
         );
         assert_eq!(config.module_sha256[1], 0x11);
         assert_eq!(config.iv, Iv::FromToken);
         assert_eq!(config.sessions.get(), 4);
-        assert_eq!(config.keys.len(), 2);
+        assert_eq!(config.common.keys.len(), 2);
         for missing in [
             "HSM_SIDECAR_PKCS11_MODULE_SHA256",
             "HSM_SIDECAR_USER_PIN_PATH",
@@ -456,7 +257,7 @@ mod tests {
     #[test]
     fn task_483_the_wait_for_the_hsm_at_start_is_bounded() {
         assert_eq!(
-            config(VENDOR).unwrap().start_timeout,
+            config(VENDOR).unwrap().common.start_timeout,
             Duration::from_secs(10)
         );
         let set: Vec<_> = VENDOR
@@ -465,7 +266,7 @@ mod tests {
             .chain([("HSM_SIDECAR_START_TIMEOUT_MS", "2500")])
             .collect();
         assert_eq!(
-            config(&set).unwrap().start_timeout,
+            config(&set).unwrap().common.start_timeout,
             Duration::from_millis(2500)
         );
         for refused in ["0", "-1", "10s", ""] {
@@ -521,144 +322,6 @@ mod tests {
             refused.0.contains("HSM_SIDECAR_PKCS11_MODULE_SHA256"),
             "{refused}"
         );
-    }
-
-    type Case<'a> = (&'a str, Vec<(&'a str, &'a str)>, &'a str);
-
-    fn listen_of(vars: &[(&str, &str)]) -> Result<Listen, ConfigError> {
-        let vars: HashMap<String, String> = vars
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect();
-        listen(|name| vars.get(name).cloned())
-    }
-
-    /// servers.md rule 29: the listener is a URL whose scheme is the mode: a Unix socket at
-    /// an absolute path, https:// with the sidecar's own TLS, or http:// in plaintext the
-    /// operator has accepted. Anything else is refused.
-    #[test]
-    fn servers_rule_29_the_listener_is_a_url_whose_scheme_is_the_mode() {
-        for url in [
-            "tcp://0.0.0.0:50051",
-            "unix://relative.sock",
-            "/run/hsm.sock",
-            "https://0.0.0.0:50051/path",
-            "https://0.0.0.0",
-        ] {
-            let mut vars = VENDOR.to_vec();
-            vars[0] = ("HSM_SIDECAR_LISTEN_URL", url);
-            assert!(config(&vars).is_err(), "{url}");
-        }
-        let mtls = listen_of(&[
-            ("HSM_SIDECAR_LISTEN_URL", "https://127.0.0.1:50051"),
-            ("HSM_SIDECAR_LISTEN_TLS_CERT_PATH", "/tls/cert.pem"),
-            ("HSM_SIDECAR_LISTEN_TLS_KEY_PATH", "/tls/key.pem"),
-            ("HSM_SIDECAR_LISTEN_TLS_CA_PATH", "/tls/ca.pem"),
-            (
-                "HSM_SIDECAR_LISTEN_TLS_PEER_NAME",
-                "spiffe://zeta/pep, pdp.zeta.svc",
-            ),
-        ])
-        .unwrap();
-        let Listen::Tls {
-            clients: Some((_, allow)),
-            ..
-        } = &mtls
-        else {
-            panic!("{mtls:?}");
-        };
-        assert_eq!(allow, &["spiffe://zeta/pep", "pdp.zeta.svc"]);
-        let plaintext = listen_of(&[
-            ("HSM_SIDECAR_LISTEN_URL", "http://0.0.0.0:50051"),
-            ("HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED", "true"),
-        ])
-        .unwrap();
-        assert!(
-            matches!(plaintext, Listen::Plaintext { .. }),
-            "{plaintext:?}"
-        );
-    }
-
-    /// servers.md rules 17 and 29: inconsistent combinations do not start: plaintext the
-    /// operator has not accepted, on loopback too, or accepted with anything but `true`, TLS
-    /// settings beside plaintext or a Unix socket, an acceptance beside the sidecar's own TLS
-    /// or a Unix socket, a client CA without identities and identities without a client CA.
-    #[test]
-    fn servers_rule_17_an_inconsistent_listener_does_not_start() {
-        let tls = [
-            ("HSM_SIDECAR_LISTEN_TLS_CERT_PATH", "/tls/cert.pem"),
-            ("HSM_SIDECAR_LISTEN_TLS_KEY_PATH", "/tls/key.pem"),
-        ];
-        let cases: [Case<'_>; 11] = [
-            (
-                "http://127.0.0.1:1",
-                vec![],
-                "HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true",
-            ),
-            (
-                "http://[::1]:1",
-                vec![],
-                "HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true",
-            ),
-            (
-                "http://0.0.0.0:1",
-                vec![],
-                "HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true",
-            ),
-            (
-                "http://0.0.0.0:1",
-                vec![("HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED", "")],
-                "true, or not set",
-            ),
-            (
-                "http://0.0.0.0:1",
-                vec![("HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED", "yes")],
-                "true, or not set",
-            ),
-            (
-                "http://0.0.0.0:1",
-                vec![("HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED", "false")],
-                "true, or not set",
-            ),
-            (
-                "http://0.0.0.0:1",
-                vec![("HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED", "true"), tls[0]],
-                "for https",
-            ),
-            (
-                "unix:///run/hsm.sock",
-                vec![("HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED", "true")],
-                "not a Unix socket",
-            ),
-            (
-                "https://127.0.0.1:1",
-                vec![
-                    tls[0],
-                    tls[1],
-                    ("HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED", "true"),
-                ],
-                "own TLS",
-            ),
-            (
-                "https://127.0.0.1:1",
-                vec![
-                    tls[0],
-                    tls[1],
-                    ("HSM_SIDECAR_LISTEN_TLS_CA_PATH", "/tls/ca.pem"),
-                ],
-                "named identities",
-            ),
-            (
-                "https://127.0.0.1:1",
-                vec![tls[0], tls[1], ("HSM_SIDECAR_LISTEN_TLS_PEER_NAME", "a")],
-                "without HSM_SIDECAR_LISTEN_TLS_CA_PATH",
-            ),
-        ];
-        for (url, mut vars, says) in cases {
-            vars.push(("HSM_SIDECAR_LISTEN_URL", url));
-            let refused = listen_of(&vars).unwrap_err();
-            assert!(refused.0.contains(says), "{url}: {refused}");
-        }
     }
 
     #[test]

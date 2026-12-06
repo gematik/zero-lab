@@ -47,7 +47,7 @@ use ti_hsm_sidecar::provision::{self, Make};
 use ti_hsm_sidecar::transport::Listener;
 use ti_hsm_sidecar::transport::http::{self, Target, probe};
 use ti_hsm_sidecar::transport::tls::{Clients, TlsListener, pinned_client};
-use ti_hsm_sidecar::{HsmProxy, Iv, KeyKind, KeySpec, Module, Pkcs11Backend, parse_callers};
+use ti_hsm_sidecar::{HsmProxy, Iv, KeyKind, KeySet, KeySpec, Module, Pkcs11Backend};
 
 const TOKEN: &str = "ti-hsm-sidecar-tcp";
 
@@ -71,7 +71,7 @@ fn module() -> &'static Module {
     })
 }
 
-fn proxy() -> Arc<HsmProxy> {
+fn proxy(keys: KeySet) -> Arc<HsmProxy> {
     let pool = module()
         .pool(
             TOKEN,
@@ -80,12 +80,12 @@ fn proxy() -> Arc<HsmProxy> {
         )
         .unwrap();
     let backend = Pkcs11Backend::new(pool, Duration::from_secs(5), Iv::Random, String::new());
-    Arc::new(HsmProxy::start(backend, &keys()).unwrap())
+    Arc::new(HsmProxy::start_with(backend, keys).unwrap())
 }
 
 fn keys() -> [KeySpec; 1] {
     [KeySpec {
-        key_id: "sig".to_owned(),
+        label: "sig".to_owned(),
         kind: KeyKind::EcdsaP256,
     }]
 }
@@ -97,10 +97,19 @@ fn start(
     runtime: &tokio::runtime::Runtime,
     listener: impl Fn(SocketAddr) -> Listener,
 ) -> SocketAddr {
+    start_with(runtime, &KeySet::of(&keys()).unwrap(), listener)
+}
+
+/// As [`start`], serving the keys of `keys`.
+fn start_with(
+    runtime: &tokio::runtime::Runtime,
+    keys: &KeySet,
+    listener: impl Fn(SocketAddr) -> Listener,
+) -> SocketAddr {
     for _ in 0..5 {
         let address = free_address();
         let server = runtime.spawn(http::serve(
-            proxy(),
+            proxy(keys.clone()),
             listener(address),
             Duration::from_secs(5),
             |_: &ti_hsm_sidecar::Change| {},
@@ -239,12 +248,12 @@ fn a_28830_a_key_restricted_to_its_callers_refuses_another_with_permission_denie
     );
     let pep = ca.issue("pep", vec![uri("spiffe://zeta/pep")], valid_for(1));
     let pdp = ca.issue("pdp", vec![uri("spiffe://zeta/pdp")], valid_for(1));
-    let callers = parse_callers(
+    let keys = KeySet::parse(
         r#"{"keys": [{"key_id": "sig", "kind": "ecdsa-p256", "callers": ["spiffe://zeta/pep"]}]}"#,
     )
     .unwrap();
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let address = start(&runtime, |address| Listener::Tls {
+    let address = start_with(&runtime, &keys, |address| Listener::Tls {
         address,
         tls: TlsListener::new(
             server.cert.as_bytes(),
@@ -258,8 +267,6 @@ fn a_28830_a_key_restricted_to_its_callers_refuses_another_with_permission_denie
             }),
             SystemTime::now(),
         )
-        .unwrap()
-        .with_callers(callers.clone())
         .unwrap(),
     });
     runtime.block_on(async {
@@ -291,7 +298,7 @@ fn a_28830_a_key_restricted_to_its_callers_refuses_another_with_permission_denie
         SystemTime::now(),
     )
     .unwrap();
-    assert!(tls_only.with_callers(callers).is_err());
+    assert!(tls_only.check_callers(keys.callers()).is_err());
 }
 
 /// servers.md rule 29: plaintext inside the cluster, accepted by the operator: the interface

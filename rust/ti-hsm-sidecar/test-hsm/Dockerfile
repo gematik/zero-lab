@@ -1,24 +1,25 @@
-# A central test HSM and the sidecars that only connect to it (TASK-478), for development and
-# test operation, never production. Build from rust/, the workspace:
+# A central test HSM and what the sidecars need to connect to it (TASK-478, TASK-513), for
+# development and test operation, never production. Build from rust/, the workspace:
 #
 #   docker build -f ti-hsm-sidecar/test-hsm/Dockerfile --target hsm -t hsm-sidecar-test-hsm .
-#   docker build -f ti-hsm-sidecar/test-hsm/Dockerfile --target connector -t hsm-sidecar-connector .
+#   docker build -f ti-hsm-sidecar/test-hsm/Dockerfile --target tools -t hsm-sidecar-test-tools .
 #
 # hsm: SoftHSM2, held by one p11-kit server process that serves it on the Unix socket
 # /run/p11-kit/hsm.sock. One process holds the token, so every connector sees the same keys and
 # SoftHSM2's file store has one writer.
-# connector: ti-hsm-pkcs11-sidecar and hsm-provision with p11-kit-client.so, the module that forwards every
-# PKCS#11 call to that socket (P11_KIT_SERVER_ADDRESS). ti-hsm-pkcs11-sidecar loads it as it loads a
-# vendor's module, by path and SHA-256, and finds the keys provisioned once.
+# tools: hsm-provision and hsm-forward, and /opt/hsm/p11-kit-client.so, the module that forwards
+# every PKCS#11 call to that socket (P11_KIT_SERVER_ADDRESS). The sidecars are the production
+# image (../Dockerfile): the module is mounted into it as an operator mounts a vendor's, from
+# this image, and loaded by path and SHA-256; they find the keys provisioned once.
 #
 # p11-kit forwards a module to trusted processes on one host; its RPC has no authentication, so
 # who reaches the socket uses the token. That fits a socket shared on one host (compose, one
-# pod). Across pods, hsm-forward in the connector image carries the socket over TCP in plaintext
+# pod). Across pods, hsm-forward in the tools image carries the socket over TCP in plaintext
 # the operator accepts (TASK-482, TASK-491).
 #
 # SoftHSM2 2.7.0 and p11-kit 0.26.6, the latest releases, built from their pinned archives on
-# trixie, the base of the production image (Dockerfile), so p11-kit-client.so can be mounted
-# into it as well. Everything here may be redistributed: SoftHSM2 BSD-2-Clause, p11-kit
+# trixie, the base of the production image (Dockerfile), so p11-kit-client.so, which needs only
+# the C library, can be mounted into it. Everything here may be redistributed: SoftHSM2 BSD-2-Clause, p11-kit
 # BSD-3-Clause.
 
 FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
@@ -57,8 +58,8 @@ RUN curl -fsSL -o p11-kit.tar.xz \
  && meson compile -C build \
  && DESTDIR=/out meson install -C build \
  && rm -rf /out/usr/include /out/usr/share \
- && mkdir -p /out/run/p11-kit /out/run/ti-hsm-pkcs11-sidecar /out/run/secrets/ti-hsm-pkcs11-sidecar/pin /out/var/lib/softhsm/tokens /out/usr/local/lib \
- && ln -s "/$(cd /out && ls -d usr/lib/*/pkcs11/p11-kit-client.so)" /out/usr/local/lib/p11-kit-client.so \
+ && mkdir -p /out/run/p11-kit /out/run/secrets/ti-hsm-pkcs11-sidecar/pin /out/var/lib/softhsm/tokens \
+ && mkdir -p /out/opt/hsm && cp "$(ls -d /out/usr/lib/*/pkcs11/p11-kit-client.so)" /out/opt/hsm/ \
  && printf 'directories.tokendir = /var/lib/softhsm/tokens\nobjectstore.backend = file\nlog.level = ERROR\nslots.removable = false\n' > /out/softhsm2.conf
 
 # distroless/cc: glibc, libgcc, libstdc++ and OpenSSL's libcrypto, no shell, user 65532.
@@ -70,7 +71,7 @@ COPY --from=native --chown=65532:0 --chmod=0775 /out/run/p11-kit /run/p11-kit
 COPY --from=native --chown=65532:0 --chmod=0775 /out/var/lib/softhsm/tokens /var/lib/softhsm/tokens
 ENV SOFTHSM2_CONF=/etc/softhsm2.conf
 # The socket and the token directory are the paths it writes: a volume shared with the
-# connectors over /run/p11-kit, a volume over /var/lib/softhsm/tokens that outlives a restart. They
+# sidecars over /run/p11-kit, a volume over /var/lib/softhsm/tokens that outlives a restart. They
 # are the group 0's, so that any UID the platform assigns (OpenShift) can write them.
 USER 65532:0
 # distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
@@ -79,20 +80,17 @@ WORKDIR /
 ENTRYPOINT ["/usr/bin/p11-kit", "server", "--foreground", "--name", "/run/p11-kit/hsm.sock", \
             "--provider", "/opt/softhsm/lib/libsofthsm2.so", "pkcs11:"]
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS connector
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2 AS tools
 COPY --from=native /out/usr/ /usr/
-COPY --from=build /src/target/release/ti-hsm-pkcs11-sidecar /src/target/release/hsm-provision \
-     /src/target/release/hsm-forward /usr/local/bin/
-# The sidecar's socket, the provisioned PIN and hsm-forward's socket: a tmpfs or emptyDir each,
-# the group 0's.
+COPY --from=native /out/opt/hsm/ /opt/hsm/
+COPY --from=build /src/target/release/hsm-provision /src/target/release/hsm-forward /usr/local/bin/
+# The provisioned PIN and hsm-forward's socket: a tmpfs or emptyDir each, the group 0's.
 USER 65532:0
 # distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
 # not start there.
 WORKDIR /
-COPY --from=native --chown=65532:0 --chmod=0775 /out/run/ti-hsm-pkcs11-sidecar /run/ti-hsm-pkcs11-sidecar
 COPY --from=native --chown=65532:0 --chmod=0775 /out/run/secrets/ti-hsm-pkcs11-sidecar/pin /run/secrets/ti-hsm-pkcs11-sidecar/pin
 COPY --from=native --chown=65532:0 --chmod=0775 /out/run/p11-kit /run/p11-kit
-ENV HSM_SIDECAR_PKCS11_MODULE_PATH=/usr/local/lib/p11-kit-client.so \
-    P11_KIT_SERVER_ADDRESS=unix:path=/run/p11-kit/hsm.sock \
-    HSM_SIDECAR_GCM_IV=random
-ENTRYPOINT ["/usr/local/bin/ti-hsm-pkcs11-sidecar"]
+ENV HSM_SIDECAR_PKCS11_MODULE_PATH=/opt/hsm/p11-kit-client.so \
+    P11_KIT_SERVER_ADDRESS=unix:path=/run/p11-kit/hsm.sock
+ENTRYPOINT ["/usr/local/bin/hsm-provision"]

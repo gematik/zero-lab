@@ -1,7 +1,7 @@
 [package]
 name = "ti-hsm-sidecar"
 version = "0.0.0"
-description = "The HSM proxy sidecar of a gematik Telematikinfrastruktur (TI) workload: gematik's HSM proxy interface on keys reached over PKCS#11 alone"
+description = "The HSM proxy sidecar of a gematik Telematikinfrastruktur (TI) workload: gematik's HSM proxy interface on keys reached over PKCS#11, or held by an elder HSM proxy called over gRPC"
 keywords = ["hsm", "pkcs11", "gematik", "telematik", "zeta"]
 categories = ["cryptography"]
 edition.workspace = true
@@ -14,9 +14,14 @@ publish.workspace = true
 [[bin]]
 name = "ti-hsm-pkcs11-sidecar"
 path = "src/main.rs"
-required-features = ["http"]
+required-features = ["http", "pkcs11"]
 
 # Development and tests only: provisions a software token before ti-hsm-pkcs11-sidecar starts.
+[[bin]]
+name = "ti-hsm-proxy-sidecar"
+path = "src/bin/ti-hsm-proxy-sidecar.rs"
+required-features = ["http", "grpc"]
+
 [[bin]]
 name = "hsm-provision"
 path = "src/bin/hsm-provision.rs"
@@ -28,7 +33,8 @@ path = "src/bin/hsm-forward.rs"
 required-features = ["simulator"]
 
 [features]
-default = ["http"]
+default = ["http", "pkcs11"]
+pkcs11 = ["dep:cryptoki"]
 # What every transport shares: the listener (Unix socket, TLS, plaintext) and the sidecar's own TLS.
 transport = [
     "dep:tokio",
@@ -42,16 +48,17 @@ transport = [
 # operations, and the binary serves nothing.
 http = ["transport", "dep:hyper", "dep:hyper-util"]
 # Provisioning a software token (module provision, binary hsm-provision): TEST-ONLY PINs, keys
-# made or derived from a seed. For the simulator image and the tests only, never in a
+# made or derived from a seed. For the test HSM and the tests only, never in a
 # production build (rule 17); ti-hsm-pkcs11-sidecar makes no key in any build.
-simulator = ["dep:hmac", "dep:p256", "dep:p384"]
+grpc = ["transport", "hyper/http2", "dep:hyper", "dep:hyper-util", "dep:tonic", "dep:tonic-prost", "dep:prost"]
+simulator = ["pkcs11", "dep:hmac", "dep:p256", "dep:p384"]
 # Probes that ask a token to do what it must refuse, for the conformance suite against a token
 # (tests/token_pkcs11.rs); never in a production build (servers.md rule 17). The suite
 # provisions its token.
 conformance = ["simulator"]
 
 [dependencies]
-cryptoki.workspace = true
+cryptoki = { workspace = true, optional = true }
 thiserror.workspace = true
 sha2.workspace = true
 const-oid = { workspace = true, features = ["db"] }
@@ -71,6 +78,9 @@ tokio = { workspace = true, optional = true }
 tokio-rustls = { workspace = true, optional = true }
 # The simulator's keys derived from a seed (feature simulator): HKDF on HMAC-SHA256, and the
 # public point of a derived scalar.
+tonic = { workspace = true, optional = true }
+tonic-prost = { workspace = true, optional = true }
+prost = { workspace = true, optional = true }
 hmac = { workspace = true, optional = true }
 p256 = { workspace = true, optional = true, features = ["alloc", "pkcs8"] }
 p384 = { workspace = true, optional = true, features = ["alloc", "pkcs8"] }
@@ -109,6 +119,10 @@ required-features = ["simulator"]
 [[test]]
 name = "http_pkcs11"
 required-features = ["simulator"]
+
+[[test]]
+name = "http_grpc"
+required-features = ["grpc"]
 
 [[test]]
 name = "tcp_pkcs11"

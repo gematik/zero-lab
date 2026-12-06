@@ -96,7 +96,6 @@ fn error(message: impl Into<String>) -> TlsError {
 pub struct TlsListener {
     config: Arc<ServerConfig>,
     allow: Option<Vec<String>>,
-    callers: Callers,
 }
 
 /// The client CA bundle and the identities, DNS names or URIs such as SPIFFE IDs, that a
@@ -122,33 +121,8 @@ impl TlsListener {
         clients: Option<Clients<'_>>,
         now: SystemTime,
     ) -> Result<TlsListener, TlsError> {
-        let chain: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(chain)
-            .collect::<Result<_, _>>()
-            .map_err(|_| error("the certificate file is not PEM certificates"))?;
-        let leaf = chain
-            .first()
-            .ok_or_else(|| error("the certificate file holds no certificate"))?;
-        let certificate = x509_cert::Certificate::from_der(leaf.as_ref())
-            .map_err(|_| error("the certificate does not parse"))?;
-        let validity = certificate.tbs_certificate().validity();
-        if now < validity.not_before.to_system_time() {
-            return Err(error("the certificate is not valid yet"));
-        }
-        if now > validity.not_after.to_system_time() {
-            return Err(error("the certificate has expired"));
-        }
-        let key = PrivateKeyDer::from_pem_slice(key)
-            .map_err(|_| error("the key file is not a PEM private key"))?;
         let provider = Arc::new(provider());
-        // from_der also holds the key to the certificate's public key.
-        rustls::sign::CertifiedKey::from_der(chain.clone(), key.clone_key(), &provider).map_err(
-            |e| match e {
-                rustls::Error::InconsistentKeys(_) => {
-                    error("the key does not match the certificate")
-                }
-                _ => error("the key is not one the profile takes"),
-            },
-        )?;
+        let (chain, key) = certified(chain, key, now, &provider)?;
         let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(VERSIONS)
             .map_err(|_| error("the profile's protocol versions"))?;
@@ -158,16 +132,7 @@ impl TlsListener {
                 if clients.allow.is_empty() {
                     return Err(error("mTLS without an allowlist of client identities"));
                 }
-                let mut roots = RootCertStore::empty();
-                for ca in CertificateDer::pem_slice_iter(clients.ca) {
-                    let ca = ca.map_err(|_| error("the CA file is not PEM certificates"))?;
-                    roots
-                        .add(ca)
-                        .map_err(|_| error("a certificate of the CA file is not a CA"))?;
-                }
-                if roots.is_empty() {
-                    return Err(error("the CA file holds no certificate"));
-                }
+                let roots = roots(clients.ca)?;
                 let verifier = WebPkiClientVerifier::builder_with_provider(
                     Arc::new(roots),
                     Arc::clone(&provider),
@@ -188,19 +153,19 @@ impl TlsListener {
         Ok(TlsListener {
             config: Arc::new(config),
             allow,
-            callers: Callers::default(),
         })
     }
 
-    /// Restricts the keys the keys file restricts to their callers (gemSpec_ZETA A_28830).
+    /// Whether the keys file's restrictions of keys to callers (gemSpec_ZETA A_28830) can hold
+    /// on this listener: none, or every caller named one the mTLS listener admits.
     ///
     /// # Errors
     ///
     /// [`TlsError`] if a key is restricted and the listener is not mTLS, which cannot tell
     /// callers apart, or if a caller named is not one the listener admits.
-    pub fn with_callers(mut self, callers: Callers) -> Result<TlsListener, TlsError> {
+    pub fn check_callers(&self, callers: &Callers) -> Result<(), TlsError> {
         if callers.is_empty() {
-            return Ok(self);
+            return Ok(());
         }
         let Some(allow) = &self.allow else {
             return Err(error(
@@ -215,14 +180,7 @@ impl TlsListener {
                 "the keys file names the caller {name}, which the listener does not admit"
             )));
         }
-        self.callers = callers;
-        Ok(self)
-    }
-
-    /// Whether the caller that named `peer` may use the key `key_id`.
-    pub(crate) fn may_use(&self, peer: Option<&Peer>, key_id: &str) -> bool {
-        self.callers
-            .admits(key_id, peer.map_or(&[][..], |peer| &peer.names))
+        Ok(())
     }
 
     /// Whether this listener asks for client certificates (mTLS).
@@ -252,6 +210,93 @@ impl TlsListener {
             _ => None,
         }
     }
+}
+
+/// A certificate chain and its key, checked as rule 17 asks: PEM, a certificate valid at `now`,
+/// and a key that matches it and that the profile takes.
+fn certified(
+    chain: &[u8],
+    key: &[u8],
+    now: SystemTime,
+    provider: &Arc<CryptoProvider>,
+) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), TlsError> {
+    let chain: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(chain)
+        .collect::<Result<_, _>>()
+        .map_err(|_| error("the certificate file is not PEM certificates"))?;
+    let leaf = chain
+        .first()
+        .ok_or_else(|| error("the certificate file holds no certificate"))?;
+    let certificate = x509_cert::Certificate::from_der(leaf.as_ref())
+        .map_err(|_| error("the certificate does not parse"))?;
+    let validity = certificate.tbs_certificate().validity();
+    if now < validity.not_before.to_system_time() {
+        return Err(error("the certificate is not valid yet"));
+    }
+    if now > validity.not_after.to_system_time() {
+        return Err(error("the certificate has expired"));
+    }
+    let key = PrivateKeyDer::from_pem_slice(key)
+        .map_err(|_| error("the key file is not a PEM private key"))?;
+    // from_der also holds the key to the certificate's public key.
+    rustls::sign::CertifiedKey::from_der(chain.clone(), key.clone_key(), provider).map_err(
+        |e| match e {
+            rustls::Error::InconsistentKeys(_) => error("the key does not match the certificate"),
+            _ => error("the key is not one the profile takes"),
+        },
+    )?;
+    Ok((chain, key))
+}
+
+/// The trust anchors of a PEM CA bundle, none of them left out.
+fn roots(ca: &[u8]) -> Result<RootCertStore, TlsError> {
+    let mut roots = RootCertStore::empty();
+    for ca in CertificateDer::pem_slice_iter(ca) {
+        let ca = ca.map_err(|_| error("the CA file is not PEM certificates"))?;
+        roots
+            .add(ca)
+            .map_err(|_| error("a certificate of the CA file is not a CA"))?;
+    }
+    if roots.is_empty() {
+        return Err(error("the CA file holds no certificate"));
+    }
+    Ok(roots)
+}
+
+/// The TLS of a client of an HSM proxy the sidecar calls (servers.md rule 29): the server's
+/// certificate verified against the CA bundle `ca` for the name dialled, HTTP/2 by ALPN, and,
+/// with `client`, the sidecar's own certificate chain and key for mTLS, checked as a
+/// listener's are.
+///
+/// # Errors
+///
+/// [`TlsError`] naming what does not hold.
+pub fn upstream_client(
+    ca: &[u8],
+    client: Option<(&[u8], &[u8])>,
+    now: SystemTime,
+) -> Result<rustls::ClientConfig, TlsError> {
+    let provider = Arc::new(provider());
+    let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+        Arc::new(roots(ca)?),
+        Arc::clone(&provider),
+    )
+    .build()
+    .map_err(|_| error("the CA bundle"))?;
+    let builder = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
+        .with_protocol_versions(VERSIONS)
+        .map_err(|_| error("the profile's protocol versions"))?
+        .with_webpki_verifier(verifier);
+    let mut config = match client {
+        None => builder.with_no_client_auth(),
+        Some((chain, key)) => {
+            let (chain, key) = certified(chain, key, now, &provider)?;
+            builder
+                .with_client_auth_cert(chain, key)
+                .map_err(|_| error("the client certificate and key"))?
+        }
+    };
+    config.alpn_protocols = vec![b"h2".to_vec()];
+    Ok(config)
 }
 
 /// A client's TLS for the sidecar's own probe (`ti-hsm-pkcs11-sidecar health`): it accepts the
@@ -349,6 +394,11 @@ pub(crate) struct Peer {
 }
 
 impl Peer {
+    /// The names the client certificate carries.
+    pub(crate) fn names(&self) -> &[String] {
+        &self.names
+    }
+
     fn of(stream: &TlsStream<TcpStream>) -> Option<Peer> {
         let leaf = stream.get_ref().1.peer_certificates()?.first()?;
         let certificate = x509_cert::Certificate::from_der(leaf.as_ref()).ok()?;

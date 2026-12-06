@@ -23,8 +23,8 @@
 
 //! Writes the messages of `hsm-proxy.proto` and a client without transport into the directory
 //! given: the gRPC side of ti-hsm-proxy-sidecar (TASK-512), which calls an HSM proxy of the
-//! interface. ti-hsm-pkcs11-sidecar serves the HTTP mapping and compiles none of it, so nothing
-//! generated is committed until a crate builds on it.
+//! interface, committed in `src/backend/grpc/generated` and compared by
+//! `just hsm-sidecar-codegen-check`. ti-hsm-pkcs11-sidecar compiles none of it.
 //! The google protos it imports are compiled to resolve the file, but not written: no
 //! message of the HSM proxy uses their types, only its HTTP annotations.
 

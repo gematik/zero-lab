@@ -142,6 +142,12 @@ hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"
 # ti-hsm-sidecar's TLS listener (servers.md rule 29): rustls on ring, which the workspace has.
 # No unsafe code of its own. Approved 2026-11-19 (TASK-401).
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+# ti-hsm-proxy-sidecar's gRPC client of an elder HSM proxy (hsm-proxy.proto), behind ti-hsm-sidecar's
+# `grpc` feature; ti-hsm-pkcs11-sidecar is built without them. tonic without its transport, on
+# hyper's HTTP/2 client (h2), which the feature turns on. Host only. Approved 2026-12-06 (TASK-512).
+tonic = { version = "=0.14.9", default-features = false, features = ["codegen"] }
+tonic-prost = { version = "=0.14.9", default-features = false }
+prost = { version = "=0.14.6", default-features = false, features = ["std", "derive"] }
 
 # Test-only.
 futures-lite = "2.7.0"
