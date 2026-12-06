@@ -19,7 +19,7 @@
 // For additional notes and disclaimer from gematik and in case of changes by gematik,
 // find details in the "Readme" file.
 
-package hsmproxy
+package hsm
 
 import (
 	"context"
@@ -32,25 +32,44 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-
-	"github.com/gematik/zero-lab/go/hsmproxy/internal/pb"
+	"net/http"
 )
+
+type publicKeyResponse struct {
+	PublicKeyPEM string `json:"publicKeyPem"`
+	PublicKeyDER []byte `json:"publicKeyDer"`
+	JWKJSON      string `json:"jwkJson"`
+}
+
+type signRequest struct {
+	KeyID     string `json:"keyId"`
+	Data      []byte `json:"data"`
+	Algorithm string `json:"algorithm"`
+}
+
+type signResponse struct {
+	Signature []byte `json:"signature"`
+	KeyID     string `json:"keyId"`
+}
 
 // Signer returns a [crypto.Signer] for the ECDSA key keyID, P-256 or P-384, with its public
 // key fetched now. Sign takes a digest and returns an ASN.1 DER signature, as crypto.Signer
 // has it; each signature is verified against the public key before it is returned.
 func (c *Client) Signer(ctx context.Context, keyID string) (crypto.Signer, error) {
-	resp, err := c.api.GetPublicKey(ctx, &pb.GetPublicKeyRequest{KeyId: keyID})
-	if err != nil {
-		return nil, refused("GetPublicKey", keyID, err)
+	if err := servable("GetPublicKey", keyID); err != nil {
+		return nil, err
 	}
-	parsed, err := x509.ParsePKIXPublicKey(resp.GetPublicKeyDer())
+	var resp publicKeyResponse
+	if err := c.call(ctx, "GetPublicKey", keyID, http.MethodGet, "/v1/keys/"+keyID, nil, &resp); err != nil {
+		return nil, err
+	}
+	parsed, err := x509.ParsePKIXPublicKey(resp.PublicKeyDER)
 	if err != nil {
-		return nil, fmt.Errorf("hsmproxy: GetPublicKey with %s: %w", keyID, err)
+		return nil, fmt.Errorf("hsm: GetPublicKey with %s: %w", keyID, err)
 	}
 	public, ok := parsed.(*ecdsa.PublicKey)
 	if !ok || (public.Curve != elliptic.P256() && public.Curve != elliptic.P384()) {
-		return nil, fmt.Errorf("hsmproxy: GetPublicKey with %s: not an ECDSA key on P-256 or P-384", keyID)
+		return nil, fmt.Errorf("hsm: GetPublicKey with %s: not an ECDSA key on P-256 or P-384", keyID)
 	}
 	return &signer{client: c, keyID: keyID, public: public}, nil
 }
@@ -67,24 +86,28 @@ func (s *signer) Public() crypto.PublicKey { return s.public }
 // crypto.Signer carries no context, so the call is bounded by the client's CallTimeout.
 func (s *signer) Sign(_ io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
 	if opts == nil || opts.HashFunc() == 0 || len(digest) != opts.HashFunc().Size() {
-		return nil, fmt.Errorf("hsmproxy: Sign with %s: a digest of the hash opts names is needed", s.keyID)
+		return nil, fmt.Errorf("hsm: Sign with %s: a digest of the hash opts names is needed", s.keyID)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), s.client.timeout)
 	defer cancel()
-	resp, err := s.client.api.Sign(ctx, &pb.SignRequest{
-		KeyId:     s.keyID,
+	var resp signResponse
+	err := s.client.call(ctx, "Sign", s.keyID, http.MethodPost, "/v1/sign", signRequest{
+		KeyID:     s.keyID,
 		Data:      digest,
-		Algorithm: pb.DigestAlgorithm_NONE,
-	})
+		Algorithm: "NONE",
+	}, &resp)
 	if err != nil {
-		return nil, refused("Sign", s.keyID, err)
+		return nil, err
 	}
-	der, err := fromP1363(resp.GetSignature(), (s.public.Curve.Params().BitSize+7)/8)
+	if resp.KeyID != "" && resp.KeyID != s.keyID {
+		return nil, fmt.Errorf("hsm: Sign with %s: the answer names another key", s.keyID)
+	}
+	der, err := fromP1363(resp.Signature, (s.public.Curve.Params().BitSize+7)/8)
 	if err != nil {
-		return nil, fmt.Errorf("hsmproxy: Sign with %s: %w", s.keyID, err)
+		return nil, fmt.Errorf("hsm: Sign with %s: %w", s.keyID, err)
 	}
 	if !ecdsa.VerifyASN1(s.public, digest, der) {
-		return nil, fmt.Errorf("hsmproxy: Sign with %s: the signature does not verify under the key", s.keyID)
+		return nil, fmt.Errorf("hsm: Sign with %s: the signature does not verify under the key", s.keyID)
 	}
 	return der, nil
 }

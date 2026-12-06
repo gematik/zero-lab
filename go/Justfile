@@ -18,7 +18,7 @@ GOLANGCI := "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0"
 
 # Every variable a gated test reads: `just test` must not reach a live system because a
 # shell or ./.env happens to set one.
-_UNGATE := "unset EPA_KVNRS_FILE EPA_POPP_TOKEN EPA_REPORT EPA_SMCB_CERT EPA_SMCB_KEY EPA_SMCB_P12 EPA_SMCB_P12_PASSWORD EPA_SMCB_P12_PASSWORD_PATH EPA_TI_BIN EPA_VAU_BASE_URL EPA_VAU_CERT_VERIFY IDPD_BASE_URL IDPD_CLIENT_ID IDPD_REDIRECT_URI IDPD_SCOPE IDPD_SMCB_P12 IDPD_SMCB_P12_PASSWORD IDPD_SMCB_REPORT IDPD_TRUST_BUNDLE_PATH HSMPROXY_TEST_TARGET IDPD_TRUST_FETCH OIDF_FEDMASTER_URL PEP_PG_DSN TEST_DATABASE_URL VSDM_HMAC_KEY VSDM_HMAC_KID ZERO_PDP_E2E_CLIENT2_ID ZERO_PDP_E2E_CLIENT2_KEY_PATH ZERO_PDP_E2E_HITL ZERO_PDP_E2E_URL"
+_UNGATE := "unset EPA_KVNRS_FILE EPA_POPP_TOKEN EPA_REPORT EPA_SMCB_CERT EPA_SMCB_KEY EPA_SMCB_P12 EPA_SMCB_P12_PASSWORD EPA_SMCB_P12_PASSWORD_PATH EPA_TI_BIN EPA_VAU_BASE_URL EPA_VAU_CERT_VERIFY IDPD_BASE_URL IDPD_CLIENT_ID IDPD_REDIRECT_URI IDPD_SCOPE IDPD_SMCB_P12 IDPD_SMCB_P12_PASSWORD IDPD_SMCB_REPORT IDPD_TRUST_BUNDLE_PATH HSM_TEST_URL IDPD_TRUST_FETCH OIDF_FEDMASTER_URL PEP_PG_DSN TEST_DATABASE_URL VSDM_HMAC_KEY VSDM_HMAC_KID ZERO_PDP_E2E_CLIENT2_ID ZERO_PDP_E2E_CLIENT2_KEY_PATH ZERO_PDP_E2E_HITL ZERO_PDP_E2E_URL"
 
 # The gematik OpenAPI ruleset lives in the internal GitLab project dev-portal/api-tools and
 # has no licence, so it is never copied here: `api-lint` runs it from a local clone at
@@ -128,8 +128,8 @@ lint: (_each_check "go vet ./... && go run " + STATICCHECK + " ./...")
 # second instance exits with "parallel golangci-lint is running"
 golangci: (_each "go run " + GOLANGCI + " run ./... && go run " + GOLANGCI + " fmt --diff ./...")
 
-# Report outdated idioms; generated code (fiat, hsmproxy's gRPC) keeps its generator's output
-modernize: (_each_check "found=$(go run " + MODERNIZE + " ./... 2>&1 | grep -vE '/bp256/fiat/|/hsmproxy/internal/pb/|^exit status|^go: downloading'); echo \"$found\"; [ -z \"$found\" ]")
+# Report outdated idioms; generated code (fiat) keeps its generator's output
+modernize: (_each_check "found=$(go run " + MODERNIZE + " ./... 2>&1 | grep -vE '/bp256/fiat/|^exit status|^go: downloading'); echo \"$found\"; [ -z \"$found\" ]")
 
 # Apply modernize's fixes, tests included
 modernize-fix: (_each "go run " + MODERNIZE + " -fix -test ./...; gofmt -w .")
@@ -141,7 +141,8 @@ vuln: (_each_check "go run " + GOVULNCHECK + " ./...")
 # go.mod and go.sum as `go mod tidy` leaves them, with sums matching what was downloaded;
 # openid and oidf carry no TI trust path in their module graph, egress no module of this workspace
 # (the internet profile is apart from the TI's), and base libraries compile no
-# format dependency (decision-13); no package imports a test federation or fake
+# format dependency (decision-13); go/hsm no encoding/json v1 and no module; no package imports a
+# test federation or fake
 mod-check: (_each_check "go mod tidy -diff && go mod verify")
     #!/usr/bin/env bash
     set -uo pipefail
@@ -154,11 +155,16 @@ mod-check: (_each_check "go mod tidy -diff && go mod verify")
     if [ -n "$found" ]; then echo "egress carries: $found"; fail=1; fi
     found=$(cd pep && GOWORK=off go list -m all | grep 'zero-lab/go/' | grep -vE 'zero-lab/go/(pep|dpop)( |$)')
     if [ -n "$found" ]; then echo "pep, which zaddy takes in, carries: $found"; fail=1; fi
-    for dir in brainpool dpop egress idpd hsmproxy kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
+    for dir in brainpool dpop egress idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
         found=$(cd "$dir" && GOWORK=off go list -deps ./... | grep -E 'yaml')
         if [ -n "$found" ]; then echo "$dir compiles: $found"; fail=1; fi
         if grep -qE 'yaml' "$dir/go.mod"; then echo "$dir/go.mod names yaml"; fail=1; fi
     done
+    # go/hsm reads and writes JSON with encoding/json/v2 alone (maintainer, 2026-12-06): no
+    # package or test of it imports encoding/json, and its go.mod requires nothing.
+    found=$(cd hsm && go list -f '{{{{.ImportPath}}: {{{{join .Imports " "}} {{{{join .TestImports " "}} {{{{join .XTestImports " "}}' ./... | grep -E ' encoding/json( |$)' | cut -d: -f1)
+    if [ -n "$found" ]; then echo "go/hsm imports encoding/json v1: $found"; fail=1; fi
+    if grep -q '^require' hsm/go.mod; then echo "go/hsm requires a module"; fail=1; fi
     # Test federations and fakes are test code: no package a module builds imports one, so none
     # is compiled into an image (servers.md rule 17). Deps is what a package compiles, tests left out.
     for dir in $(find . -name go.mod -exec dirname {} \; | sort); do
@@ -281,7 +287,7 @@ sync REF=`git rev-parse --abbrev-ref HEAD`:
     done
     go work sync
     # It also lifts a yaml module the tests of a dependency use; a base library names none (decision-13).
-    for dir in brainpool dpop egress idpd hsmproxy kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
+    for dir in brainpool dpop egress idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
         ( cd "$dir" && go mod edit -droprequire=go.yaml.in/yaml/v3 -droprequire=gopkg.in/yaml.v3 )
     done
     # go work sync raises versions to what the workspace selects, so tidy again or go.sum
@@ -596,10 +602,10 @@ otlp-collector-test image="otel/opentelemetry-collector-contrib:0.166.0@sha256:3
     OTLP_TEST_COLLECTOR_URL=http://127.0.0.1:54318 OTLP_TEST_COLLECTOR_OUTPUT="$out" \
         go test ./otlp -run TestTASK497TheCollectorReceivesEverySignal -count=1 -v
 
-# go/hsmproxy against rust/ti-hsm-sidecar in its simulator mode, on a fresh SoftHSM2 token with the
-# keys of its keys.json, over the sidecar's Unix socket
-hsmproxy-sidecar-test:
-    @cd ../rust && just _softhsm2 'cargo build -q -p ti-hsm-sidecar --bins --features simulator && sock="$SOFTHSM_DIR/hsm-sidecar.sock" && { HSM_SIDECAR_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_SIDECAR_TOKEN_LABEL=hsmproxy-go HSM_SIDECAR_USER_PIN_PATH="$SOFTHSM_DIR/user-pin" HSM_SIDECAR_GCM_IV=random HSM_SIDECAR_KEYS_PATH=ti-hsm-sidecar/simulator/keys.json HSM_SIDECAR_LISTEN_URL="unix://$sock" target/debug/hsm-provision -- target/debug/ti-hsm-pkcs11-sidecar & } && pid=$! && for _ in $(seq 100); do [ -S "$sock" ] && break; sleep 0.1; done && rc=0 && (cd ../go && HSMPROXY_TEST_TARGET="unix://$sock" go test ./hsmproxy -run TestTASK450TheSidecarInItsSimulatorMode -count=1 -v) || rc=$?; kill $pid; wait $pid 2>/dev/null || true; exit $rc'
+# go/hsm against rust/ti-hsm-sidecar's ti-hsm-pkcs11-sidecar, on a fresh SoftHSM2 token with the
+# keys of its simulator/keys.json, over the sidecar's Unix socket
+hsm-sidecar-test:
+    @cd ../rust && just _softhsm2 'cargo build -q -p ti-hsm-sidecar --bins --features simulator && sock="$SOFTHSM_DIR/hsm-sidecar.sock" && { HSM_SIDECAR_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_SIDECAR_TOKEN_LABEL=hsm-go HSM_SIDECAR_USER_PIN_PATH="$SOFTHSM_DIR/user-pin" HSM_SIDECAR_GCM_IV=random HSM_SIDECAR_KEYS_PATH=ti-hsm-sidecar/simulator/keys.json HSM_SIDECAR_LISTEN_URL="unix://$sock" target/debug/hsm-provision -- target/debug/ti-hsm-pkcs11-sidecar & } && pid=$! && for _ in $(seq 100); do [ -S "$sock" ] && break; sleep 0.1; done && rc=0 && (cd ../go && HSM_TEST_URL="unix://$sock" go test ./hsm -run TestTASK506TheSidecarInItsSimulatorMode -count=1 -v) || rc=$?; kill $pid; wait $pid 2>/dev/null || true; exit $rc'
 
 # OpenID Federation against the master in OIDF_FEDMASTER_URL
 oidf-test:

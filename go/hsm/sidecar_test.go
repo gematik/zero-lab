@@ -19,20 +19,20 @@
 // For additional notes and disclaimer from gematik and in case of changes by gematik,
 // find details in the "Readme" file.
 
-package hsmproxy
+package hsm
 
 import (
 	"os"
 	"testing"
 )
 
-// TASK-450 #1, gated (just hsmproxy-sidecar-test): Wrap, Unwrap with associated data, and a
-// signer, against rust/ti-hsm-proxy in its simulator mode with the keys of its keys.json,
-// whose key_ids follow A_28831.
-func TestTASK450TheSidecarInItsSimulatorMode(t *testing.T) {
-	target := os.Getenv("HSMPROXY_TEST_TARGET")
+// TASK-506 #2, gated (just hsm-sidecar-test): Wrap, Unwrap with associated data, a signer and
+// the health, against ti-hsm-pkcs11-sidecar in its simulator image's setup with the keys of
+// rust/ti-hsm-sidecar/simulator/keys.json, whose key_ids follow A_28831.
+func TestTASK506TheSidecarInItsSimulatorMode(t *testing.T) {
+	target := os.Getenv("HSM_TEST_URL")
 	if target == "" {
-		t.Skip("HSMPROXY_TEST_TARGET not set: just hsmproxy-sidecar-test")
+		t.Skip("HSM_TEST_URL not set: just hsm-sidecar-test")
 	}
-	exercise(t, client(t, Config{Target: target}))
+	exercise(t, client(t, Config{URL: target}))
 }
