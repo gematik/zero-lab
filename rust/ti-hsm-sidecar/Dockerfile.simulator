@@ -1,0 +1,58 @@
+# The simulator image of the HSM proxy sidecar, for development and tests only, never in
+# production (servers.md rules 4 and 17; TASK-398). Build from rust/, the workspace:
+#
+#   docker build -f ti-hsm-sidecar/Dockerfile.simulator -t hsm-sidecar-simulator .
+#
+# ti-hsm-pkcs11-sidecar and hsm-provision, built with the feature simulator, and SoftHSM2 2.7.0 built from
+# source (decision-17) against trixie's OpenSSL, whose libcrypto distroless/cc holds; Debian
+# trixie's softhsm2 is 2.6.1. The production image is Dockerfile.
+
+FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
+WORKDIR /src
+COPY . ./
+RUN cargo build --release --locked -p ti-hsm-sidecar --bins --features simulator
+
+FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS softhsm
+ARG SOFTHSM_VERSION=2.7.0
+# The tag archive of github.com/softhsm/SoftHSMv2, as Homebrew's formula pins it.
+ARG SOFTHSM_SHA256=be14a5820ec457eac5154462ffae51ba5d8a643f6760514d4b4b83a77be91573
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends cmake libssl-dev \
+ && rm -rf /var/lib/apt/lists/*
+WORKDIR /softhsm
+RUN curl -fsSL -o softhsm.tar.gz \
+      "https://github.com/softhsm/SoftHSMv2/archive/refs/tags/${SOFTHSM_VERSION}.tar.gz" \
+ && echo "${SOFTHSM_SHA256}  softhsm.tar.gz" | sha256sum -c - \
+ && tar xzf softhsm.tar.gz --strip-components 1 \
+ && cmake -B build -DCMAKE_BUILD_TYPE=Release -DWITH_CRYPTO_BACKEND=openssl -DENABLE_GOST=OFF \
+      -DDISABLE_NON_PAGED_MEMORY=ON -DBUILD_TESTS=OFF -DCMAKE_INSTALL_PREFIX=/opt/softhsm \
+ && cmake --build build -j"$(nproc)" \
+ && cmake --install build \
+ && mkdir -p /out/lib \
+ && cp /opt/softhsm/lib/softhsm/libsofthsm2.so /out/lib/ \
+ && printf 'directories.tokendir = /var/lib/softhsm/tokens\nobjectstore.backend = file\nlog.level = ERROR\nslots.removable = false\n' > /out/softhsm2.conf
+
+# distroless/cc: glibc, libgcc and libstdc++, no shell, user 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
+# Not root; the platform may assign any UID (OpenShift does), always with group 0.
+USER 65532:0
+# distroless's nonroot works in /home/nonroot, mode 700 and the user 65532's: another UID could
+# not start there.
+WORKDIR /
+COPY --from=build /src/target/release/ti-hsm-pkcs11-sidecar /src/target/release/hsm-provision /
+COPY --from=softhsm /out/lib/ /opt/softhsm/lib/
+COPY --from=softhsm /out/softhsm2.conf /etc/softhsm2.conf
+# The token directory and the socket are the paths it writes (rule 27): mount an emptyDir or a
+# tmpfs over /var/lib/softhsm/tokens and the socket's directory.
+# hsm-provision initialises the token with TEST-ONLY PINs, puts the keys of HSM_SIDECAR_KEYS_PATH
+# on it (derived from HSM_PROVISION_SEED_PATH if set), writes the user PIN beside the tokens and
+# runs ti-hsm-pkcs11-sidecar in its place, which is the production binary and makes no key (TASK-477).
+ENV SOFTHSM2_CONF=/etc/softhsm2.conf \
+    HSM_SIDECAR_PKCS11_MODULE_PATH=/opt/softhsm/lib/libsofthsm2.so \
+    HSM_SIDECAR_USER_PIN_PATH=/var/lib/softhsm/tokens/user-pin \
+    HSM_SIDECAR_GCM_IV=random
+# Docker and compose ask the same as a Kubernetes exec probe, without a shell in the image
+# (servers.md rule 31); the probe reads the kept state and answers within its own 3 s.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["/ti-hsm-pkcs11-sidecar", "health", "ready"]
+ENTRYPOINT ["/hsm-provision", "--", "/ti-hsm-pkcs11-sidecar"]

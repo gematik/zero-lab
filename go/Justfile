@@ -596,10 +596,10 @@ otlp-collector-test image="otel/opentelemetry-collector-contrib:0.166.0@sha256:3
     OTLP_TEST_COLLECTOR_URL=http://127.0.0.1:54318 OTLP_TEST_COLLECTOR_OUTPUT="$out" \
         go test ./otlp -run TestTASK497TheCollectorReceivesEverySignal -count=1 -v
 
-# go/hsmproxy against rust/ti-hsm-proxy in its simulator mode, on a fresh SoftHSM2 token with the
+# go/hsmproxy against rust/ti-hsm-sidecar in its simulator mode, on a fresh SoftHSM2 token with the
 # keys of its keys.json, over the sidecar's Unix socket
 hsmproxy-sidecar-test:
-    @cd ../rust && just _softhsm2 'cargo build -q -p ti-hsm-proxy --bins --features simulator && sock="$SOFTHSM_DIR/hsm-proxy.sock" && { HSM_PROXY_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_PROXY_TOKEN_LABEL=hsmproxy-go HSM_PROXY_USER_PIN_PATH="$SOFTHSM_DIR/user-pin" HSM_PROXY_GCM_IV=random HSM_PROXY_KEYS_PATH=ti-hsm-proxy/simulator/keys.json HSM_PROXY_LISTEN_URL="unix://$sock" target/debug/hsm-provision -- target/debug/hsm-proxy & } && pid=$! && for _ in $(seq 100); do [ -S "$sock" ] && break; sleep 0.1; done && rc=0 && (cd ../go && HSMPROXY_TEST_TARGET="unix://$sock" go test ./hsmproxy -run TestTASK450TheSidecarInItsSimulatorMode -count=1 -v) || rc=$?; kill $pid; wait $pid 2>/dev/null || true; exit $rc'
+    @cd ../rust && just _softhsm2 'cargo build -q -p ti-hsm-sidecar --bins --features simulator && sock="$SOFTHSM_DIR/hsm-sidecar.sock" && { HSM_SIDECAR_PKCS11_MODULE_PATH="$TI_HSM_PKCS11_MODULE_PATH" HSM_SIDECAR_TOKEN_LABEL=hsmproxy-go HSM_SIDECAR_USER_PIN_PATH="$SOFTHSM_DIR/user-pin" HSM_SIDECAR_GCM_IV=random HSM_SIDECAR_KEYS_PATH=ti-hsm-sidecar/simulator/keys.json HSM_SIDECAR_LISTEN_URL="unix://$sock" target/debug/hsm-provision -- target/debug/ti-hsm-pkcs11-sidecar & } && pid=$! && for _ in $(seq 100); do [ -S "$sock" ] && break; sleep 0.1; done && rc=0 && (cd ../go && HSMPROXY_TEST_TARGET="unix://$sock" go test ./hsmproxy -run TestTASK450TheSidecarInItsSimulatorMode -count=1 -v) || rc=$?; kill $pid; wait $pid 2>/dev/null || true; exit $rc'
 
 # OpenID Federation against the master in OIDF_FEDMASTER_URL
 oidf-test:

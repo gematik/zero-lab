@@ -20,7 +20,7 @@
 // find details in the "Readme" file.
 
 // Package hsmproxy is a client of gematik's HSM proxy interface (gemSpec_ZETA A_28829,
-// gematik.zetaguard.hsmproxy.v1), as rust/ti-hsm-proxy serves it: AES-256-GCM key wrapping
+// gematik.zetaguard.hsmproxy.v1), as rust/ti-hsm-sidecar serves it: AES-256-GCM key wrapping
 // for a keychain, and ECDSA signing as a [crypto.Signer].
 //
 // Its methods have the shapes of the consumers' small interfaces, so that a keychain takes a

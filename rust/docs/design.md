@@ -13,7 +13,7 @@ server, a browser, an air-gapped installation and, through bindings, in other ho
 ```text
  hosts      ti-cli, the desktop app      ti-wasm (wasm-bindgen)   servers (their own)
               │                            │                        │
- adapters   ti-client (ureq, files, the commands' operations), ti-tls (rustls), ti-pki's `os`, ti-hsm-proxy (PKCS#11): the only code that does I/O, holds a TLS library or loads a module
+ adapters   ti-client (ureq, files, the commands' operations), ti-tls (rustls), ti-pki's `os`, ti-hsm-sidecar (PKCS#11): the only code that does I/O, holds a TLS library or loads a module
               │
  engines    ti-idpd-client  ti-directory-client  ti-connector-client   (sans I/O)
               │
@@ -52,7 +52,7 @@ conditional requests (`ETag`, `If-Modified-Since`) and posts OCSP.
 - The core does not log; it returns outcomes (`ReloadOutcome`, warnings in results) and
   the host decides what to log.
 - A server host logs JSON lines in the shape of servers.md rule 14 through
-  `ti_hsm_proxy::log`, a small logger on `serde_json` and `jiff`, which moves into a crate of
+  `ti_hsm_sidecar::log`, a small logger on `serde_json` and `jiff`, which moves into a crate of
   its own once a second server needs it. `tracing` with `tracing-subscriber` stays the option
   for when the observability specification asks for spans and trace correlation; a formatter
   would keep the same shape (TASK-484).
@@ -222,7 +222,7 @@ material for containers (TASK-173) are built on the loaders in
 
 Images follow servers.md rules 4 and 27: `scratch` for a static binary; distroless `cc` of the
 current Debian stable (`cc-debian13:nonroot`) only where a C runtime is needed, which today is
-`hsm-proxy` with its PKCS#11 module; build stages on the same release
+`ti-hsm-pkcs11-sidecar` with its PKCS#11 module; build stages on the same release
 (`rust:<toolchain>-trixie`); `USER 65532:0`, every path written at run time the group 0's;
 base images pinned as tag and digest and kept current (`just images-current`).
 

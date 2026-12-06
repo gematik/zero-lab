@@ -1,5 +1,5 @@
 # The gRPC client of gematik's HSM proxy interface, generated from the proto files of
-# rust/ti-hsm-proxy/proto (just hsmproxy-codegen); regenerated, never edited.
+# rust/ti-hsm-sidecar/proto (just hsmproxy-codegen); regenerated, never edited.
 version: v2
 plugins:
   - local: ["go", "run", "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12"]

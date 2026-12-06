@@ -1,0 +1,76 @@
+# The test HSM's pod: SoftHSM2 held by one p11-kit server, and the forwarder that serves its
+# socket on TCP 5541 in plaintext the operator accepts. One replica: one process holds the
+# token. The tokens are on a volume, so a restart keeps the keys.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-hsm
+  labels: {app.kubernetes.io/name: test-hsm}
+spec:
+  serviceName: test-hsm
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: test-hsm}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: test-hsm}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: hsm
+          image: hsm-sidecar-test-hsm
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: p11, mountPath: /run/p11-kit}
+            - {name: tokens, mountPath: /var/lib/softhsm/tokens}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {memory: 128Mi}
+        - name: forwarder
+          image: hsm-sidecar-connector
+          command: [/usr/local/bin/hsm-forward]
+          args: [serve]
+          env:
+            - {name: TEST_HSM_LISTEN_PORT, value: "5541"}
+          envFrom:
+            - configMapRef: {name: test-hsm-plaintext}
+          ports:
+            - {name: p11-kit, containerPort: 5541}
+          securityContext: *restricted
+          volumeMounts:
+            - {name: p11, mountPath: /run/p11-kit}
+          readinessProbe:
+            tcpSocket: {port: p11-kit}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 16Mi}
+            limits: {memory: 64Mi}
+      volumes:
+        - name: p11
+          emptyDir: {medium: Memory, sizeLimit: 1Mi}
+  volumeClaimTemplates:
+    - metadata:
+        name: tokens
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 100Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: test-hsm
+  labels: {app.kubernetes.io/name: test-hsm}
+spec:
+  selector: {app.kubernetes.io/name: test-hsm}
+  ports:
+    - {name: p11-kit, port: 5541, targetPort: p11-kit}

@@ -32,7 +32,7 @@ Every unit of both workspaces has one row below; `just check` fails when one is 
 | Get tokens of the FHIR-Directory (VZD) | `ti-directory-client` | |
 | All of the above from a shell or a script | `ti-cli` (`ti`) | |
 | TSL and certificate reports in a browser | `ti-wasm` | |
-| Keep a server's key in an HSM, reached through a sidecar | `ti-hsm-proxy` (`hsm-proxy`) | |
+| Keep a server's key in an HSM, reached through a sidecar | `ti-hsm-sidecar` (`ti-hsm-pkcs11-sidecar`) | |
 | ePA für alle: the VAU channel, a client proxy | | `epa` (`zero-epa`) |
 | OpenID Connect login; relying party of the TI's OpenID Federation | | `openid`, `oidf` |
 | DPoP proofs, for clients and servers (RFC 9449) | | `dpop` |
@@ -65,7 +65,7 @@ other crate is taken by its git tag `rust/<crate>/vX.Y.Z`
 | [`rust/ti-client`](rust/ti-client) | adapter | The native host library: transports over ureq, file storage, and each command's operation as a synchronous API | every crate above | [README](rust/ti-client/README.md) |
 | [`rust/ti-cli`](rust/ti-cli) | host | `ti`, the command-line tool; only parses, prompts and prints | ti-client and the cores | [AGENTS.md](rust/ti-cli/AGENTS.md) to use it, [README](rust/ti-cli/README.md) |
 | [`rust/ti-wasm`](rust/ti-wasm) | host | TSL and certificate reports as WebAssembly: pure functions, no network, no clock | ti-pki | [README](rust/ti-wasm/README.md) |
-| [`rust/ti-hsm-proxy`](rust/ti-hsm-proxy) | host | `hsm-proxy`, a sidecar that serves gematik's HSM proxy gRPC interface on keys reached over PKCS#11, `hsm-provision`, which prepares a software token for development, and `hsm-forward`, which carries the test HSM's socket over TCP; unreleased | | [README](rust/ti-hsm-proxy/README.md), [operating](rust/ti-hsm-proxy/docs/operating.md) |
+| [`rust/ti-hsm-sidecar`](rust/ti-hsm-sidecar) | host | `ti-hsm-pkcs11-sidecar`, a sidecar that serves gematik's HSM proxy interface in its HTTP mapping (JSON over HTTP/1.1) on keys reached over PKCS#11, `hsm-provision`, which prepares a software token for development, and `hsm-forward`, which carries the test HSM's socket over TCP; unreleased | | [README](rust/ti-hsm-sidecar/README.md), [HTTP profile](rust/ti-hsm-sidecar/docs/http-profile.md), [operating](rust/ti-hsm-sidecar/docs/operating.md) |
 | [`rust/traceability`](rust/traceability) | tooling | Writes and checks the crates' requirement traceability tables; a dev-dependency | | `src/lib.rs` |
 | [`rust/unsafe-audit`](rust/unsafe-audit) | tooling | Checks that the cores' dependencies hold no `unsafe` beyond the approved exceptions | | [unsafe exceptions](rust/docs/unsafe-exceptions.md) |
 
@@ -83,7 +83,7 @@ file its row names.
 | [`go/tipki`](go/tipki) | library | The TI's PKI in Go: certificate types and profiles, trust bundles read and written (`bundlefile`, `fetch`), OIDs (`oid`), TLS verification under the `ti` profile (`titls`) | brainpool | [README](go/tipki/README.md) |
 | [`go/egress`](go/egress) | library | A server's connections to the internet: the `web` TLS profile and the egress client (https only) | | `doc.go` |
 | [`go/httpguard`](go/httpguard) | library | The request checks every server runs first: path, single parameters, Host; standard library only | | `path.go` |
-| [`go/hsmproxy`](go/hsmproxy) | library | Client of gematik's HSM proxy interface (A_28829) as rust/ti-hsm-proxy serves it: `Wrap`/`Unwrap` in the shapes of kv's `Wrapper`/`Unwrapper`, `Signer` a `crypto.Signer` with verified signatures, `Health`; Unix socket, TLS, mTLS, accepted plaintext (rule 29); gRPC code generated into `internal/pb`, the one library with a third-party requirement (grpc) | | `client.go`, `signer.go` |
+| [`go/hsmproxy`](go/hsmproxy) | library | Client of gematik's HSM proxy interface (A_28829) as rust/ti-hsm-sidecar serves it: `Wrap`/`Unwrap` in the shapes of kv's `Wrapper`/`Unwrapper`, `Signer` a `crypto.Signer` with verified signatures, `Health`; Unix socket, TLS, mTLS, accepted plaintext (rule 29); gRPC code generated into `internal/pb`, the one library with a third-party requirement (grpc) | | `client.go`, `signer.go` |
 | [`go/kv`](go/kv) | library | Key/value store with TTLs behind one interface, in memory; transactions (`Transactor`) and an ordered feed of events per topic (`Feed`); two classes of records, durable and ephemeral (`Durability`); sealed records and events; keychain entries wrapped by any key service (`Wrapper`, `Extend`); `revoked` sets; `schema` (numbered schema steps, the version check) and `kvtest` (the contract tests of a backend); no requirement outside the standard library | | [guide for hosts](go/kv/docs/hosts.md), `kv.go` |
 | [`go/kv/mariadb`](go/kv/mariadb) | library | The MariaDB backend of kv (go-sql-driver/mysql), a module of its own; written for one node, replicas and Galera with several writing nodes; `Migrate` applies its schema steps, `Open` checks the version and runs no DDL | kv | `mariadb.go`, `migrate.go` |
 | [`go/kv/postgres`](go/kv/postgres) | library | The PostgreSQL backend of kv (pgx), a module of its own so that only programs that wire it carry the driver; `Migrate` applies its schema steps, `Open` checks the version and runs no DDL | kv | `postgres.go`, `migrate.go` |

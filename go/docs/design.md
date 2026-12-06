@@ -140,7 +140,7 @@ routes and policy files (`pep`).
   gematik's HSM proxy interface is gRPC; a hand-written HTTP/2 framing and protowire
   encoding would be a second, unevaluated gRPC stack. The cost stays in that module: only
   a program that talks to the proxy carries it. Its code is generated from the contract in
-  `rust/ti-hsm-proxy/proto` (`go/hsmproxy/buf.gen.yaml`, tools pinned) and never edited.
+  `rust/ti-hsm-sidecar/proto` (`go/hsmproxy/buf.gen.yaml`, tools pinned) and never edited.
 
 ## 9. Crossing languages
 
