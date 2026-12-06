@@ -72,7 +72,7 @@
 
 A server image finds what it reads, and writes what it writes, in the same places in
 Docker Compose, Kubernetes and OpenShift. `<component>` is the binary's name
-(`zero-pep-proxy`, `hsm-proxy`). The variables still name each file (`…_PATH`, `…_DIR`).
+(`zero-pep-proxy`, `ti-hsm-pkcs11-sidecar`). The variables still name each file (`…_PATH`, `…_DIR`).
 These are the defaults that charts, Compose files and examples use. No server hard-codes
 them. The permissions on each path are [servers](../design/servers.md) rule 27's.
 

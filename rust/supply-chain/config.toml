@@ -47,22 +47,12 @@ criteria = "safe-to-deploy"
 
 [[exemptions.async-trait]]
 version = "0.1.92"
-criteria = "safe-to-deploy"
-notes = "Host only: tonic's server trait in the gRPC transport of ti-hsm-proxy (its grpc feature), approved 2026-11-19 (TASK-389); before that only jwz's browser tests (just jwz-browser), a wasm32 dev-dependency of wasm-bindgen-test. No core build pulls it in."
+criteria = "safe-to-run"
+notes = "Only jwz's browser tests (just jwz-browser), a wasm32 dev-dependency of wasm-bindgen-test. No core build pulls it in."
 
 [[exemptions.autocfg]]
 version = "1.5.1"
 criteria = "safe-to-deploy"
-
-[[exemptions.axum]]
-version = "0.8.9"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.axum-core]]
-version = "0.5.6"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.base64]]
 version = "0.23.1"
@@ -112,27 +102,17 @@ criteria = "safe-to-deploy"
 [[exemptions.cryptoki]]
 version = "0.12.1"
 criteria = "safe-to-deploy"
-notes = "Host only: the PKCS#11 binding of ti-hsm-proxy, the key provider sidecar's way to an HSM, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers it."
+notes = "Host only: the PKCS#11 binding of ti-hsm-sidecar, the key provider sidecar's way to an HSM, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers it."
 
 [[exemptions.cryptoki-sys]]
 version = "0.5.0"
 criteria = "safe-to-deploy"
 notes = "Host only: the PKCS#11 FFI under cryptoki (TASK-389), mostly generated bindings. No imported audit covers it."
 
-[[exemptions.either]]
-version = "1.19.0"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.equivalent]]
-version = "1.0.3"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
 [[exemptions.errno]]
 version = "0.3.15"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.fastrand]]
 version = "2.5.0"
@@ -149,16 +129,6 @@ criteria = "safe-to-deploy"
 [[exemptions.futures-util]]
 version = "0.3.34"
 criteria = "safe-to-deploy"
-
-[[exemptions.h2]]
-version = "0.4.21"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.hashbrown]]
-version = "0.17.2"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.hax-lib]]
 version = "0.4.2"
@@ -183,12 +153,7 @@ notes = "Host only, through ureq-proto. No imported audit covers this version."
 [[exemptions.http-body]]
 version = "1.1.0"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.http-body-util]]
-version = "0.1.5"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.httparse]]
 version = "1.10.1"
@@ -198,31 +163,16 @@ notes = "Host only, through ureq-proto. No imported audit covers this version."
 [[exemptions.hyper]]
 version = "1.13.0"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.hyper-timeout]]
-version = "0.5.2"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.hyper-util]]
 version = "0.1.21"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.indexmap]]
-version = "2.14.2"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.is_terminal_polyfill]]
 version = "1.70.2"
 criteria = "safe-to-deploy"
-
-[[exemptions.itertools]]
-version = "0.15.0"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.jiff]]
 version = "1.1.0"
@@ -289,19 +239,9 @@ notes = "Host only: loads the PKCS#11 module for cryptoki (TASK-389). Imported a
 version = "0.4.35"
 criteria = "safe-to-deploy"
 
-[[exemptions.matchit]]
-version = "0.8.4"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
 [[exemptions.memchr]]
 version = "2.8.3"
 criteria = "safe-to-deploy"
-
-[[exemptions.mime]]
-version = "0.3.18"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.minicov]]
 version = "0.3.8"
@@ -311,7 +251,7 @@ notes = "jwz's browser tests (just jwz-browser): a wasm32 dev-dependency of wasm
 [[exemptions.mio]]
 version = "1.2.5"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.ml-kem]]
 version = "0.3.4"
@@ -341,16 +281,6 @@ criteria = "safe-to-deploy"
 version = "1.70.2"
 criteria = "safe-to-deploy"
 
-[[exemptions.pin-project]]
-version = "1.2.0"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.pin-project-internal]]
-version = "1.2.0"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
 [[exemptions.pin-project-lite]]
 version = "0.2.19"
 criteria = "safe-to-deploy"
@@ -362,16 +292,6 @@ criteria = "safe-to-deploy"
 [[exemptions.proc-macro2]]
 version = "1.0.107"
 criteria = "safe-to-deploy"
-
-[[exemptions.prost]]
-version = "0.14.6"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.prost-derive]]
-version = "0.14.6"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.quick-xml]]
 version = "0.42.0"
@@ -427,7 +347,7 @@ notes = "Core: SHAKE128 and SHAKE256 of FIPS 203 in ml-kem (ti-asl-client), carr
 [[exemptions.signal-hook-registry]]
 version = "1.4.8"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.simd_cesu8]]
 version = "1.2.0"
@@ -440,12 +360,12 @@ criteria = "safe-to-deploy"
 [[exemptions.smallvec]]
 version = "1.16.6"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.socket2]]
 version = "0.6.5"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.sponge-cursor]]
 version = "0.1.0"
@@ -464,67 +384,17 @@ criteria = "safe-to-deploy"
 [[exemptions.tokio]]
 version = "1.54.1"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.tokio-macros]]
 version = "2.7.2"
 criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.tokio-rustls]]
 version = "0.26.6"
 criteria = "safe-to-deploy"
-notes = "Host only: the TLS listener of ti-hsm-proxy (its transport feature), rustls on ring under tonic, approved 2026-11-19 (TASK-401). No unsafe code of its own. No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tokio-stream]]
-version = "0.1.19"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tokio-util]]
-version = "0.7.20"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tonic]]
-version = "0.14.9"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tonic-health]]
-version = "0.14.9"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tonic-prost]]
-version = "0.14.9"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tower]]
-version = "0.5.3"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tower-layer]]
-version = "0.3.3"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tower-service]]
-version = "0.3.3"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tracing]]
-version = "0.1.44"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
-
-[[exemptions.tracing-attributes]]
-version = "0.1.31"
-criteria = "safe-to-deploy"
-notes = "Host only: the gRPC transport of ti-hsm-proxy (its grpc feature), the stack gemSpec_ZETA A_28829 requires, approved 2026-11-19 (TASK-389). No core build pulls it in. No imported audit covers this version."
+notes = "Host only: the TLS listener of ti-hsm-sidecar (its transport feature), rustls on ring under the HTTP transport, approved 2026-11-19 (TASK-401). No unsafe code of its own. No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.typenum]]
 version = "1.20.1"

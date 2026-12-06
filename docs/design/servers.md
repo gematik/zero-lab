@@ -42,7 +42,7 @@ everything outside the workload untrusted.
    control plane, the ingress and sidecars outside the enclave are not trusted.
    - **One exception: the HSM proxy.** A PKCS#11 module is a shared library loaded with
      `dlopen`, which a static binary cannot do, so the key provider sidecar of rule 6
-     (`hsm-proxy`) is linked dynamically and runs on a distroless image with the C runtime
+     (`ti-hsm-pkcs11-sidecar`) is linked dynamically and runs on a distroless image with the C runtime
      (`gcr.io/distroless/cc` of the current Debian stable, today `cc-debian13:nonroot`; its
      build stages on the same release, so the binary asks for no newer C library than the
      image holds). Its image holds no module: the vendor's is mounted read-only

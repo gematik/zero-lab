@@ -30,7 +30,27 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   Konnektor's `xsd:dateTime`; the output is unchanged (TASK-458). The Rust dependencies at
   their latest compatible versions, their `unsafe` reviewed and cargo vet green (TASK-459).
 
-### ti-hsm-proxy
+### ti-hsm-sidecar
+
+#### changed
+- Renamed from ti-hsm-proxy (TASK-511): the crate is `ti-hsm-sidecar`, the binary and image
+  `ti-hsm-pkcs11-sidecar`, the variables `HSM_SIDECAR_*` (were `HSM_PROXY_*`), the socket
+  `hsm-sidecar.sock`.
+- The interface is served in the HTTP mapping `hsm-proxy.proto` declares, JSON over HTTP/1.1
+  on the same listeners, instead of gRPC (TASK-511): `POST /v1/sign`, `GET /v1/keys/{key_id}`,
+  `POST /v1/encrypt`, `POST /v1/decrypt`, `GET /v1/certs/{key_id}`, `GET /v1/health`, with the
+  rules HP-1 to HP-10 of `docs/http-profile.md`: refusals as `google.rpc.Status`, a key_id of
+  unreserved characters only (the keys file refuses any other at start), bodies of at most
+  64 KiB. `ti-hsm-pkcs11-sidecar health` asks `/v1/health` on the listener itself, over TLS
+  pinned to the sidecar's own certificate. The dependencies tonic, prost, tonic-health,
+  tokio-stream and tower are gone; hyper serves HTTP/1.1.
+
+#### removed
+- The gRPC server, `grpc.health.v1`, the health socket beside a TCP listener and the code
+  generated from `proto/`; `just hsm-sidecar-codegen <dir>` writes a gRPC client for
+  ti-hsm-proxy-sidecar (TASK-512) into a directory that is not committed.
+- Plaintext on loopback without acceptance: `http://` needs
+  `HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true` on every address.
 
 #### added
 - A key can be restricted to named callers (gemSpec_ZETA A_28830, TASK-402): an entry of the
