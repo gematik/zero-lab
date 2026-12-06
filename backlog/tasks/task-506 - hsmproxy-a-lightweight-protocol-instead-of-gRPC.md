@@ -1,10 +1,10 @@
 ---
 id: TASK-506
 title: 'go/hsm: the client of either HSM sidecar over HTTP, replacing go/hsmproxy'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05 16:05'
-updated_date: '2026-12-06 09:32'
+updated_date: '2026-12-06 10:45'
 labels:
   - hsmproxy
   - dependencies
@@ -22,10 +22,10 @@ go/hsmproxy v0.1.0 speaks gRPC to the HSM proxy sidecar: 202 lines of its own, b
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 hsmproxy talks to the sidecar over a lightweight protocol with net/http only; go.mod has no grpc, protobuf or genproto
-- [ ] #2 Wrap, Unwrap, Signer and Health keep their behaviour and tests; the gated sidecar test passes
-- [ ] #3 The gRPC exception in go/docs/design.md §8 and the generated internal/pb are gone; .dependencyLicenses, AGENTS.md and ReleaseNotes follow
-- [ ] #4 Executable size and linked packages are measured before and after
+- [x] #1 go/hsm talks to the sidecar over the HTTP mapping with net/http and encoding/json/v2 only; go.mod has no requirement
+- [x] #2 Wrap, Unwrap, Signer and Health keep go/hsmproxy's behaviour and tests; the gated sidecar test passes
+- [x] #3 go/hsmproxy is removed (internal/pb, buf.gen.yaml, go.work, Justfile), with the gRPC exception in go/docs/design.md §8; .dependencyLicenses, AGENTS.md and ReleaseNotes follow; the tag go/hsmproxy/v0.1.0 stays
+- [x] #4 Executable size and linked packages are measured, go/hsmproxy v0.1.0 against go/hsm
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,4 +45,12 @@ ti-hsm-proxy: the core HsmProxy has no transport, so an HTTP front is a thin lay
 2026-12-06, maintainer: Rust for the gRPC client (TASK-512); images ti-hsm-pkcs11-sidecar and ti-hsm-proxy-sidecar (TASK-511); simulation tidied in TASK-513. The Go client is renamed, as a client of either sidecar; name proposed: go/hsm (package hsm), pending the maintainer.
 
 2026-12-06, maintainer: the name is go/hsm (package hsm); go/hsmproxy gets a last release marked deprecated, pointing to go/hsm.
+
+2026-12-06, done on branch feat/hsm-sidecar-http (f5d3b88c), not merged, not tagged. go/hsm: net/http and encoding/json/v2 only, no requirement; mod-check fails if any package or test of go/hsm imports encoding/json v1 or go.mod requires a module (maintainer). Config takes URL (unix:///path, https://host:port, http://host:port with PlaintextAccepted, loopback included) and, over TCP, the caller's *http.Client (required); redirects refused; key_ids checked against HP-5 before sending; answers bounded to 1 MiB and checked for application/json; refusals are *Error with HTTPStatus, google.rpc Code and Message. go/hsmproxy removed by maintainer decision (tag go/hsmproxy/v0.1.0 stays), with internal/pb, buf.gen.yaml, its go.work entry, Justfile loops, the gRPC exception of go/docs/design.md section 8 and .dependencyLicenses entry. Gated test: just hsm-sidecar-test against ti-hsm-pkcs11-sidecar, passes. AC4, stripped CGO_ENABLED=0 executable calling New, Signer, Health, Wrap, Unwrap: go/hsmproxy v0.1.0 11,885,970 bytes and 326 linked packages (118 outside std) against go/hsm 6,302,194 bytes and 197 packages (2 outside std: main and hsm). LoC without comments/blank: go/hsmproxy code 202 (+1133 generated), tests 410; go/hsm code 344, tests 528.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+go/hsm (package hsm): the client of either HSM sidecar over HTTP with net/http and encoding/json/v2 only, no requirement; just mod-check refuses encoding/json v1 and any require. go/hsmproxy removed (tag v0.1.0 stays). Stripped executable 11.9 MB -> 6.3 MB, linked packages 326 -> 197, outside the standard library 118 -> 2. just check green in go/.
+<!-- SECTION:FINAL_SUMMARY:END -->
