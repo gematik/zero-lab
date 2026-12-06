@@ -73,6 +73,6 @@ task.
 | sponge-cursor | 0.1.0 | the sponge's rate as a byte view of its `u64` state (pointer casts) and unreachable hints after its bounds checks: SHAKE inside ML-KEM (ti-asl-client), carried in with ml-kem (TASK-502) | 2026-12-05 |
 | subtle | 2.6.1 | the optimisation barrier of constant-time choices (volatile read) | 2026-10-29 |
 | unicode-ident | 1.0.27 | wasm32 only: unchecked table lookup in wasm-bindgen's support crate | 2026-10-29 |
-| wasm-bindgen | 0.2.128 | wasm32 only: JavaScript interop for Crypto.getRandomValues (getrandom) | 2026-10-29 |
+| wasm-bindgen | 0.2.130 | wasm32 only: JavaScript interop for Crypto.getRandomValues (getrandom) | 2026-10-29 |
 | zeroize | 1.9.2 | volatile writes that wipe secrets without the compiler removing them | 2026-10-29 |
 | zmij | 1.0.23 | float formatting in serde_json into an uninitialised buffer | 2026-10-29 |

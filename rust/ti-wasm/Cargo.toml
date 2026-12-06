@@ -22,7 +22,7 @@ ti-pki = { workspace = true, features = ["brainpool", "rsa", "load", "dangerous-
 serde.workspace = true
 serde_json.workspace = true
 # Must equal the installed wasm-bindgen-cli (`just tools`).
-wasm-bindgen = "=0.2.128"
+wasm-bindgen = "=0.2.130"
 
 [dev-dependencies]
 traceability.workspace = true
