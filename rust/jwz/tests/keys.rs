@@ -850,6 +850,10 @@ mod seams {
         let key = SoftwareKey::generate(SignatureAlgorithm::ES256, &registry, Arc::clone(&backend))
             .unwrap();
         let (kms, signer) = TestKms::new(key);
+        assert_eq!(
+            jwz::keys::JwsKey::curve(&signer),
+            Some(jwz::jwa::Curve::P256)
+        );
         let mut signing = signer.sign_async(b"msg");
         assert!(future::block_on(future::poll_once(&mut signing)).is_none());
         assert_eq!(kms.serve(), 1);
