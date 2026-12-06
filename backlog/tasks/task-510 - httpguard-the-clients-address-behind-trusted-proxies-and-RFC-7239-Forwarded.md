@@ -4,6 +4,7 @@ title: 'httpguard: the client''s address behind trusted proxies, and RFC 7239 Fo
 status: To Do
 assignee: []
 created_date: '2026-12-05 20:28'
+updated_date: '2026-12-06 10:50'
 labels: []
 dependencies: []
 ordinal: 508000
@@ -32,3 +33,9 @@ Also wanted by zeta-pep-proxy-go: writing the proxy's own Forwarded element (for
 - [ ] #3 Appending the proxy's own Forwarded element with existing elements unchanged
 - [ ] #4 zeta-authserver-go uses it in place of api/proxy.go, with its tests unchanged
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: zeta-authserver-go and zeta-pep-proxy-go wait for this for 3.0.0-alpha.2. Model: zeta-authserver-go api/proxy.go (read from the right past the trusted proxies; headers that disagree are believed in neither; its TASK-282).
+<!-- SECTION:NOTES:END -->

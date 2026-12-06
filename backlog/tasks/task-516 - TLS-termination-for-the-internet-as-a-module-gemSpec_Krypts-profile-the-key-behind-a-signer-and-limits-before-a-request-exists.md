@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06 10:05'
+updated_date: '2026-12-06 10:50'
 labels: []
 dependencies: []
 ordinal: 514000
@@ -33,3 +34,9 @@ Not in it: defence against floods of the network, which is what stands in front.
 - [ ] #4 The PROXY protocol is read from named peers alone and refused from others, with a fuzz target
 - [ ] #5 servers.md says which rule this implements (5, 15, 24) and zeta-pep-proxy-go uses the module
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: zeta-authserver-go and zeta-pep-proxy-go wait for this for 3.0.0-alpha.2; zeta-authserver-go TASK-285 depends on it.
+<!-- SECTION:NOTES:END -->
