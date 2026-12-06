@@ -1,10 +1,10 @@
 ---
 id: TASK-512
 title: 'ti-hsm-proxy-sidecar: the same HTTP in, an elder gRPC HSM proxy out'
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06 09:26'
-updated_date: '2026-12-06 15:39'
+updated_date: '2026-12-06 15:43'
 labels:
   - hsm
 dependencies:
@@ -47,3 +47,9 @@ Maintainer, 2026-12-06: a second backend of ti-hsm-sidecar, in Rust (maintainer'
 
 2026-12-06: maintainer accepts hsm_sim answering INTERNAL to a tag that does not authenticate: a test system only; the sidecar passes the code on unchanged, no issue upstream.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+ti-hsm-proxy-sidecar serves the sidecar's HTTP interface on keys an elder gRPC HSM proxy holds, over TLS, mTLS or accepted plaintext; the shared sidecar is the library module sidecar; features pkcs11 and grpc keep the images apart (just hsm-sidecar-apart); the client is generated from proto/ and checked (just hsm-sidecar-codegen-check); a static image on scratch; verified against gematik's hsm_sim 2.0.2.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -3,10 +3,10 @@ id: TASK-514
 title: >-
   ti-hsm-sidecar: key rotation by announcement, role key_ids switched while
   serving
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06 09:32'
-updated_date: '2026-12-06 14:15'
+updated_date: '2026-12-06 15:43'
 labels:
   - hsm
 dependencies:
@@ -46,3 +46,9 @@ Maintainer, 2026-12-06: a rotation announces the new key first, so for a while t
 
 2026-12-06: KeySet (keys_file.rs) maps key_id to label and role; HsmProxy holds it as Arc behind a RwLock, replace() opens every key before the swap; the caller restriction moved from the TLS listener to the set in force. main.rs reads the file every HSM_SIDECAR_KEYS_INTERVAL_MS outside the request path, logs keys in force (SHA-256, key_id=label (role)) or keys file not taken with a refused count. The sidecar exports no metrics (TASK-405), so the count is in the log line. Tests: four task_514 unit tests in service.rs (role table, switch, refused set keeps the old, calls in flight under 200+ switches); shared_pkcs11 task_514 drives a rotation against the running test-HSM sidecars, run by just hsm-sidecar-test-hsm.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Keys file entries name a label and a role (future, active, deprecated); the file is read again every HSM_SIDECAR_KEYS_INTERVAL_MS and a changed set taken as a whole once every key is fit, calls in flight finishing on their set; the set in force logged with its SHA-256.
+<!-- SECTION:FINAL_SUMMARY:END -->

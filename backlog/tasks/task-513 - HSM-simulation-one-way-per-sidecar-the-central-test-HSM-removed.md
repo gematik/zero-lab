@@ -3,10 +3,10 @@ id: TASK-513
 title: >-
   HSM simulation: the central test HSM as the one way, the per-pod simulator
   image removed
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06 09:26'
-updated_date: '2026-12-06 15:23'
+updated_date: '2026-12-06 15:43'
 labels:
   - hsm
 dependencies:
@@ -50,3 +50,9 @@ Maintainer, 2026-12-06: tidy up to make simulation simple. The central test HSM 
 
 2026-12-06: AC1: ti-hsm-pkcs11-sidecar simulates with just hsm-sidecar-test-hsm, ti-hsm-proxy-sidecar with just hsm-sidecar-hsm-sim (gematik's hsm_sim), both in the README.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The test HSM is ti-hsm-pkcs11-sidecar's one way to simulate (just hsm-sidecar-test-hsm), hsm_sim ti-hsm-proxy-sidecar's (just hsm-sidecar-hsm-sim); the simulator image removed; the admin lifecycle, rotation while sidecars serve and an HSM restart, runs in the recipe.
+<!-- SECTION:FINAL_SUMMARY:END -->
