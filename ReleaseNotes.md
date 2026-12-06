@@ -1,5 +1,14 @@
 # Release Notes
 
+# Release go/kv/mariadb v0.6.1
+
+### changed
+- go-sql-driver/mysql v1.11.0 (was v1.10.2), for zeta-authserver-go (TASK-518). It brings
+  github.com/klauspost/compress for the protocol's compression, with unsafe and amd64 assembly,
+  approved by the maintainer. No change to kv/mariadb's API or schema. Verified: `just kv-mariadb-test`
+  (MariaDB 10.11 and 12.3, Galera, pods) and golangci-lint, modernize and the tests of kv/mariadb, pdp
+  and pep/proxy.
+
 # Release go/hsm v0.1.0
 
 ### added
