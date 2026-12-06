@@ -16,13 +16,13 @@
 "ti-pki" = 0.8
 
 [scores."jwz"]
-version = "0.2.1"
-commit = "912209f79649f51027ac1eb87f47f5510c8250a0"
-date = "2026-11-17"
-caught = 658
+version = "0.3.0"
+commit = "4712d824c971db5e1f06d264038cdc80e6c5c7ed"
+date = "2026-12-06"
+caught = 660
 missed = 0
-timeout = 23
-unviable = 549
+timeout = 2
+unviable = 530
 score = 1.0
 
 [scores."ti-idpd-client"]

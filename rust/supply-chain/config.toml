@@ -45,11 +45,6 @@ criteria = "safe-to-deploy"
 version = "3.0.12"
 criteria = "safe-to-deploy"
 
-[[exemptions.async-trait]]
-version = "0.1.92"
-criteria = "safe-to-run"
-notes = "Only jwz's browser tests (just jwz-browser), a wasm32 dev-dependency of wasm-bindgen-test. No core build pulls it in."
-
 [[exemptions.autocfg]]
 version = "1.5.1"
 criteria = "safe-to-deploy"
@@ -121,6 +116,11 @@ criteria = "safe-to-run"
 [[exemptions.flagset]]
 version = "0.4.7"
 criteria = "safe-to-deploy"
+
+[[exemptions.futures-lite]]
+version = "2.7.0"
+criteria = "safe-to-run"
+notes = "Tests only (async tests of jwz and ti-jwz); 2.6.1 was covered by imported audits, 2.7.0 is not yet."
 
 [[exemptions.futures-task]]
 version = "0.3.34"
@@ -212,7 +212,7 @@ version = "0.4.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.js-sys]]
-version = "0.3.105"
+version = "0.3.107"
 criteria = "safe-to-deploy"
 
 [[exemptions.keccak]]
@@ -428,37 +428,37 @@ version = "0.11.0+wasi-snapshot-preview1"
 criteria = "safe-to-deploy"
 
 [[exemptions.wasm-bindgen]]
-version = "0.2.128"
+version = "0.2.130"
 criteria = "safe-to-deploy"
 
 [[exemptions.wasm-bindgen-futures]]
-version = "0.4.78"
+version = "0.4.80"
 criteria = "safe-to-run"
 
 [[exemptions.wasm-bindgen-macro]]
-version = "0.2.128"
+version = "0.2.130"
 criteria = "safe-to-deploy"
 
 [[exemptions.wasm-bindgen-macro-support]]
-version = "0.2.128"
+version = "0.2.130"
 criteria = "safe-to-deploy"
 
 [[exemptions.wasm-bindgen-shared]]
-version = "0.2.128"
+version = "0.2.130"
 criteria = "safe-to-deploy"
 
 [[exemptions.wasm-bindgen-test]]
-version = "0.3.78"
+version = "0.3.80"
 criteria = "safe-to-run"
 notes = "jwz's browser tests (just jwz-browser)"
 
 [[exemptions.wasm-bindgen-test-macro]]
-version = "0.3.78"
+version = "0.3.80"
 criteria = "safe-to-run"
 notes = "jwz's browser tests (just jwz-browser)"
 
 [[exemptions.wasm-bindgen-test-shared]]
-version = "0.2.128"
+version = "0.2.130"
 criteria = "safe-to-run"
 notes = "jwz's browser tests (just jwz-browser)"
 

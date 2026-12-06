@@ -827,6 +827,12 @@ mod seams {
         let hsm = MockHsm::new(backend());
         let signer = hsm.generate(SignatureAlgorithm::ES256, &registry).unwrap();
         assert_eq!(signer.handle(), 0);
+        let second = hsm.generate(SignatureAlgorithm::ES256, &registry).unwrap();
+        assert_eq!(second.handle(), 1);
+        assert_eq!(
+            jwz::keys::JwsKey::curve(&second),
+            Some(jwz::jwa::Curve::P256)
+        );
         let sig = jwz::keys::Signer::try_sign(&signer, b"msg").unwrap();
         let public = signer.public_jwk().unwrap();
         assert!(!public.is_private());
@@ -844,6 +850,10 @@ mod seams {
         let key = SoftwareKey::generate(SignatureAlgorithm::ES256, &registry, Arc::clone(&backend))
             .unwrap();
         let (kms, signer) = TestKms::new(key);
+        assert_eq!(
+            jwz::keys::JwsKey::curve(&signer),
+            Some(jwz::jwa::Curve::P256)
+        );
         let mut signing = signer.sign_async(b"msg");
         assert!(future::block_on(future::poll_once(&mut signing)).is_none());
         assert_eq!(kms.serve(), 1);
@@ -870,6 +880,34 @@ mod seams {
         };
         assert_eq!(make(), make());
     }
+
+    /// FixedRng is xorshift64* (Vigna 2016) as its documentation says: seed 1 gives
+    /// these bytes, the last chunk cut short.
+    #[test]
+    fn fixed_rng_is_xorshift64_star() {
+        let mut bytes = [0; 20];
+        jwz::crypto::Rng::fill(&FixedRng::new(1), &mut bytes).unwrap();
+        assert_eq!(
+            bytes,
+            [
+                0x1d, 0xdd, 0x6c, 0x89, 0x4b, 0xce, 0xe4, 0x47, 0x1d, 0x65, 0x79, 0xe0, 0xa8, 0xa6,
+                0xcf, 0xab, 0x57, 0x1f, 0x73, 0xeb
+            ]
+        );
+    }
+}
+
+/// A signature leaves jwz as the bytes it was made of, and comes back from them.
+#[test]
+fn a_signature_is_its_bytes() {
+    let registry = Registry::standard();
+    let key = SoftwareKey::generate(SignatureAlgorithm::ES256, &registry, backend()).unwrap();
+    let sig = jwz::keys::Signer::try_sign(&key, b"msg").unwrap();
+    let bytes = Vec::<u8>::from(sig.clone());
+    assert_eq!(bytes.len(), 64);
+    assert_eq!(Signature::try_from(bytes.as_slice()).unwrap(), sig);
+    key.verify(b"msg", &Signature::try_from(bytes.as_slice()).unwrap())
+        .unwrap();
 }
 
 /// A verifier asks a set for the keys that may have signed a JWS: those with the header's

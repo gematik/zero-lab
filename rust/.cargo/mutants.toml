@@ -16,4 +16,10 @@ exclude_re = [
     # so a guard of `true` skips the same keys; the other arm keeps a fault added to
     # from_members later from being skipped silently. Drop this entry when it can be hit.
     'jwz/src/jwk\.rs:.*replace match guard SKIPPED_IN_A_SET\.contains\(&e\.code\(\)\) with true in JwkSet::parse',
+    # jwz/src/jwa/registry.rs, Registry::empty. Its body is Registry::default(), so the
+    # mutant is the same code.
+    'jwz/src/jwa/registry\.rs:.*replace Registry::empty -> Self with Default::default\(\)',
+    # jwz/src/jwa/names.rs, Hash for Name. An empty hash is still consistent with Eq, so
+    # every map and set of names finds the same entries, only by comparing more of them.
+    'jwz/src/jwa/names\.rs:.*replace <impl Hash for Name<K>>::hash with \(\)',
 ]

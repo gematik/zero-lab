@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-05 19:55'
+updated_date: '2026-12-06 10:50'
 labels: []
 dependencies: []
 ordinal: 506000
@@ -22,3 +23,9 @@ zeta-authserver-go/hcsl and its copy in zeta-pep-proxy-go/hcsl are the format al
 - [ ] #1 The module passes the tests both copies have, and a registry lists gemF_HCSL's requirements with what is not kept
 - [ ] #2 zeta-authserver-go and zeta-pep-proxy-go import it and drop their copies
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-06: zeta-authserver-go and zeta-pep-proxy-go wait for this for 3.0.0-alpha.2. Source: zeta-authserver-go/hcsl (copied into zeta-pep-proxy-go/hcsl); consumers: authserver TASK-280, proxy TASK-42.
+<!-- SECTION:NOTES:END -->

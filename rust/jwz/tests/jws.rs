@@ -366,6 +366,21 @@ fn rfc_7515_a_7_flattened_json() {
     jws.verify(&es256_key()).unwrap();
 }
 
+/// ADR 0001, principle 5: the size cap holds for the JSON serialization, up to and
+/// including the limit.
+#[test]
+fn invariant_token_size_cap_in_json() {
+    let registry = Registry::standard();
+    let mut policy = strict();
+    policy.max_token_len = RFC7515_A7.len();
+    assert!(jws::json::parse(RFC7515_A7, &policy, &registry).is_ok());
+    policy.max_token_len = RFC7515_A7.len() - 1;
+    assert_eq!(
+        code(jws::json::parse(RFC7515_A7, &policy, &registry)).err(),
+        Some(ErrorCode::TokenTooLarge)
+    );
+}
+
 #[test]
 fn rfc_7515_7_2_1_alg_protected_and_headers_disjoint() {
     let registry = Registry::standard();

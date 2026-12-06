@@ -13,7 +13,7 @@ RELEASE_PLZ   := "release-plz@0.3.169"
 CROSS         := "cross@0.2.5"
 BLOAT         := "cargo-bloat@0.12.1"
 # Must equal the wasm-bindgen pin in ti-wasm/Cargo.toml.
-WASM_BINDGEN  := "wasm-bindgen-cli@0.2.128"
+WASM_BINDGEN  := "wasm-bindgen-cli@0.2.130"
 # jwz with every feature but `rsa`, which refuses to build until RSA is implemented
 # (`jwz-rsa-guard` proves that); workspace-wide `--all-features` runs exclude jwz.
 JWZ_FEATURES  := "std,jws,jwe,jwt,crypto-rustcrypto,hmac,test-util"

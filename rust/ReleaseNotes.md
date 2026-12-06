@@ -151,38 +151,6 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   work on the token to 30 s the same way, so its Job starts it again. Shown in kind with the HSM
   scaled to zero: sidecars and provisioning recover once it is back, without a probe kill.
 
-### jwz
-
-#### breaking
-- A JWE key is made for one key management algorithm (RFC 8725 §3.1, TASK-275).
-  `SymmetricKey::new(bytes, alg)` and `SymmetricKey::from_jwk(jwk, alg, registry)` take it,
-  `SymmetricKey::algorithm` returns it (it returned the JWK's `alg`, if any), and
-  `SymmetricKey::content_encryption` is new for a `dir` key published with its `enc`.
-  `SoftwareAgreementKey::from_jwk(jwk, alg, registry, backend)` and
-  `generate(curve, alg, registry, backend)` take it, and its `public_jwk` names it.
-  `KeyAgreement` and `AsyncKeyAgreement` have a required `algorithm`. Encryption and
-  decryption refuse a key made for another algorithm with `KeyMismatch`; before, a shared
-  key without `alg` served `dir` and AES key wrap alike, and a key agreement key every
-  ECDH-ES variant.
-- `Jws::verify_with` and `verify_with_async` do not use a resolved JWK that names no
-  `alg`; if no other key verifies, the error is `KeyMismatch`. A host that knows the
-  algorithm of such a key sets `alg` on the JWK its resolver returns, or makes the key with
-  `SoftwareKey::from_jwk(jwk, alg, …)` and calls `verify`.
-- `Policy::typ` is a `TypRule`, not an `Option<String>` (TASK-277): `TypRule::Any` for
-  `None`, `TypRule::Required(typ)` for `Some(typ)`.
-- No Edwards or Montgomery curves (TASK-499). `EdDSA`, `Ed25519`, `Ed448`, the key type
-  `OKP` (`KeyMaterial::Okp`, `OkpKey`) and the curves X25519 and X448 are gone: a token
-  that names one is refused with `UnsupportedAlgorithm`, a JWK with `kty` `OKP` with
-  `UnsupportedKeyType`. Gone with them: the crypto traits `EdDsa` and `AsyncEdDsa`,
-  `Backend::eddsa` and `AsyncBackend::eddsa_async`, and the profile constants `ED25519`
-  and `EDDSA`. `Profile::strict()` is version 3 and lists ES256 alone among the
-  signatures. `ed25519-dalek` and `curve25519-dalek` leave the dependency tree.
-
-#### added
-- `TypRule::IfPresent(typ)` accepts a token without `typ` and holds a `typ` that is
-  present to the expected one: the rule of draft-ietf-oauth-rfc8725bis-10 §3.11 for a kind
-  of JWT that already exists.
-
 ### ti-cache
 
 #### added
@@ -1068,6 +1036,44 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   on wasm32-unknown-unknown, where std has no clock and every call would panic). Time
   enters the TI crates as a function `impl Fn() -> Timestamp`, so hosts pass
   `Timestamp::now` and tests a closure (decision-15).
+
+## Release jwz 0.3.0, 2026-12-06
+
+### breaking
+- A JWE key is made for one key management algorithm (RFC 8725 §3.1, TASK-275).
+  `SymmetricKey::new(bytes, alg)` and `SymmetricKey::from_jwk(jwk, alg, registry)` take it,
+  `SymmetricKey::algorithm` returns it (it returned the JWK's `alg`, if any), and
+  `SymmetricKey::content_encryption` is new for a `dir` key published with its `enc`.
+  `SoftwareAgreementKey::from_jwk(jwk, alg, registry, backend)` and
+  `generate(curve, alg, registry, backend)` take it, and its `public_jwk` names it.
+  `KeyAgreement` and `AsyncKeyAgreement` have a required `algorithm`. Encryption and
+  decryption refuse a key made for another algorithm with `KeyMismatch`; before, a shared
+  key without `alg` served `dir` and AES key wrap alike, and a key agreement key every
+  ECDH-ES variant.
+- `Jws::verify_with` and `verify_with_async` do not use a resolved JWK that names no
+  `alg`; if no other key verifies, the error is `KeyMismatch`. A host that knows the
+  algorithm of such a key sets `alg` on the JWK its resolver returns, or makes the key with
+  `SoftwareKey::from_jwk(jwk, alg, …)` and calls `verify`.
+- `Policy::typ` is a `TypRule`, not an `Option<String>` (TASK-277): `TypRule::Any` for
+  `None`, `TypRule::Required(typ)` for `Some(typ)`.
+- No Edwards or Montgomery curves (TASK-499). `EdDSA`, `Ed25519`, `Ed448`, the key type
+  `OKP` (`KeyMaterial::Okp`, `OkpKey`) and the curves X25519 and X448 are gone: a token
+  that names one is refused with `UnsupportedAlgorithm`, a JWK with `kty` `OKP` with
+  `UnsupportedKeyType`. Gone with them: the crypto traits `EdDsa` and `AsyncEdDsa`,
+  `Backend::eddsa` and `AsyncBackend::eddsa_async`, and the profile constants `ED25519`
+  and `EDDSA`. `Profile::strict()` is version 3 and lists ES256 alone among the
+  signatures. `ed25519-dalek` and `curve25519-dalek` leave the dependency tree.
+
+### added
+- `TypRule::IfPresent(typ)` accepts a token without `typ` and holds a `typ` that is
+  present to the expected one: the rule of draft-ietf-oauth-rfc8725bis-10 §3.11 for a kind
+  of JWT that already exists.
+
+### changed
+- Dependencies at their latest releases: zeroize 1.9.2, sha2 0.11.3, serde_json 1.0.154;
+  for the browser tests wasm-bindgen-test 0.3.80 (wasm-bindgen 0.2.130) and futures-lite
+  2.7.0. hax-lib stays 0.4.2, compiled only under `cfg(hax)` and bound to the hax 0.4.2
+  toolchain that `just verify-hax-jwz` runs (TASK-517).
 
 ## Release ti-cli 0.6.5, 2026-12-01
 

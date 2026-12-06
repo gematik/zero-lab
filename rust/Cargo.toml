@@ -23,7 +23,7 @@ ti-cache = { version = "0.1", path = "ti-cache" }
 ti-pki = { version = "0.1", path = "ti-pki", default-features = false }
 ti-pkcs12 = { version = "0.1", path = "ti-pkcs12" }
 ti-connector-client = { version = "0.1", path = "ti-connector-client" }
-jwz = { version = "0.2", path = "jwz", default-features = false }
+jwz = { version = "0.3", path = "jwz", default-features = false }
 ti-jwz = { version = "0.1", path = "ti-jwz" }
 ti-idpd-client = { version = "0.2", path = "ti-idpd-client" }
 ti-tls = { version = "0.1", path = "ti-tls" }
@@ -52,7 +52,7 @@ hmac = "0.13.0"
 cbc = { version = "0.2.1", default-features = false, features = ["alloc", "block-padding"] }
 des = "0.9.0"
 rc2 = "0.9.0"
-zeroize = { version = "1.8.2", default-features = false, features = ["alloc"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 thiserror = "2"
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 clap = { version = "4.6.7", default-features = false, features = ["derive"] }
@@ -64,7 +64,7 @@ anstyle = "1.0.14"
 # ti-cli only; std has no time zones, and UTC is not what a user compares a card's or a
 # certificate's time with (TASK-58).
 jiff = "1.1.0"
-sha2 = "0.11"
+sha2 = "0.11.3"
 # OCSP CertIDs only: TI responders expect SHA-1 there (RFC 5019); never for integrity.
 sha1 = { version = "0.11", default-features = false }
 # Signature verification: one trait (pki-types), RustCrypto implementations behind it.
@@ -144,10 +144,10 @@ hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 
 # Test-only.
-futures-lite = "2.6.1"
-# Browser tests of the jwz crates (`just jwz-browser`). 0.3.78 requires wasm-bindgen
-# =0.2.128, the version ti-wasm pins and wasm-bindgen-test-runner must equal.
-wasm-bindgen-test = "=0.3.78"
+futures-lite = "2.7.0"
+# Browser tests of the jwz crates (`just jwz-browser`). 0.3.80 requires wasm-bindgen
+# =0.2.130, the version ti-wasm pins and wasm-bindgen-test-runner must equal.
+wasm-bindgen-test = "=0.3.80"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
