@@ -725,6 +725,10 @@ fn encryption_key_must_fit_the_algorithm() {
     signing_only.key_use = Some("sig".into());
     let mut other_alg = recipient.public_jwk();
     other_alg.alg = Some("ECDH-ES+A128KW".into());
+    // Without `alg` the key names no algorithm to refuse; its type still refuses those
+    // that take a symmetric key.
+    let mut no_alg = recipient.public_jwk();
+    no_alg.alg = None;
     let a128kw = symmetric(A128KW_KEY, Alg::A128KW);
     let encrypt = |alg: Alg, key: EncryptionKey<'_>| {
         code(jwe::encrypt(
@@ -754,6 +758,16 @@ fn encryption_key_must_fit_the_algorithm() {
         (
             Alg::ECDH_ES,
             EncryptionKey::Symmetric(&a128kw),
+            ErrorCode::KeyMismatch,
+        ),
+        (
+            Alg::A128KW,
+            EncryptionKey::Public(&no_alg),
+            ErrorCode::KeyMismatch,
+        ),
+        (
+            Alg::DIR,
+            EncryptionKey::Public(&no_alg),
             ErrorCode::KeyMismatch,
         ),
         (
@@ -899,10 +913,26 @@ fn rfc_7516_7_2_1_headers_disjoint_and_enc_protected() {
     crit["unprotected"]["crit"] = json!(["x"]);
     let mut both = base.clone();
     both["recipients"] = json!([]);
+    // The general serialization of the same token, with one member of a recipient left at
+    // the top level as well.
+    let general = |stray: &str| {
+        let mut value = base.clone();
+        let encrypted_key = value["encrypted_key"].take();
+        let object = value.as_object_mut().unwrap();
+        object.remove("encrypted_key");
+        object.insert(
+            stray.into(),
+            json!({"header": {}, "encrypted_key": encrypted_key})[stray].clone(),
+        );
+        value["recipients"] = json!([{"encrypted_key": encrypted_key}]);
+        value
+    };
     for (value, what) in [
         (duplicate, "kid twice"),
         (crit, "crit unprotected"),
         (both, "both serializations"),
+        (general("header"), "recipients and a header"),
+        (general("encrypted_key"), "recipients and an encrypted key"),
     ] {
         assert_eq!(
             decrypt_json(&value.to_string(), key),
@@ -910,6 +940,22 @@ fn rfc_7516_7_2_1_headers_disjoint_and_enc_protected() {
             "{what}"
         );
     }
+}
+
+/// ADR 0001, principle 5: the size cap holds for the JSON serialization, up to and
+/// including the limit.
+#[test]
+fn invariant_token_size_cap_in_json() {
+    let text = rfc7520("5.11 Flattened JWE JSON Serialization");
+    let registry = Registry::standard();
+    let mut policy = interop();
+    policy.max_token_len = text.len();
+    assert!(jwe::json::parse(&text, &policy, &registry).is_ok());
+    policy.max_token_len = text.len() - 1;
+    assert_eq!(
+        code(jwe::json::parse(&text, &policy, &registry)).map(|_| ()),
+        Err(ErrorCode::TokenTooLarge)
+    );
 }
 
 #[test]
