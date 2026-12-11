@@ -232,6 +232,7 @@ git checkout go/epa/v0.20.3
 | `push-tags` | Push all local tags to origin |
 | `sync [REF=…]` | Repin in-repo requires to a branch/commit/tag tip |
 | `tidy` | `go mod tidy` per module (no version changes) |
+| `fuzz [seconds]` | Every `Fuzz…` target of every module, or of `GO_MODULES`, for `seconds` each (default 10); fails on a crash. A short run before a release, long runs after a parser changes |
 | `upgrade` | `go get -u ./...` + tidy per module (deliberate dependency upgrade) |
 | `docker-build-<cmd>` / `docker-push-<cmd>` | Build / build+push the command's Docker image |
 | `update-roots` | Refresh the embedded TSL root certificates |

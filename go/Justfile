@@ -138,6 +138,28 @@ modernize-fix: (_each "go run " + MODERNIZE + " -fix -test ./...; gofmt -w .")
 # Known vulnerabilities
 vuln: (_each_check "go run " + GOVULNCHECK + " ./...")
 
+# Run every fuzz target of every module, or of those GO_MODULES names, for `seconds` each
+# (docs/design/testing.md#fuzzing): a short run before a release, long runs at design
+# time. Go fuzzes one target of a package at a time; a crasher lands in the package's
+# testdata/fuzz/ and is committed as a regression test.
+fuzz seconds="10":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    fail=0
+    # bash 3.2 on macOS refuses a pipe in a command substitution inside ${…:-…}
+    modules=${GO_MODULES:-}
+    [ -n "$modules" ] || modules=$(find . -name go.mod -exec dirname {} \; | sort)
+    for mod in $modules; do
+        for dir in $(cd "$mod" && go list -f '{{{{.Dir}}' ./...); do
+            targets=$(cat "$dir"/*_test.go 2>/dev/null | sed -nE 's/^func (Fuzz[A-Za-z0-9_]*)\(.*/\1/p' | sort -u)
+            for target in $targets; do
+                echo "==> $dir $target"
+                ( cd "$dir" && {{_UNGATE}}; go test -run '^$' -fuzz "^$target\$" -fuzztime "{{seconds}}s" . ) || fail=1
+            done
+        done
+    done
+    exit $fail
+
 # go.mod and go.sum as `go mod tidy` leaves them, with sums matching what was downloaded;
 # openid and oidf carry no TI trust path in their module graph, egress no module of this workspace
 # (the internet profile is apart from the TI's), and base libraries compile no

@@ -41,6 +41,6 @@ Decisions an auditor should know:
 
 ```sh
 go test ./...                                         # every kept requirement, the registry
-go test -run '^$' -fuzz FuzzParse -fuzztime 60s .     # also FuzzApply
+GO_MODULES=./hcsl just fuzz 60                        # FuzzParse and FuzzApply, from go/
 HCSL_BLESS=1 go test -run TestTraceability .          # rewrite TRACEABILITY.md after changing the registry
 ```
