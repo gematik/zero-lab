@@ -6,8 +6,8 @@ github.com/gematik/zero-lab/go/openid v0.55.1 h1:4p8m19UtfVuT11ZjXsrZQA4fQttuZ+P
 github.com/gematik/zero-lab/go/openid v0.55.1/go.mod h1:/sIAqTwaunEa8iOxyOSYXFU5Vrcp+gE3sg0pqrfrM5c=
 github.com/gematik/zero-lab/go/pkcs12 v1.0.0-rc.6 h1:ho3ky4WVTrhdRsiczmD7D5f+U54073Zc2p0IwzSXU+M=
 github.com/gematik/zero-lab/go/pkcs12 v1.0.0-rc.6/go.mod h1:Bk+A2AVScZEBl/sBSXR09KnMUjDMRjsuAPZ5sFX9VUs=
-github.com/gematik/zero-lab/go/tipki v0.38.1-0.20261211163617-d480992900c4 h1:BS75RAYWluBvxzot/WUPWqv1xgmjSq+DdWVNYNksz4A=
-github.com/gematik/zero-lab/go/tipki v0.38.1-0.20261211163617-d480992900c4/go.mod h1:naCTKSIuma0i7TsWXleVxYoLm8KFR5FuW7NrKVEp0UA=
+github.com/gematik/zero-lab/go/tipki v0.38.1 h1:erwp40504js/WxuBmvgvhqqJD9p6moQOkiSGZOsib8g=
+github.com/gematik/zero-lab/go/tipki v0.38.1/go.mod h1:g8YF5fhrQv/oblGNIgXUzmi/j43MPBEOa2qUyyPzyPY=
 github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=
 github.com/go-jose/go-jose/v4 v4.1.9/go.mod h1:x4oUasVrzR7071A4TnHLGSPpNOm2a21K9Kf04k1rs08=
 golang.org/x/crypto v0.61.0 h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=
