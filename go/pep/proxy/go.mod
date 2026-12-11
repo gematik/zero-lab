@@ -10,7 +10,7 @@ require (
 	github.com/gematik/zero-lab/go/kv v0.14.0
 	github.com/gematik/zero-lab/go/kv/postgres v0.15.1
 	github.com/gematik/zero-lab/go/oidf v0.55.0
-	github.com/gematik/zero-lab/go/oidftest v0.2.1-0.20261211163821-22ce60275654
+	github.com/gematik/zero-lab/go/oidftest v0.2.1
 	github.com/gematik/zero-lab/go/openid v0.55.1
 	github.com/gematik/zero-lab/go/pep v0.30.1
 	github.com/go-jose/go-jose/v4 v4.1.9
