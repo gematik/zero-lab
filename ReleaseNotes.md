@@ -1,5 +1,24 @@
 # Release Notes
 
+# Release go/oidftest v0.2.0
+
+### added
+- `Standalone`: the test federation outside a test, on the caller's TLS server under a public https URL of a
+  host name, so that a relying party under the web profile reaches it (an IP address is refused, TLSV-024);
+  `Federation.Handler`, `Federation.Register` returning an error, `StandaloneConfig.MasterKey` for a stable
+  trust anchor (TASK-520).
+- `WithOnDemandOnboarding`: the master onboards a listed relying party the first time it is asked about it,
+  fetching its entity configuration, as `RegisterRelyingParty` does with a statement in the test.
+- `cmd/oidftest-server` and the TEST-ONLY image `zero-oidftest` (`just docker-build oidftest`): the
+  federation for test clusters, configured by `OIDFTEST_*`. Its server certificate is the deployment's, or
+  issued for the public host by a given CA or one generated at start, 90 days, issued again before it ends;
+  the CA and the master's public key are written out for the relying parties. Verified: a relying party of
+  go/oidf over go/egress's web profile logs in through it, onboarded on demand.
+
+### changed
+- New keeps its API; a federation no longer needs a `testing.TB` inside, it reports through the test or a
+  logger.
+
 # Release go/kv/mariadb v0.6.1
 
 ### changed

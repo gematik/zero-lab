@@ -334,7 +334,7 @@ changed:
         elif [ -n "$(git log --oneline "$latest"..HEAD -- "$dir")" ]; then echo "$dir: changed since $latest"; fi
     done
 
-# --- Images: epa, pdp, pep, caddy, metsubushi ---
+# --- Images: epa, pdp, pep, caddy, metsubushi, oidftest (TEST-ONLY) ---
 
 # (internal) A module's plain version from its latest tag, else "dev". zero-epa sends it in the
 # x-useragent header, which the ePA aggregators validate, so it must stay strictly SemVer.
@@ -413,6 +413,7 @@ _image name:
         pep) echo pep/proxy zero-pep-proxy pep/proxy/cmd/zero-pep-proxy/Dockerfile ;;
         caddy) echo zaddy zero-caddy zaddy/cmd/zero-caddy/Dockerfile ;;
         metsubushi) echo metsubushi metsubushi metsubushi/Dockerfile ;;
+        oidftest) echo oidftest zero-oidftest oidftest/cmd/oidftest-server/Dockerfile ;;
         *) echo "unknown image {{name}}" >&2; exit 1 ;;
     esac
 
