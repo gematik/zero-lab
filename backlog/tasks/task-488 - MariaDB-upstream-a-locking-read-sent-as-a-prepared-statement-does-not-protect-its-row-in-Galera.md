@@ -3,10 +3,10 @@ id: TASK-488
 title: >-
   MariaDB upstream: a locking read sent as a prepared statement does not protect
   its row in Galera
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-03 19:51'
-updated_date: '2026-12-06 15:45'
+updated_date: '2026-12-11 15:39'
 labels:
   - external
   - kv
@@ -24,7 +24,7 @@ Found under TASK-487 (2026-12-03). On MariaDB Galera 10.11, 11.4 and 12.3 with t
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An MDEV issue is filed with the reproduction, linked here
+- [x] #1 An MDEV issue is filed with the reproduction, linked here
 - [ ] #2 MariaDB's answer is recorded, and whether kv/mariadb can return to bound parameters for locking reads
 <!-- AC:END -->
 
@@ -227,4 +227,6 @@ func must(_ sql.Result, err error) {
 Cluster: go/kv/mariadb/testdata/galera.compose.yaml (MARIADB_VERSION, GALERA_PORT1..3), then CREATE DATABASE test.
 
 2026-12-06: back to To Do: the issue waits on the maintainer filing it in MariaDB's Jira (plan step 3).
+
+2026-12-11: filed by the maintainer as https://jira.mariadb.org/browse/MCOL-6776 (open). It landed in the project MariaDB ColumnStore (MCOL), not MariaDB Server (MDEV), where Galera bugs are triaged; to be moved to MDEV, component Galera.
 <!-- SECTION:NOTES:END -->
