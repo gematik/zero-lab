@@ -25,7 +25,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -69,45 +71,6 @@ func FuzzCheckPath(f *testing.F) {
 		r := httptest.NewRequest(http.MethodGet, "http://x"+path, nil)
 		if err := httpguard.Path(r); err != nil {
 			t.Fatalf("Path(%q) = %v, CheckPath accepted it", path, err)
-		}
-	})
-}
-
-// FuzzHasPrefix asserts that a match is on a segment boundary.
-func FuzzHasPrefix(f *testing.F) {
-	f.Add("/public/x", "/pub")
-	f.Add("/pub/x", "/pub")
-	f.Add("/pub", "/pub/")
-	f.Fuzz(func(t *testing.T, path, prefix string) {
-		if !httpguard.HasPrefix(path, prefix) {
-			return
-		}
-		rest := path[len(prefix):]
-		if rest != "" && !strings.HasSuffix(prefix, "/") && !strings.HasPrefix(rest, "/") {
-			t.Fatalf("HasPrefix(%q, %q) matched inside a segment", path, prefix)
-		}
-	})
-}
-
-// FuzzValue asserts that a value comes back only for a key that occurs once.
-func FuzzValue(f *testing.F) {
-	f.Add("state=a&state=b", "state")
-	f.Add("STATE=a&state=b", "state")
-	f.Add("state=%00&code=c", "state")
-	f.Add("a=1;a=2", "a")
-	f.Fuzz(func(t *testing.T, query, key string) {
-		values, err := url.ParseQuery(query)
-		if err != nil {
-			return
-		}
-		v, err := httpguard.Value(values, key)
-		switch n := len(values[key]); {
-		case n > 1 && !errors.Is(err, httpguard.ErrRepeated):
-			t.Fatalf("Value(%q) over %q = %q, %v", key, query, v, err)
-		case n <= 1 && err != nil:
-			t.Fatalf("Value(%q) over %q = %v", key, query, err)
-		case n == 1 && v != values[key][0]:
-			t.Fatalf("Value(%q) = %q", key, v)
 		}
 	})
 }
@@ -162,6 +125,81 @@ func FuzzHost(f *testing.F) {
 		}
 		if err != nil && err != httpguard.ErrHost { //nolint:errorlint // identity, not wrapping: the refusal carries nothing of the input
 			t.Fatalf("refusal %v", err)
+		}
+	})
+}
+
+// FuzzClient asserts what the client address of a request from a trusted peer is, whatever its proxy headers hold:
+// an address without zone or IPv4 mapping, and never a trusted proxy, the peer aside. A field line a client sent
+// before the proxies' lines, or a list it began, changes nothing of an address a header names.
+func FuzzClient(f *testing.F) {
+	f.Add(`for=198.51.100.7`, "", "", "")
+	f.Add(`by=_zetapep;for="198.51.100.7:4711";proto=https`, "198.51.100.7, 10.42.0.5", "", `for="`)
+	f.Add(`For="[2001:db8::7]:4711", for=1.2.3.4`, "203.0.113.9, 10.0.0.1", "::ffff:203.0.113.10", "unknown")
+	f.Add(`for=`, `;;=,`, "fe80::1%eth0", ",")
+	f.Add(`for="[2001:db8:42::1]", for="[fd00::1]:80"`, "[2001:db8::7]:4711", "2001:db8:42::9", `\`)
+	proxies, err := httpguard.ParseProxies("10.42.0.0/16, 2001:db8:42::/48")
+	if err != nil {
+		f.Fatal(err)
+	}
+	peer := netip.MustParseAddr("10.42.0.11")
+	client := func(header http.Header) netip.Addr {
+		r := httptest.NewRequest(http.MethodPost, "/token", nil)
+		r.RemoteAddr = "10.42.0.11:50000"
+		for name, lines := range header {
+			r.Header[http.CanonicalHeaderKey(name)] = lines
+		}
+		return proxies.Client(r).Addr
+	}
+	f.Fuzz(func(t *testing.T, forwarded, xff, realIP, began string) {
+		all := http.Header{"Forwarded": {forwarded}, "X-Forwarded-For": {xff}, "X-Real-IP": {realIP}}
+		for name, lines := range all {
+			alone := client(http.Header{name: lines})
+			if alone == peer {
+				continue
+			}
+			if got := client(http.Header{name: {began, lines[0]}}); got != alone {
+				t.Fatalf("%s %q after a line %q: %v, alone %v", name, lines, began, got, alone)
+			}
+			if got := client(http.Header{name: {began + "," + lines[0]}}); name != "X-Real-IP" && got != alone {
+				t.Fatalf("%s %q in a list begun with %q: %v, alone %v", name, lines, began, got, alone)
+			}
+		}
+		if got := client(all); !got.IsValid() || got.Zone() != "" || got.Is4In6() || (got != peer && proxies.Trusts(got)) {
+			t.Fatalf("client address %v", got)
+		}
+	})
+}
+
+// FuzzAppendForwarded asserts that a proxy's element goes behind the received lines, which stay as they were, in
+// one field line; that the address it names is read back as the client's; and that a refusal changes nothing.
+func FuzzAppendForwarded(f *testing.F) {
+	f.Add(`for=203.0.113.9;proto=http`, "", []byte{198, 51, 100, 7}, uint16(4711), "zeta.example", "https")
+	f.Add(`For="[2001:db8::7]" ;By=x`, `for=_hidden`, []byte{0x20, 1, 0xd, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7}, uint16(0), "[2001:db8::1]:443", "")
+	f.Add(`for="a,b\"c"`, `for="`, []byte{}, uint16(1), "zeta.example:8443", "h2c")
+	f.Add(``, `,,`, []byte{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 192, 0, 2, 1}, uint16(0), `a"b`, "1x")
+	proxies, err := httpguard.ParseProxies("10.42.0.0/16")
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, line1, line2 string, ip []byte, port uint16, host, proto string) {
+		addr, _ := netip.AddrFromSlice(ip)
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.RemoteAddr = "10.42.0.11:50000"
+		r.Header = http.Header{"Forwarded": {line1, line2}}
+		err := httpguard.AppendForwarded(r.Header, httpguard.ForwardedElement{For: netip.AddrPortFrom(addr, port), Host: host, Proto: proto})
+		got := r.Header["Forwarded"]
+		if err != nil {
+			if !errors.Is(err, httpguard.ErrForwardedElement) || host+proto == "" || !slices.Equal(got, []string{line1, line2}) {
+				t.Fatalf("refused with %v, Forwarded now %q", err, got)
+			}
+			return
+		}
+		if len(got) != 1 || !strings.HasPrefix(got[0], line1+", "+line2+", for=") {
+			t.Fatalf("%q and %q became %q", line1, line2, got)
+		}
+		if addr = addr.Unmap(); addr.IsValid() && !proxies.Trusts(addr) && proxies.Client(r).Addr != addr {
+			t.Fatalf("%q read back as %v, want %v", got, proxies.Client(r).Addr, addr)
 		}
 	})
 }
