@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"sync"
 	"time"
 )
@@ -88,8 +89,9 @@ func (a *authority) pem() []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.cert.Raw})
 }
 
-// issue makes a server certificate for host, a DNS name, on a new P-256 key: the web profile's end entity
-// (TLSV-041, TLSV-043), with no revocation source, which the profile accepts with a warning (TLSV-044).
+// issue makes a server certificate for host on a new P-256 key: a DNS name as the web profile's end entity
+// (TLSV-041, TLSV-043), an IP address as an iPAddress name; with no revocation source, which the profile accepts
+// with a warning (TLSV-044).
 func (a *authority) issue(host string, now time.Time) (*tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -106,11 +108,15 @@ func (a *authority) issue(host string, now time.Time) (*tls.Certificate, error) 
 	template := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: host, OrganizationalUnit: []string{testOnly}},
-		DNSNames:     []string{host},
 		NotBefore:    now.Add(-time.Minute),
 		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		template.IPAddresses = []net.IP{ip}
+	} else {
+		template.DNSNames = []string{host}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, a.cert, key.Public(), a.key)
 	if err != nil {

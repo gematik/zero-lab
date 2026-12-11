@@ -27,13 +27,16 @@ import (
 	"github.com/gematik/zero-lab/go/oidftest"
 )
 
-// TestTask520_AStandaloneFederationIsNamedByAnHTTPSHostName holds Standalone to a public URL a client under the
-// web profile can verify: https, a host name and nothing below it.
-func TestTask520_AStandaloneFederationIsNamedByAnHTTPSHostName(t *testing.T) {
-	for _, refused := range []string{"", "http://oidftest.example", "https://10.0.0.1:8443", "https://[::1]:8443", "https://oidftest.example/fed", "https://user@oidftest.example"} {
+// TestTask520_AStandaloneFederationIsNamedByAnHTTPSURL holds Standalone to a public URL of https and a host, a
+// name or an address, with nothing below it.
+func TestTask520_AStandaloneFederationIsNamedByAnHTTPSURL(t *testing.T) {
+	for _, refused := range []string{"", "http://oidftest.example", "https://", "https://oidftest.example/fed", "https://user@oidftest.example"} {
 		if _, err := oidftest.Standalone(oidftest.StandaloneConfig{PublicURL: refused}); err == nil {
 			t.Errorf("%q was taken", refused)
 		}
+	}
+	if _, err := oidftest.Standalone(oidftest.StandaloneConfig{PublicURL: "https://10.0.0.1:8443"}); err != nil {
+		t.Errorf("an IP address was refused: %v", err)
 	}
 	federation, err := oidftest.Standalone(oidftest.StandaloneConfig{PublicURL: "https://oidftest.example:8443"})
 	if err != nil {

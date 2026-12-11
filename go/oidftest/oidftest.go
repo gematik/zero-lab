@@ -62,7 +62,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -165,8 +164,10 @@ func New(t testing.TB, opts ...Option) *Federation {
 
 // StandaloneConfig is what a federation outside a test is told.
 type StandaloneConfig struct {
-	// PublicURL is the master's entity identifier, https with a host name and no path; every entity identifier and
+	// PublicURL is the master's entity identifier, https with a host and no path; every entity identifier and
 	// endpoint is below it, the IDP's at PublicURL + "/idp". It is where relying parties reach the caller's server.
+	// A host name, not an IP address, for a relying party whose client verifies under go/egress's web profile,
+	// which has no reference identity for an address (TLSV-024).
 	PublicURL string
 	// MasterKey signs the master's statements; relying parties are configured with its public key as their trust
 	// anchor. Nil: a P-256 key generated now, which ends with the process.
@@ -190,8 +191,6 @@ func Standalone(config StandaloneConfig, opts ...Option) (*Federation, error) {
 		return nil, errors.New("oidftest: the public URL is https with a host")
 	case public.Path != "" || public.RawQuery != "" || public.Fragment != "":
 		return nil, errors.New("oidftest: the public URL has no path, query or fragment")
-	case net.ParseIP(public.Hostname()) != nil:
-		return nil, errors.New("oidftest: the public URL names an IP address, which a client under the web profile cannot verify (TLSV-024)")
 	}
 	logger := config.Logger
 	if logger == nil {

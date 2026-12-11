@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-06 16:09'
-updated_date: '2026-12-11 13:54'
+updated_date: '2026-12-11 15:19'
 labels:
   - oidf
   - oidftest
@@ -40,4 +40,6 @@ go/oidftest v0.1.0 serves its federation master and sektoral IDP only through Ne
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-11: library: Standalone, Handler, Register, WithOnDemandOnboarding; no testing.TB inside a federation. cmd/oidftest-server with OIDFTEST_* (README beside it), image zero-oidftest on scratch, runs read-only under any UID. Test: a relying party of go/oidf over go/egress's web profile with the CA written out logs in, onboarded on demand; the same server by its IP is refused (TLSV-024). Open: just mod-check refuses the cmd, as a non-test package that compiles oidftest; an exception for exactly this package needs the maintainer (auto mode refused to change the check).
+
+2026-12-11: the maintainer finds refusing IP addresses too strict: an IP public URL is taken, the issued certificate names it as an iPAddress, the start warns that go/egress's web profile cannot reach it (TLSV-024). Tested both ways.
 <!-- SECTION:NOTES:END -->

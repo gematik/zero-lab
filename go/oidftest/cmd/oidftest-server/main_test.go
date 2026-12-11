@@ -281,6 +281,67 @@ func TestTask520_TheServerCertificateIsIssuedAgainBeforeItEnds(t *testing.T) {
 	}
 }
 
+// TestTask520_AnIPAddressIsServedForClientsThatVerifyOne serves under an IP address: the certificate names it as an
+// iPAddress, so a client with the CA's root reaches the master, while go/egress's web profile, which has no
+// reference identity for an address (TLSV-024), still does not.
+func TestTask520_AnIPAddressIsServedForClientsThatVerifyOne(t *testing.T) {
+	dir := t.TempDir()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := "https://" + listener.Addr().String()
+	caPath := filepath.Join(dir, "ca.pem")
+	env := map[string]string{
+		listenURLEnv:      public,
+		publicURLEnv:      public,
+		caOutPathEnv:      caPath,
+		trustAnchorOutEnv: filepath.Join(dir, "anchor.json"),
+	}
+	c, err := configFromEnv(lookup(env, nil), os.ReadFile, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := newServer(c, slog.New(slog.NewTextHandler(t.Output(), nil)), time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan error, 1)
+	go func() { served <- s.serve(ctx, listener) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Errorf("serve: %v", err)
+		}
+	})
+	caPEM, err := os.ReadFile(caPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots, err := parseCertificates(caPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AddCert(roots[0])
+	plain := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool}}, Timeout: 10 * time.Second}
+	response, err := plain.Get(public + "/.well-known/openid-federation")
+	if err != nil {
+		t.Fatalf("a client with the CA's root: %v", err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Errorf("the master's statement: status %d", response.StatusCode)
+	}
+	web := egress.NewWebVerifier(egress.NewWebCheck(roots), nil, egress.Options{})
+	profiled := &http.Client{Transport: &http.Transport{TLSClientConfig: web.ClientConfig()}, Timeout: 10 * time.Second}
+	if response, err := profiled.Get(public + "/.well-known/openid-federation"); err == nil {
+		_ = response.Body.Close()
+		t.Error("go/egress's web profile accepted an IP address (TLSV-024)")
+	}
+}
+
 // TestServersRule17_AnInconsistentConfigurationDoesNotStart lists what the start refuses.
 func TestServersRule17_AnInconsistentConfigurationDoesNotStart(t *testing.T) {
 	dir := t.TempDir()
@@ -337,7 +398,6 @@ func TestServersRule17_AnInconsistentConfigurationDoesNotStart(t *testing.T) {
 		{"no public URL", map[string]string{publicURLEnv: ""}},
 		{"a public URL of plain http", map[string]string{publicURLEnv: "http://oidftest.example"}},
 		{"a public URL with a path", map[string]string{publicURLEnv: "https://oidftest.example/fed"}},
-		{"TLSV-024: a public URL of an IP address", map[string]string{publicURLEnv: "https://10.0.0.1:8443"}},
 		{"a generated CA written nowhere", map[string]string{caOutPathEnv: ""}},
 		{"a generated master key written nowhere", map[string]string{trustAnchorOutEnv: ""}},
 		{"a CA without its key", map[string]string{caCertPathEnv: caPath}},

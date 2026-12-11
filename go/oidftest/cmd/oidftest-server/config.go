@@ -59,6 +59,9 @@ type config struct {
 	listen    string
 	publicURL string
 	host      string
+	// ip is the public host when it is an IP address, which a client under go/egress's web profile cannot verify
+	// (TLSV-024); others can, with the address in the certificate.
+	ip net.IP
 	// Exactly one of certificate and authority is set: a server certificate the deployment issued, or the CA,
 	// given or generated now, that issues one for host.
 	certificate *tls.Certificate
@@ -97,11 +100,10 @@ func configFromEnv(getenv func(string) string, readFile func(string) ([]byte, er
 	case err != nil || public.Scheme != "https" || public.Hostname() == "" || public.User != nil ||
 		public.Path != "" || public.RawQuery != "" || public.Fragment != "":
 		return nil, fmt.Errorf("%s is https with a host and no path: %s", publicURLEnv, publicURLExample)
-	case net.ParseIP(public.Hostname()) != nil:
-		return nil, fmt.Errorf("%s names an IP address: a client under the web profile has no host name to verify (TLSV-024); %s", publicURLEnv, publicURLExample)
 	}
 	c.publicURL = public.String()
 	c.host = public.Hostname()
+	c.ip = net.ParseIP(c.host)
 
 	if err := c.readTLS(getenv, readFile, now); err != nil {
 		return nil, err
@@ -140,8 +142,8 @@ func (c *config) readTLS(getenv func(string) string, readFile func(string) ([]by
 		switch {
 		case now.Before(cert.Leaf.NotBefore) || now.After(cert.Leaf.NotAfter):
 			return fmt.Errorf("%s is not valid now: %s to %s", listenCertPathEnv, cert.Leaf.NotBefore.Format(time.RFC3339), cert.Leaf.NotAfter.Format(time.RFC3339))
-		case cert.Leaf.VerifyHostname(c.host) != nil || len(cert.Leaf.DNSNames) == 0:
-			return fmt.Errorf("%s does not name %s as a DNS name (TLSV-043)", listenCertPathEnv, c.host)
+		case cert.Leaf.VerifyHostname(c.host) != nil:
+			return fmt.Errorf("%s does not name %s (TLSV-043)", listenCertPathEnv, c.host)
 		}
 		c.certificate = &cert
 		return nil

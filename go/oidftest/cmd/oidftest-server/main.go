@@ -92,6 +92,7 @@ type server struct {
 	federation *oidftest.Federation
 	logger     *slog.Logger
 	started    []any
+	ip         bool
 }
 
 // newServer makes the federation of c and writes what the relying parties take from it: the CA and the trust
@@ -169,12 +170,16 @@ func newServer(c *config, logger *slog.Logger, now func() time.Time) (*server, e
 		federation: federation,
 		logger:     logger,
 		started:    started,
+		ip:         c.ip != nil,
 	}, nil
 }
 
 // serve serves on listener until ctx ends, then lets the requests in flight finish.
 func (s *server) serve(ctx context.Context, listener net.Listener) error {
 	s.logger.Info("oidftest-server started: TEST-ONLY, never part of a production deployment", s.started...)
+	if s.ip {
+		s.logger.Warn("the public URL names an IP address: a relying party whose client verifies under go/egress's web profile cannot reach it (TLSV-024); give a host name for one", "public_url", s.federation.MasterURL())
+	}
 	served := make(chan error, 1)
 	go func() { served <- s.http.ServeTLS(listener, "", "") }()
 	select {
