@@ -1,5 +1,28 @@
 # Release Notes
 
+# Release 2026-12-11: go/brainpool v1.4.2, go/egress v0.3.1, go/pkcs12 v1.0.0-rc.6, go/kv/postgres v0.15.1, go/pep v0.30.1, go/metsubushi v0.3.3, go/tipki v0.38.1, go/idpd v0.4.1, go/pep/proxy v0.7.1, go/epa v0.31.1, go/zaddy v2.11.9-zero.3
+
+Patch releases: every dependency at its latest compatible version, built with Go 1.27.5, whose standard library
+fixes GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052 (TASK-521, TASK-523). No API or behaviour
+changes. go/pdp stays frozen; go/hsm and go/kv changed only in tests or their submodules. Verified: `just check`
+in go/ but for govulncheck's finding of go-jose v3 in zaddy, which has no fix and waits on Caddy (TASK-522,
+accepted by the maintainer); `just kv-postgres-test`, `just kv-e2e-test` (Postgres, MariaDB and a Galera
+cluster) and the offline cases of `just oidf-test` passed. The live `TestFederation` of `oidf-test`,
+`idpd-smcb-test`, `idpd-trust-test`, `idpd-trust-fetch-test`, `epa-connect-test` and `epa-entitle-test` need
+the reference environment or a real SMC-B and were waived by the maintainer for this release.
+
+- go/brainpool v1.4.2, go/egress v0.3.1, go/pkcs12 v1.0.0-rc.6: golang.org/x/crypto v0.61.0.
+- go/kv/postgres v0.15.1, go/tipki v0.38.1, go/idpd v0.4.1: indirect dependencies at their latest versions;
+  the in-repo modules at their new tags.
+- go/pep v0.30.1: go/dpop v1.0.0-beta.5.
+- go/pep/proxy v0.7.1, go/epa v0.31.1: go/egress v0.3.1 and the in-repo modules at their new tags,
+  golang.org/x/text v0.45.0; the images on golang:1.27-trixie (Go 1.27.5).
+- go/metsubushi v0.3.3: the image on Go 1.27.5.
+- go/zaddy v2.11.9-zero.3: still Caddy 2.11.9; go/egress v0.3.1, go/dpop v1.0.0-beta.5, golang.org/x/net
+  v0.64.0 and later, OpenTelemetry 1.48.0 and google/certificate-transparency-go v1.5.0, which drops
+  prometheus/prometheus, etcd and opencensus from the graph. quic-go stays at v0.63.0 and go.step.sm/crypto at
+  v0.91.0, the versions Caddy 2.11.9 and smallstep/certificates v0.30.2 build with. The image on Go 1.27.5.
+
 # Release go/oidftest v0.2.0
 
 ### added
