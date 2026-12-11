@@ -3,9 +3,10 @@ id: TASK-524
 title: >-
   httpguard: a rate limit per client address and per identity, counted across
   replicas by leased shares (package httpguard/ratelimit)
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-11 20:49'
+updated_date: '2026-12-11 20:53'
 labels:
   - go
   - httpguard
