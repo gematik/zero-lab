@@ -179,6 +179,8 @@ The [server rules](../../docs/design/servers.md), in Go terms:
   - Proxy headers (rule 1) read through `httpguard.Proxies.Client`, from configured proxies
     only and from the right; a proxy adds its `Forwarded` element with
     `httpguard.AppendForwarded`.
+  - Rate limits (rules 2 and 3) counted by `httpguard.Limiter`, per client address or
+    identity, over the shared store the server implements on `kv`.
   - `encoding/json/v2` only; no module imports `encoding/json`, except `go/pdp`, which
     zeta-pdp-go replaces and which is frozen on v1 (decision-19). Its defaults refuse a
     member named twice and invalid UTF-8, and match names exactly, where v1 keeps the last

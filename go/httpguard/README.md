@@ -2,8 +2,8 @@
 
 The request checks that every Go server of zero-lab runs before its logic sees a request
 ([server rules](../../docs/design/servers.md) 1 and 28), so that each exists once and is fuzzed once. Standard
-library only; no clock, no logger, no `ResponseWriter`: each check is a function of the request and its
-configuration, and refuses rather than repairs.
+library only; no logger, no `ResponseWriter`: each check is a function of the request and its configuration,
+and refuses rather than repairs. The rate limiter alone has state and takes a clock.
 
 | Check | API | Rule |
 |---|---|---|
@@ -12,6 +12,7 @@ configuration, and refuses rather than repairs.
 | the Host | `Host` | rule 28, "Headers" |
 | the client's address behind trusted proxies | `ParseProxies`, `Proxies.Client`, `Proxies.Trusts`, `Client` | rule 1; RFC 7239 8.1; gemSpec_ZETA A_28440, A_28828, A_28803 |
 | the proxy's own `Forwarded` element | `AppendForwarded`, `ForwardedElement` | RFC 7239 4 to 6; gemSpec_ZETA A_28439 |
+| a rate limit per client, counted by all replicas | `NewLimiter`, `Limiter.Allow`, `LimitDecision.SetHeaders`, `ParseLimit`, `LimitStore` | rules 2 and 3; gemSpec_ZETA A_26668-02; RFC 6585 4 |
 
 ## The address of a client
 
@@ -34,6 +35,28 @@ rate limit counts, so `Proxies.Client` reads it in the one way a client has no s
 
 `AppendForwarded` puts the proxy's own element (`for`, `host`, `proto`) behind the ones it received, which stay
 unchanged and in order, in one field line (A_28439). What was received is not validated.
+
+## Rate limit
+
+`Limiter` counts a limit ([A_26668-02](https://gemspec.gematik.de/docs/gemSpec/gemSpec_ZETA/gemSpec_ZETA_V1.3.2/#A_26668-02)) for all replicas together, and yet not with a round trip
+per request:
+
+- **Fixed windows**, aligned to multiples of their length, so every replica has the same.
+- **Shares.** The quota of a window is cut into shares, a tenth of the limit each. A replica takes the next free
+  share from the `LimitStore` and lets that many requests through from memory; with none left it refuses until the
+  window ends without asking again. A request within the limit costs a tenth of a round trip, one over it none,
+  so the limiter cannot be turned against the store.
+- **More than the limit never passes.** Less can: what a replica took and did not use is lost to the client for
+  that window, at most a share less one per replica. `Remaining` is what the answering replica knows.
+- **Without the store** a replica counts for itself and `LimitDecision.StoreErr` says why.
+- **Bounded memory**: a limiter remembers at most 100 000 keys; beyond that it drops what is over, or starts anew.
+
+The key is the caller's: an address from `Proxies.Client`, or an identity such as a DPoP key's thumbprint or a
+`client_id`. So is the store: `Take` is an insert if absent of key and share, expiring with the window, which a
+server implements on `kv` and may seal or hash. `LimitDecision.SetHeaders` sets `X-Rate-Limit-Limit`, `-Remaining`,
+`-Reset` and, when refused, `Retry-After`; the body of a 429 is the caller's. `FirstRefusal` marks the first
+refusal of a key in a window on this replica, for a security event without one per request. Nothing is logged
+here. Users: zeta-authserver and zeta-pep-proxy.
 
 ```sh
 go test ./...                                   # every check, named after the rule it proves
