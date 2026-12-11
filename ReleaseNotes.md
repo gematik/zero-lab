@@ -1,6 +1,6 @@
 # Release Notes
 
-# Release 2026-12-11: go/brainpool v1.4.2, go/egress v0.3.1, go/pkcs12 v1.0.0-rc.6, go/kv/postgres v0.15.1, go/pep v0.30.1, go/metsubushi v0.3.3, go/tipki v0.38.1, go/idpd v0.4.1, go/pep/proxy v0.7.1, go/epa v0.31.1, go/zaddy v2.11.9-zero.3
+# Release 2026-12-11: go/brainpool v1.4.2, go/egress v0.3.1, go/pkcs12 v1.0.0-rc.6, go/kv/postgres v0.15.1, go/pep v0.30.1, go/metsubushi v0.3.3, go/tipki v0.38.1, go/idpd v0.4.1, go/pep/proxy v0.7.1, go/epa v0.31.1, go/zaddy v2.11.9-zero.3, go/kv/mariadb v0.6.2, go/oidftest v0.2.1
 
 Patch releases: every dependency at its latest compatible version, built with Go 1.27.5, whose standard library
 fixes GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052 (TASK-521, TASK-523). No API or behaviour
@@ -18,6 +18,8 @@ the reference environment or a real SMC-B and were waived by the maintainer for 
 - go/pep/proxy v0.7.1, go/epa v0.31.1: go/egress v0.3.1 and the in-repo modules at their new tags,
   golang.org/x/text v0.45.0; the images on golang:1.27-trixie (Go 1.27.5).
 - go/metsubushi v0.3.3: the image on Go 1.27.5.
+- go/kv/mariadb v0.6.2: tidy; the indirect requirements go-sql-driver/mysql v1.11.0 asks for.
+- go/oidftest v0.2.1: go/egress v0.3.1.
 - go/zaddy v2.11.9-zero.3: still Caddy 2.11.9; go/egress v0.3.1, go/dpop v1.0.0-beta.5, golang.org/x/net
   v0.64.0 and later, OpenTelemetry 1.48.0 and google/certificate-transparency-go v1.5.0, which drops
   prometheus/prometheus, etcd and opencensus from the graph. quic-go stays at v0.63.0 and go.step.sm/crypto at
