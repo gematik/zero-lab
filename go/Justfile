@@ -138,6 +138,28 @@ modernize-fix: (_each "go run " + MODERNIZE + " -fix -test ./...; gofmt -w .")
 # Known vulnerabilities
 vuln: (_each_check "go run " + GOVULNCHECK + " ./...")
 
+# Run every fuzz target of every module, or of those GO_MODULES names, for `seconds` each
+# (docs/design/testing.md#fuzzing): a short run before a release, long runs at design
+# time. Go fuzzes one target of a package at a time; a crasher lands in the package's
+# testdata/fuzz/ and is committed as a regression test.
+fuzz seconds="10":
+    #!/usr/bin/env bash
+    set -uo pipefail
+    fail=0
+    # bash 3.2 on macOS refuses a pipe in a command substitution inside ${…:-…}
+    modules=${GO_MODULES:-}
+    [ -n "$modules" ] || modules=$(find . -name go.mod -exec dirname {} \; | sort)
+    for mod in $modules; do
+        for dir in $(cd "$mod" && go list -f '{{{{.Dir}}' ./...); do
+            targets=$(cat "$dir"/*_test.go 2>/dev/null | sed -nE 's/^func (Fuzz[A-Za-z0-9_]*)\(.*/\1/p' | sort -u)
+            for target in $targets; do
+                echo "==> $dir $target"
+                ( cd "$dir" && {{_UNGATE}}; go test -run '^$' -fuzz "^$target\$" -fuzztime "{{seconds}}s" . ) || fail=1
+            done
+        done
+    done
+    exit $fail
+
 # go.mod and go.sum as `go mod tidy` leaves them, with sums matching what was downloaded;
 # openid and oidf carry no TI trust path in their module graph, egress no module of this workspace
 # (the internet profile is apart from the TI's), and base libraries compile no
@@ -155,7 +177,7 @@ mod-check: (_each_check "go mod tidy -diff && go mod verify")
     if [ -n "$found" ]; then echo "egress carries: $found"; fail=1; fi
     found=$(cd pep && GOWORK=off go list -m all | grep 'zero-lab/go/' | grep -vE 'zero-lab/go/(pep|dpop)( |$)')
     if [ -n "$found" ]; then echo "pep, which zaddy takes in, carries: $found"; fail=1; fi
-    for dir in brainpool dpop egress idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
+    for dir in brainpool dpop egress hcsl idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
         found=$(cd "$dir" && GOWORK=off go list -deps ./... | grep -E 'yaml')
         if [ -n "$found" ]; then echo "$dir compiles: $found"; fail=1; fi
         if grep -qE 'yaml' "$dir/go.mod"; then echo "$dir/go.mod names yaml"; fail=1; fi
@@ -289,7 +311,7 @@ sync REF=`git rev-parse --abbrev-ref HEAD`:
     done
     go work sync
     # It also lifts a yaml module the tests of a dependency use; a base library names none (decision-13).
-    for dir in brainpool dpop egress idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
+    for dir in brainpool dpop egress hcsl idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
         ( cd "$dir" && go mod edit -droprequire=go.yaml.in/yaml/v3 -droprequire=gopkg.in/yaml.v3 )
     done
     # go work sync raises versions to what the workspace selects, so tidy again or go.sum

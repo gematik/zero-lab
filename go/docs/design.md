@@ -120,8 +120,9 @@ the race detector and the shared spec corpora.
 Native fuzz tests, `func FuzzXxx(f *testing.F)`, next to the code they cover, seeded with
 `f.Add` from the spec corpora and real artefacts; crashers land in
 `testdata/fuzz/FuzzXxx/` and are committed, which makes each one a regression test.
-A `just fuzz` recipe that runs every target for a short time and fails on a crash comes
-with the first server-side targets (TASK-90). Targets needed:
+`just fuzz [seconds]` runs every target of every module, or of those `GO_MODULES` names,
+for `seconds` each and fails on a crash; a short run is part of a release. Targets
+needed:
 DPoP proofs, client assertions, PAR and token requests, entity statements and trust
 chains (`oidf`), ID tokens and JWKS (`openid`), nonces, VAU messages and CBOR (`epa`),
 routes and policy files (`pep`).

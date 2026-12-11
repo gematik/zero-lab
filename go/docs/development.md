@@ -63,7 +63,7 @@ has the architecture). Go keeps the servers and relying parties, and the ePA cli
 
 | Status | Modules | Notes |
 | --- | --- | --- |
-| Active | `pdp`, `pep`, `pep/proxy`, `zaddy`, `kv`, `nonce`, `dpop`, `openid`, `oidf`, `idpd`, `epa`, `metsubushi`, `tipki`, `brainpool`, `pkcs12` | `pkcs12` is held to the same specification as Rust's `ti-pkcs12` (`spec/pkcs12`); `idpd` serves the servers' relying-party role only; `epa` gets its SMC-B identity, the IDP-Dienst flow and the VAU certificate checks from the Rust `ti` (below) |
+| Active | `pdp`, `pep`, `pep/proxy`, `zaddy`, `kv`, `nonce`, `dpop`, `openid`, `oidf`, `idpd`, `epa`, `metsubushi`, `tipki`, `brainpool`, `pkcs12`, `hcsl` | `pkcs12` is held to the same specification as Rust's `ti-pkcs12` (`spec/pkcs12`); `idpd` serves the servers' relying-party role only; `epa` gets its SMC-B identity, the IDP-Dienst flow and the VAU certificate checks from the Rust `ti` (below) |
 | Archived | `gempki` (`go/gempki/v0.23.1`), `ti` (`go/ti/v0.23.4`), `kon` (`go/kon/v0.21.4`), `asl` (`go/asl/v0.0.2`), `libzero` (`go/libzero/v0.1.0`) | removed from the workspace; the tag keeps each `go get`-able; `ti-pki`, the Rust `ti` and `ti-connector-client` replace the first three |
 
 ## Known compromises
@@ -232,6 +232,7 @@ git checkout go/epa/v0.20.3
 | `push-tags` | Push all local tags to origin |
 | `sync [REF=…]` | Repin in-repo requires to a branch/commit/tag tip |
 | `tidy` | `go mod tidy` per module (no version changes) |
+| `fuzz [seconds]` | Every `Fuzz…` target of every module, or of `GO_MODULES`, for `seconds` each (default 10); fails on a crash. A short run before a release, long runs after a parser changes |
 | `upgrade` | `go get -u ./...` + tidy per module (deliberate dependency upgrade) |
 | `docker-build-<cmd>` / `docker-push-<cmd>` | Build / build+push the command's Docker image |
 | `update-roots` | Refresh the embedded TSL root certificates |
