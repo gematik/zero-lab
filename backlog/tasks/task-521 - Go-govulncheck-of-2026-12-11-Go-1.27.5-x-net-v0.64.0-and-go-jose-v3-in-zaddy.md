@@ -3,9 +3,10 @@ id: TASK-521
 title: >-
   Go: govulncheck of 2026-12-11, Go 1.27.5, x/net v0.64.0 and go-jose v3 in
   zaddy
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-11 14:21'
+updated_date: '2026-12-11 15:22'
 labels:
   - go
   - security

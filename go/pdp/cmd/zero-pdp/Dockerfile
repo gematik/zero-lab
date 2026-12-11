@@ -1,4 +1,4 @@
-FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
+FROM golang:1.27-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 ARG VERSION=dev
 # GO_TAGS is empty for production. Set GO_TAGS=mockidp to bake in the co-hosted non-prod mock OpenID Provider
 # (the e2e harness does this); production images leave it empty so the mock is not compiled at all.
