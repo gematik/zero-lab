@@ -2,7 +2,7 @@
 # released Rust `ti` it drives: the SMC-B identity, the IDP-Dienst flow and the VAU certificate
 # checks live there.
 
-FROM golang:1.27-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
+FROM golang:1.27-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 ARG VERSION=dev
 WORKDIR /src
 COPY . ./

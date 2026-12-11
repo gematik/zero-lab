@@ -23,6 +23,10 @@
 // httptest TLS server, so that a relying party built on package oidf logs in end to end without the network. It is
 // for tests only; not for production builds (`just mod-check` refuses a non-test package that imports it).
 //
+// [Standalone] is the same federation behind the caller's own TLS server under a public https URL of a host name,
+// with [WithOnDemandOnboarding] for relying parties that run apart from it. The command cmd/oidftest-server serves
+// it so, as the TEST-ONLY image zero-oidftest of a test cluster.
+//
 // The master is at the server's root, the IDP at "/idp" below it:
 //
 //	/.well-known/openid-federation       the master's entity statement
@@ -45,6 +49,7 @@
 package oidftest
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -56,9 +61,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -76,17 +83,30 @@ const (
 	masterKID        = "fedmaster-sig"
 )
 
-// Federation is a federation master and one sektoral IDP on one httptest TLS server. It is safe for concurrent use.
+// Federation is a federation master and one sektoral IDP: on one httptest TLS server when made by [New], or
+// behind the caller's server when made by [Standalone]. It is safe for concurrent use.
 type Federation struct {
-	t      testing.TB
-	server *httptest.Server
-	clock  func() time.Time
-	master crypto.Signer
-	idp    *IDP
+	tb      testing.TB
+	report  reporter
+	server  *httptest.Server
+	client  *http.Client
+	handler http.Handler
+	url     string
+	clock   func() time.Time
+	master  crypto.Signer
+	idp     *IDP
+	onboard *onboarding
 
 	mu             sync.Mutex
 	requests       map[string]int
 	relyingParties map[string]*relyingParty
+}
+
+// reporter is where a federation reports what goes wrong inside a request: the test, or a standalone
+// federation's logger.
+type reporter interface {
+	Errorf(format string, args ...any)
+	Logf(format string, args ...any)
 }
 
 // relyingParty is a relying party the master onboarded: the federation keys its statement named then, and where its
@@ -100,7 +120,8 @@ type relyingParty struct {
 type Option func(*options)
 
 type options struct {
-	clock func() time.Time
+	clock   func() time.Time
+	onboard *onboarding
 }
 
 // WithClock sets the time documents and ID tokens are issued at, and request_uri and code expire by; the default is
@@ -111,44 +132,140 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+// WithOnDemandOnboarding makes the master onboard each relying party of entityIDs the first time the master or the
+// IDP is asked about it, as [Federation.Register] does, with its entity configuration fetched through client from
+// its /.well-known/openid-federation; the IDP fetches it there again whenever it needs the statement. A fetch that
+// fails is tried again at the next request. It is for a federation whose relying parties run apart from it, as
+// one started with [Standalone] in a cluster.
+func WithOnDemandOnboarding(client *http.Client, entityIDs ...string) Option {
+	return func(o *options) {
+		o.onboard = &onboarding{client: client, entityIDs: slices.Clone(entityIDs)}
+	}
+}
+
 // New starts the federation on a TLS server that asks for, but does not require, a client certificate: the master
 // ignores it, the IDP's PAR and token endpoints require it. The server is closed when the test ends.
 func New(t testing.TB, opts ...Option) *Federation {
 	t.Helper()
+	o := collect(opts)
+	f, err := newFederation(t, o, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.tb = t
+	f.server = httptest.NewUnstartedServer(f.handler)
+	f.server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequestClientCert}
+	f.server.StartTLS()
+	t.Cleanup(f.server.Close)
+	f.url = f.server.URL
+	f.client = f.server.Client()
+	return f
+}
+
+// StandaloneConfig is what a federation outside a test is told.
+type StandaloneConfig struct {
+	// PublicURL is the master's entity identifier, https with a host and no path; every entity identifier and
+	// endpoint is below it, the IDP's at PublicURL + "/idp". It is where relying parties reach the caller's server.
+	// A host name, not an IP address, for a relying party whose client verifies under go/egress's web profile,
+	// which has no reference identity for an address (TLSV-024).
+	PublicURL string
+	// MasterKey signs the master's statements; relying parties are configured with its public key as their trust
+	// anchor. Nil: a P-256 key generated now, which ends with the process.
+	MasterKey crypto.Signer
+	// Logger hears each refusal of the IDP and each error inside a request. Nil: nothing is logged.
+	Logger *slog.Logger
+	// Client is the user agent of [Federation.Authorize] and what [Federation.Client] returns. Nil: one with
+	// the system's roots.
+	Client *http.Client
+}
+
+// Standalone is a federation outside a test: the caller serves [Federation.Handler] over TLS under
+// config.PublicURL, asking for a client certificate as [New] does (tls.RequestClientCert). Every key but a given
+// MasterKey is generated now and stays in memory.
+func Standalone(config StandaloneConfig, opts ...Option) (*Federation, error) {
+	public, err := url.Parse(config.PublicURL)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("oidftest: the public URL: %w", err)
+	case public.Scheme != "https" || public.Hostname() == "" || public.User != nil:
+		return nil, errors.New("oidftest: the public URL is https with a host")
+	case public.Path != "" || public.RawQuery != "" || public.Fragment != "":
+		return nil, errors.New("oidftest: the public URL has no path, query or fragment")
+	}
+	logger := config.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	f, err := newFederation(logReporter{logger}, collect(opts), config.MasterKey)
+	if err != nil {
+		return nil, err
+	}
+	f.url = public.String()
+	f.client = config.Client
+	if f.client == nil {
+		f.client = &http.Client{Timeout: 30 * time.Second}
+	}
+	return f, nil
+}
+
+func collect(opts []Option) *options {
 	o := &options{clock: time.Now}
 	for _, opt := range opts {
 		opt(o)
 	}
+	return o
+}
+
+func newFederation(report reporter, o *options, master crypto.Signer) (*Federation, error) {
+	if master == nil {
+		key, err := newKey()
+		if err != nil {
+			return nil, err
+		}
+		master = key
+	}
 	f := &Federation{
-		t:              t,
+		report:         report,
 		clock:          o.clock,
-		master:         newKey(t),
+		master:         master,
+		onboard:        o.onboard,
 		requests:       make(map[string]int),
 		relyingParties: make(map[string]*relyingParty),
 	}
-	f.idp = newIDP(t, f)
-
+	idp, err := newIDP(f)
+	if err != nil {
+		return nil, err
+	}
+	f.idp = idp
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-federation", f.serveMasterStatement)
 	mux.HandleFunc("GET /fetch", f.serveFetch)
 	mux.HandleFunc("GET /idp-list", f.serveIdpList)
 	f.idp.routes(mux)
+	f.handler = f.counted(mux)
+	return f, nil
+}
 
-	f.server = httptest.NewUnstartedServer(f.counted(mux))
-	f.server.TLS = &tls.Config{MinVersion: tls.VersionTLS12, ClientAuth: tls.RequestClientCert}
-	f.server.StartTLS()
-	t.Cleanup(f.server.Close)
-	return f
+// logReporter reports to a standalone federation's logger.
+type logReporter struct {
+	logger *slog.Logger
+}
+
+func (r logReporter) Errorf(format string, args ...any) {
+	r.logger.Error(fmt.Sprintf(format, args...))
+}
+
+func (r logReporter) Logf(format string, args ...any) {
+	r.logger.Info(fmt.Sprintf(format, args...))
 }
 
 // newKey generates a P-256 key that stays in memory and signs through crypto.Signer.
-func newKey(t testing.TB) crypto.Signer {
-	t.Helper()
+func newKey() (crypto.Signer, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		t.Fatal(err)
+		return nil, fmt.Errorf("oidftest: a key: %w", err)
 	}
-	return key
+	return key, nil
 }
 
 // counted counts the requests by path, for Requests.
@@ -161,9 +278,14 @@ func (f *Federation) counted(next http.Handler) http.Handler {
 	})
 }
 
-// MasterURL is the master's entity identifier, the server's URL.
+// Handler serves the master and the IDP at the paths of the package documentation.
+func (f *Federation) Handler() http.Handler {
+	return f.handler
+}
+
+// MasterURL is the master's entity identifier: the server's URL, or a standalone federation's public URL.
 func (f *Federation) MasterURL() string {
-	return f.server.URL
+	return f.url
 }
 
 // TrustAnchor is the master's public signing key, with kid, use and alg, as a relying party configures it.
@@ -171,10 +293,11 @@ func (f *Federation) TrustAnchor() *jose.JSONWebKeySet {
 	return publicKeySet(f.master, masterKID)
 }
 
-// Client trusts the server's certificate and presents none. A relying party takes it as its base client and layers
-// its client certificate onto a copy for PAR and token requests.
+// Client trusts the server's certificate and presents none; a standalone federation's is the one it was given. A
+// relying party takes it as its base client and layers its client certificate onto a copy for PAR and token
+// requests.
 func (f *Federation) Client() *http.Client {
-	return f.server.Client()
+	return f.client
 }
 
 // IDP is the federation's sektoral IDP.
@@ -190,39 +313,64 @@ func (f *Federation) Requests(path string) int {
 	return f.requests[path]
 }
 
-// RegisterRelyingParty onboards the relying party entityID, as the master's registration does. The master takes the
-// federation keys from the statement statement returns now, which has to be self-signed with one of them and name
-// entityID as iss and sub: trust on onboarding. Later the IDP calls statement whenever it needs the relying party's
-// statement, verifies it with the keys taken now, and reads its keys and metadata from it. The master does not
-// fetch anything over the network. It fails the test if the statement does not verify.
+// RegisterRelyingParty is [Federation.Register] in a test: it fails the test if the statement does not verify.
 func (f *Federation) RegisterRelyingParty(entityID string, statement func() ([]byte, error)) {
-	f.t.Helper()
+	if f.tb == nil {
+		if err := f.Register(entityID, statement); err != nil {
+			f.report.Errorf("%v", err)
+		}
+		return
+	}
+	f.tb.Helper()
+	if err := f.Register(entityID, statement); err != nil {
+		f.tb.Fatal(err)
+	}
+}
+
+// Register onboards the relying party entityID, as the master's registration does. The master takes the federation
+// keys from the statement statement returns now, which has to be self-signed with one of them and name entityID as
+// iss and sub: trust on onboarding. Later the IDP calls statement whenever it needs the relying party's statement,
+// verifies it with the keys taken now, and reads its keys and metadata from it. The master does not fetch anything
+// over the network.
+func (f *Federation) Register(entityID string, statement func() ([]byte, error)) error {
 	signed, err := statement()
 	if err != nil {
-		f.t.Fatalf("oidftest: the statement of %s: %v", entityID, err)
+		return fmt.Errorf("oidftest: the statement of %s: %w", entityID, err)
 	}
+	signed = bytes.TrimSpace(signed)
 	keys, err := selfSignedKeys(signed)
 	if err != nil {
-		f.t.Fatalf("oidftest: the statement of %s: %v", entityID, err)
+		return fmt.Errorf("oidftest: the statement of %s: %w", entityID, err)
 	}
 	payload, err := openid.VerifyJWS(signed, keys, openid.VerifyOptions{})
 	if err != nil {
-		f.t.Fatalf("oidftest: the statement of %s is not self-signed: %v", entityID, err)
+		return fmt.Errorf("oidftest: the statement of %s is not self-signed: %w", entityID, err)
 	}
 	parsed, err := parseRelyingPartyStatement(payload)
 	if err != nil {
-		f.t.Fatalf("oidftest: the statement of %s: %v", entityID, err)
+		return fmt.Errorf("oidftest: the statement of %s: %w", entityID, err)
 	}
 	if parsed.Issuer != entityID || parsed.Subject != entityID {
-		f.t.Fatalf("oidftest: the statement of %s names another iss or sub", entityID)
+		return fmt.Errorf("oidftest: the statement of %s names another iss or sub", entityID)
 	}
 	f.mu.Lock()
 	f.relyingParties[entityID] = &relyingParty{keys: keys, statement: statement}
 	f.mu.Unlock()
+	return nil
 }
 
-// registered is the relying party onboarded as entityID, or nil.
+// registered is the relying party onboarded as entityID, onboarded now if WithOnDemandOnboarding lists it, or nil.
 func (f *Federation) registered(entityID string) *relyingParty {
+	f.mu.Lock()
+	rp := f.relyingParties[entityID]
+	f.mu.Unlock()
+	if rp != nil || f.onboard == nil || !slices.Contains(f.onboard.entityIDs, entityID) {
+		return rp
+	}
+	if err := f.Register(entityID, f.onboard.statement(entityID)); err != nil {
+		f.report.Logf("oidftest: onboarding %s: %v", entityID, err)
+		return nil
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.relyingParties[entityID]
@@ -312,7 +460,7 @@ func publicKeySet(key crypto.Signer, kid string) *jose.JSONWebKeySet {
 // serveDocument answers with a signed document, or fails the request when signing failed.
 func (f *Federation) serveDocument(w http.ResponseWriter, contentType string, signed []byte, err error) {
 	if err != nil {
-		f.t.Errorf("oidftest: signing a document: %v", err)
+		f.report.Errorf("oidftest: signing a document: %v", err)
 		http.Error(w, "signing failed", http.StatusInternalServerError)
 		return
 	}

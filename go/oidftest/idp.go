@@ -37,7 +37,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -102,7 +101,6 @@ var scopeClaims = map[string][]string{
 // IDP is the federation's sektoral IDP. Its knobs are safe for concurrent use and hold for every login after them,
 // except ExpireIDToken, which holds for the next token only.
 type IDP struct {
-	t   testing.TB
 	fed *Federation
 	// entity signs the IDP's entity statement and signed JWKS.
 	entity crypto.Signer
@@ -140,12 +138,19 @@ type grant struct {
 	expires  time.Time
 }
 
-func newIDP(t testing.TB, fed *Federation) *IDP {
+func newIDP(fed *Federation) (*IDP, error) {
+	entity, err := newKey()
+	if err != nil {
+		return nil, err
+	}
+	signing, err := newKey()
+	if err != nil {
+		return nil, err
+	}
 	return &IDP{
-		t:       t,
 		fed:     fed,
-		entity:  newKey(t),
-		signing: []signingKey{{key: newKey(t), kid: "idp-token-sig-1"}},
+		entity:  entity,
+		signing: []signingKey{{key: signing, kid: "idp-token-sig-1"}},
 		user:    DefaultUser,
 		acr:     DefaultACR,
 		amr:     []string{DefaultAMR},
@@ -153,7 +158,7 @@ func newIDP(t testing.TB, fed *Federation) *IDP {
 		listed:  true,
 		pushed:  make(map[string]*pushedRequest),
 		codes:   make(map[string]*grant),
-	}
+	}, nil
 }
 
 func (i *IDP) routes(mux *http.ServeMux) {
@@ -202,7 +207,11 @@ func (i *IDP) IssueVersion(version string) {
 // ID tokens are signed with it from now on. A relying party that kept the earlier JWKS has to refetch it
 // (gemSpec_IDP_FD A_22861).
 func (i *IDP) RotateKey() {
-	key := newKey(i.t)
+	key, err := newKey()
+	if err != nil {
+		i.fed.report.Errorf("oidftest: a new ID token key: %v", err)
+		return
+	}
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.signing = append(i.signing, signingKey{key: key, kid: fmt.Sprintf("idp-token-sig-%d", len(i.signing)+1)})
@@ -252,7 +261,7 @@ func (i *IDP) refuse(w http.ResponseWriter, status int, code, description string
 	i.mu.Lock()
 	i.lastError = code + ": " + description
 	i.mu.Unlock()
-	i.t.Logf("oidftest: the IDP refused: %s: %s", code, description)
+	i.fed.report.Logf("oidftest: the IDP refused: %s: %s", code, description)
 	writeError(w, status, code, description)
 }
 
@@ -589,7 +598,7 @@ func (i *IDP) serveToken(w http.ResponseWriter, r *http.Request) {
 	}
 	idToken, err := i.idToken(issued, registered, now)
 	if err != nil {
-		i.t.Errorf("oidftest: issuing the ID token: %v", err)
+		i.fed.report.Errorf("oidftest: issuing the ID token: %v", err)
 		http.Error(w, "issuing failed", http.StatusInternalServerError)
 		return
 	}

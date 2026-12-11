@@ -167,8 +167,10 @@ mod-check: (_each_check "go mod tidy -diff && go mod verify")
     if grep -q '^require' hsm/go.mod; then echo "go/hsm requires a module"; fail=1; fi
     # Test federations and fakes are test code: no package a module builds imports one, so none
     # is compiled into an image (servers.md rule 17). Deps is what a package compiles, tests left out.
+    # The one exception, the maintainer's (2026-12-11): oidftest's own command, the TEST-ONLY image
+    # zero-oidftest for test clusters (TASK-520), a main package nothing can import.
     for dir in $(find . -name go.mod -exec dirname {} \; | sort); do
-        found=$(cd "$dir" && go list -f '{{{{.ImportPath}}: {{{{join .Deps " "}}' ./... | grep -vE '/(oidftest|epatest|kvtest): ' | grep -E '/(oidftest|epatest|kvtest)( |$)' | cut -d: -f1)
+        found=$(cd "$dir" && go list -f '{{{{.ImportPath}}: {{{{join .Deps " "}}' ./... | grep -vE '/(oidftest|epatest|kvtest): ' | grep -vE '/go/oidftest/cmd/oidftest-server: ' | grep -E '/(oidftest|epatest|kvtest)( |$)' | cut -d: -f1)
         if [ -n "$found" ]; then echo "$dir compiles a test package into: $found"; fail=1; fi
     done
     exit $fail
@@ -334,7 +336,7 @@ changed:
         elif [ -n "$(git log --oneline "$latest"..HEAD -- "$dir")" ]; then echo "$dir: changed since $latest"; fi
     done
 
-# --- Images: epa, pdp, pep, caddy, metsubushi ---
+# --- Images: epa, pdp, pep, caddy, metsubushi, oidftest (TEST-ONLY) ---
 
 # (internal) A module's plain version from its latest tag, else "dev". zero-epa sends it in the
 # x-useragent header, which the ePA aggregators validate, so it must stay strictly SemVer.
@@ -413,6 +415,7 @@ _image name:
         pep) echo pep/proxy zero-pep-proxy pep/proxy/cmd/zero-pep-proxy/Dockerfile ;;
         caddy) echo zaddy zero-caddy zaddy/cmd/zero-caddy/Dockerfile ;;
         metsubushi) echo metsubushi metsubushi metsubushi/Dockerfile ;;
+        oidftest) echo oidftest zero-oidftest oidftest/cmd/oidftest-server/Dockerfile ;;
         *) echo "unknown image {{name}}" >&2; exit 1 ;;
     esac
 
