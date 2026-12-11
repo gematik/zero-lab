@@ -1,10 +1,10 @@
 ---
 id: TASK-510
 title: 'httpguard: the client''s address behind trusted proxies, and RFC 7239 Forwarded'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05 20:28'
-updated_date: '2026-12-06 10:50'
+updated_date: '2026-12-11 17:44'
 labels: []
 dependencies: []
 ordinal: 508000
@@ -38,4 +38,6 @@ Also wanted by zeta-pep-proxy-go: writing the proxy's own Forwarded element (for
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-06: zeta-authserver-go and zeta-pep-proxy-go wait for this for 3.0.0-alpha.2. Model: zeta-authserver-go api/proxy.go (read from the right past the trusted proxies; headers that disagree are believed in neither; its TASK-282).
+
+2026-12-11: AC1 to AC3 built on branch feat/httpguard-client-address; AC4 is zeta-authserver's own session.
 <!-- SECTION:NOTES:END -->
