@@ -4,9 +4,9 @@ go 1.27.0
 
 require (
 	github.com/fxamacker/cbor/v2 v2.10.0
-	github.com/gematik/zero-lab/go/egress v0.3.0
+	github.com/gematik/zero-lab/go/egress v0.3.1
 	github.com/gematik/zero-lab/go/httpguard v0.2.0
-	github.com/gematik/zero-lab/go/tipki v0.38.0
+	github.com/gematik/zero-lab/go/tipki v0.38.1-0.20261211163617-d480992900c4
 	github.com/joho/godotenv v1.5.1
 	github.com/spf13/cobra v1.10.2
 	go.yaml.in/yaml/v3 v3.0.6
@@ -14,7 +14,7 @@ require (
 )
 
 require (
-	github.com/gematik/zero-lab/go/brainpool v1.4.1 // indirect
+	github.com/gematik/zero-lab/go/brainpool v1.4.2 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/spf13/pflag v1.1.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect

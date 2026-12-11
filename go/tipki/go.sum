@@ -1,4 +1,4 @@
-github.com/gematik/zero-lab/go/brainpool v1.4.1 h1:JICIWCZhxO+S/1LS0CyFUPZjQj0djgWfuDptiz7smL4=
-github.com/gematik/zero-lab/go/brainpool v1.4.1/go.mod h1:Xnlw3vNWuuX7zZEGAYS9JOAuQPd/iNz0QVl8y/91Q7g=
+github.com/gematik/zero-lab/go/brainpool v1.4.2 h1:9iBuzXxzahurBEDFbys38Mp1GtL+5UIEhWVmcUPC2mU=
+github.com/gematik/zero-lab/go/brainpool v1.4.2/go.mod h1:AzCvcNdZNTbGDmzklUcy1azKLN9Dg5NF5OibKawfp9w=
 golang.org/x/crypto v0.61.0 h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=
 golang.org/x/crypto v0.61.0/go.mod h1:TGXmdml0XUWQoOrnHpTCpkjJrNiVRC+uPNmK7V7E5Zs=
