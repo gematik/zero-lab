@@ -3,10 +3,10 @@ id: TASK-508
 title: >-
   go/hcsl: gematik's Hash based Certificate Status List (gemF_HCSL 1.0.0) as a
   module
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-05 19:55'
-updated_date: '2026-12-06 10:50'
+updated_date: '2026-12-11 16:48'
 labels: []
 dependencies: []
 ordinal: 506000
@@ -28,4 +28,6 @@ zeta-authserver-go/hcsl and its copy in zeta-pep-proxy-go/hcsl are the format al
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-06: zeta-authserver-go and zeta-pep-proxy-go wait for this for 3.0.0-alpha.2. Source: zeta-authserver-go/hcsl (copied into zeta-pep-proxy-go/hcsl); consumers: authserver TASK-280, proxy TASK-42.
+
+2026-12-11: AC1 built on branch feat/go-hcsl; AC2 is done in zeta-authserver and zeta-pep-proxy by their own sessions.
 <!-- SECTION:NOTES:END -->
