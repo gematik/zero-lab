@@ -4,7 +4,7 @@ title: 'httpguard: the client''s address behind trusted proxies, and RFC 7239 Fo
 status: In Progress
 assignee: []
 created_date: '2026-12-05 20:28'
-updated_date: '2026-12-11 17:44'
+updated_date: '2026-12-11 20:30'
 labels: []
 dependencies: []
 ordinal: 508000
@@ -28,9 +28,9 @@ Also wanted by zeta-pep-proxy-go: writing the proxy's own Forwarded element (for
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The client's address of a request and a list of trusted proxies, read from the right, with a fuzz target; a list a client began changes nothing
-- [ ] #2 Headers that disagree give the peer, and the caller learns of it and of a likely missing proxy
-- [ ] #3 Appending the proxy's own Forwarded element with existing elements unchanged
+- [x] #1 The client's address of a request and a list of trusted proxies, read from the right, with a fuzz target; a list a client began changes nothing
+- [x] #2 Headers that disagree give the peer, and the caller learns of it and of a likely missing proxy
+- [x] #3 Appending the proxy's own Forwarded element with existing elements unchanged
 - [ ] #4 zeta-authserver-go uses it in place of api/proxy.go, with its tests unchanged
 <!-- AC:END -->
 
@@ -40,4 +40,6 @@ Also wanted by zeta-pep-proxy-go: writing the proxy's own Forwarded element (for
 2026-12-06: zeta-authserver-go and zeta-pep-proxy-go wait for this for 3.0.0-alpha.2. Model: zeta-authserver-go api/proxy.go (read from the right past the trusted proxies; headers that disagree are believed in neither; its TASK-282).
 
 2026-12-11: AC1 to AC3 built on branch feat/httpguard-client-address; AC4 is zeta-authserver's own session.
+
+Merged to main and tagged go/httpguard/v0.3.0 on 2026-12-11. AC1-AC3 met in go/httpguard: Proxies, Client (HeadersDisagree, MissingProxy) and AppendForwarded, tests named after A_28440, A_28828, A_28439 and RFC 7239 8.1, fuzz targets FuzzClient and FuzzAppendForwarded. path.go and request.go merged into httpguard.go with the API unchanged; FuzzHasPrefix and FuzzValue dropped as they are no parsers. AC4 is for the zeta-authserver session.
 <!-- SECTION:NOTES:END -->

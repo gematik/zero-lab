@@ -1,5 +1,23 @@
 # Release Notes
 
+# Release go/httpguard v0.3.0
+
+### added
+- `Proxies`, read by `ParseProxies`, names the trusted proxies. `Client` finds the client's address behind
+  them: it reads `Forwarded` and `X-Forwarded-For` from the right and takes the nearest address that is no
+  trusted proxy; what a client wrote itself is not read (A_28440, RFC 7239 section 8.1). When the headers
+  disagree it gives the peer and says so in `HeadersDisagree`; `MissingProxy` names a trusted proxy that
+  added nothing (A_28828). At most 32 entries per header are read (TASK-510).
+- `AppendForwarded` appends the proxy's own `Forwarded` element and keeps the others (A_28439).
+- Fuzz targets `FuzzClient` and `FuzzAppendForwarded`.
+
+### changed
+- `path.go` and `request.go` become `httpguard.go`. The API is unchanged. The fuzz targets of `HasPrefix`
+  and `Value` are gone, as neither is a parser; table tests keep both.
+
+Verified: `just check` in go/ is green but for the known go-jose v3 finding in zaddy (TASK-522);
+`just fuzz 30` passed over the five targets of the module and `go test -race` passed.
+
 # Release go/hcsl v0.1.0
 
 ### added
