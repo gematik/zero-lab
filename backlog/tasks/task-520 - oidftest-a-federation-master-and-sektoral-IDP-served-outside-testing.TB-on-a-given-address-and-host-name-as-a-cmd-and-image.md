@@ -3,10 +3,10 @@ id: TASK-520
 title: >-
   oidftest: a federation master and sektoral IDP served outside testing.TB, on a
   given address and host name, as a cmd and image
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-06 16:09'
-updated_date: '2026-12-11 15:19'
+updated_date: '2026-12-11 15:40'
 labels:
   - oidf
   - oidftest
@@ -26,8 +26,8 @@ go/oidftest v0.1.0 serves its federation master and sektoral IDP only through Ne
 - [x] #1 oidftest can be started without testing.TB on a given listen address with a given public base URL, every entity id and endpoint under it
 - [x] #2 The server certificate names the host as a DNS name, is issued by a CA the caller gives or one generated at start, and that CA is written out in PEM
 - [x] #3 go/egress under the web profile connects to it with that CA as its roots (a test proves it)
-- [ ] #4 A cmd serves the master and the IDP from its environment, with an image, all material marked TEST-ONLY and no private key in the repository
-- [ ] #5 Tagged; README, ReleaseNotes and the AGENTS.md row follow
+- [x] #4 A cmd serves the master and the IDP from its environment, with an image, all material marked TEST-ONLY and no private key in the repository
+- [x] #5 Tagged; README, ReleaseNotes and the AGENTS.md row follow
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -43,3 +43,9 @@ go/oidftest v0.1.0 serves its federation master and sektoral IDP only through Ne
 
 2026-12-11: the maintainer finds refusing IP addresses too strict: an IP public URL is taken, the issued certificate names it as an iPAddress, the start warns that go/egress's web profile cannot reach it (TLSV-024). Tested both ways.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+oidftest runs outside testing.TB: Standalone on the caller's TLS server under a public https URL (a host name, or an IP address for clients that verify one), Register, WithOnDemandOnboarding; cmd/oidftest-server and the TEST-ONLY image zero-oidftest with OIDFTEST_*, a server certificate from the deployment or issued by a given or generated CA and written out with the trust anchor. A relying party of go/oidf over go/egress's web profile logs in through it. mod-check excepts this one command. Tagged go/oidftest/v0.2.0.
+<!-- SECTION:FINAL_SUMMARY:END -->

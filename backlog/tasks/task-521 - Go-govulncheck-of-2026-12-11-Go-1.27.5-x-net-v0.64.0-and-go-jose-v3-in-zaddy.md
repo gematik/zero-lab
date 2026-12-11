@@ -3,10 +3,10 @@ id: TASK-521
 title: >-
   Go: govulncheck of 2026-12-11, Go 1.27.5, x/net v0.64.0 and go-jose v3 in
   zaddy
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11 14:21'
-updated_date: '2026-12-11 15:36'
+updated_date: '2026-12-11 15:40'
 labels:
   - go
   - security
@@ -34,3 +34,9 @@ just check in go/ fails at govulncheck since 2026-12-11, found under TASK-520 an
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-11: toolchain go1.27.5 (brew), the six golang:1.27-trixie pins at sha256:0927a69e (1.27.5), zaddy x/net v0.64.0 and x/crypto v0.60.0; govulncheck clean in 21 of 22 modules. go-jose v3 in zaddy has no fix: the maintainer waits for Caddy upstream, TASK-522.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Go 1.27.5 locally and in every golang base image pin; zaddy on x/net v0.64.0. govulncheck clean but for go-jose v3 in zaddy, which has no fix and waits on Caddy (TASK-522), merged with that known exception by the maintainer's decision.
+<!-- SECTION:FINAL_SUMMARY:END -->
