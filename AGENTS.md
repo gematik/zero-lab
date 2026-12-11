@@ -38,7 +38,7 @@ Every unit of both workspaces has one row below; `just check` fails when one is 
 | OpenID Connect login; relying party of the TI's OpenID Federation | | `openid`, `oidf` |
 | DPoP proofs, for clients and servers (RFC 9449) | | `dpop` |
 | Enforce access tokens, DPoP and sessions in front of an HTTP resource | | `pep`, `zaddy` (Caddy), `pep/proxy` |
-| Check an HTTP request before a server's logic sees it | | `httpguard` |
+| Check an HTTP request before a server's logic sees it; the client's address behind proxies, `Forwarded` | | `httpguard` |
 | Outbound connections of a server to the internet | | `egress` |
 | Shared state of a server's replicas: sessions, replay detection, revocations, events between replicas | | `kv` with `kv/postgres` or `kv/mariadb` |
 | Nonces that need no store | | `nonce` |
@@ -85,7 +85,7 @@ file its row names.
 | [`go/pkcs12`](go/pkcs12) | library | PKCS#12 encoding and decoding; `legacy` reads BER and the old encryption schemes | | [README](go/pkcs12/README.md) |
 | [`go/tipki`](go/tipki) | library | The TI's PKI in Go: certificate types and profiles, trust bundles read and written (`bundlefile`, `fetch`), OIDs (`oid`), TLS verification under the `ti` profile (`titls`) | brainpool | [README](go/tipki/README.md) |
 | [`go/egress`](go/egress) | library | A server's connections to the internet: the `web` TLS profile and the egress client (https only) | | `doc.go` |
-| [`go/httpguard`](go/httpguard) | library | The request checks every server runs first: path, single parameters, Host; standard library only | | `path.go` |
+| [`go/httpguard`](go/httpguard) | library | The request checks every server runs first: path, single parameters, Host; the client's address behind trusted proxies (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, read from the right) and the proxy's own `Forwarded` element; standard library only | | [README](go/httpguard/README.md) |
 | [`go/hcsl`](go/hcsl) | library | gematik's Hash based Certificate Status List (gemF_HCSL 1.0.0), the format alone: the negative list (`hnl1`) made, signed, verified and read (`New`, `Sign`, `Verify`, `Parse`), the delta between two lists (`Delta`, `Apply`), the names of the files; no I/O, no clock, standard library only; neither the positive list nor the CBOR documents | | [README](go/hcsl/README.md), [traceability](go/hcsl/TRACEABILITY.md) |
 | [`go/hsm`](go/hsm) | library | Client of gematik's HSM proxy interface (A_28829) in its HTTP mapping, as ti-hsm-pkcs11-sidecar of rust/ti-hsm-sidecar serves it: `Wrap`/`Unwrap` in the shapes of kv's `Wrapper`/`Unwrapper`, `Signer` a `crypto.Signer` with verified signatures, `Health`; Unix socket, or the caller's `*http.Client` for TLS, mTLS and accepted plaintext (rule 29); net/http and encoding/json/v2 only, no requirement | | `hsm.go`, `signer.go` |
 | [`go/kv`](go/kv) | library | Key/value store with TTLs behind one interface, in memory; transactions (`Transactor`) and an ordered feed of events per topic (`Feed`); two classes of records, durable and ephemeral (`Durability`); sealed records and events; keychain entries wrapped by any key service (`Wrapper`, `Extend`); `revoked` sets; `schema` (numbered schema steps, the version check) and `kvtest` (the contract tests of a backend); no requirement outside the standard library | | [guide for hosts](go/kv/docs/hosts.md), `kv.go` |

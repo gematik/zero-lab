@@ -176,6 +176,9 @@ The [server rules](../../docs/design/servers.md), in Go terms:
     a match; a route prefix matches on a segment boundary only (`httpguard.HasPrefix`).
   - `url.Values` read through `httpguard.Value`, which refuses a repeated key.
   - `Host` checked against the configured names (`httpguard.Host`).
+  - Proxy headers (rule 1) read through `httpguard.Proxies.Client`, from configured proxies
+    only and from the right; a proxy adds its `Forwarded` element with
+    `httpguard.AppendForwarded`.
   - `encoding/json/v2` only; no module imports `encoding/json`, except `go/pdp`, which
     zeta-pdp-go replaces and which is frozen on v1 (decision-19). Its defaults refuse a
     member named twice and invalid UTF-8, and match names exactly, where v1 keeps the last
