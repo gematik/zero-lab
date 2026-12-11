@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-11 14:21'
-updated_date: '2026-12-11 15:22'
+updated_date: '2026-12-11 15:36'
 labels:
   - go
   - security
@@ -24,7 +24,13 @@ just check in go/ fails at govulncheck since 2026-12-11, found under TASK-520 an
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 govulncheck is clean in every Go module, or a finding without a fix is judged and recorded with the maintainer's decision
-- [ ] #2 The local toolchain and every golang base image pin are at go1.27.5 (just images-current)
-- [ ] #3 zaddy on golang.org/x/net v0.64.0 or later
+- [x] #1 govulncheck is clean in every Go module, or a finding without a fix is judged and recorded with the maintainer's decision
+- [x] #2 The local toolchain and every golang base image pin are at go1.27.5 (just images-current)
+- [x] #3 zaddy on golang.org/x/net v0.64.0 or later
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-11: toolchain go1.27.5 (brew), the six golang:1.27-trixie pins at sha256:0927a69e (1.27.5), zaddy x/net v0.64.0 and x/crypto v0.60.0; govulncheck clean in 21 of 22 modules. go-jose v3 in zaddy has no fix: the maintainer waits for Caddy upstream, TASK-522.
+<!-- SECTION:NOTES:END -->
