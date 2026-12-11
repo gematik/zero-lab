@@ -1,5 +1,25 @@
 # Release Notes
 
+# Release go/hcsl v0.1.0
+
+### added
+- A new module for gematik's Hash based Certificate Status List, gemF_HCSL 1.0.0. It covers the format alone,
+  uses the standard library only and does no I/O (TASK-508).
+- The negative list (`hnl1`): `New` makes it, `Sign` signs it with ECDSA on P-256, an HSM's key included,
+  `Parse` reads it and `Verify` checks both signatures, over header and body and over header and the root over
+  neighbours. `Contains` answers for a shortened hash. It answers true on what is no list, so a certificate
+  counts as revoked (A_28958).
+- The delta between two lists: `Delta` makes it and `Apply` applies it, refusing a delta of another list.
+  `Name` and `DeltaName` give the names of the files.
+- `TRACEABILITY.md` lists all 36 requirements of gemF_HCSL 1.0.0. The module keeps 10, each proved by a test
+  named after it; the other 26 are listed with the reason, among them the positive list (`hpl1`), the CBOR
+  documents, the issuer's schedule and the client's fetching and clock. `TestTraceability` keeps the table and
+  the tests in step. The fuzz targets are `FuzzParse` and `FuzzApply`.
+- go/ gains `just fuzz [seconds]`, which runs every fuzz target of every module, or of `GO_MODULES`.
+
+Verified: `just check` in go/ is green but for the known go-jose v3 finding in zaddy (TASK-522), and
+`just fuzz 5` passed over all 82 targets. The module has no gated suite.
+
 # Release 2026-12-11: go/brainpool v1.4.2, go/egress v0.3.1, go/pkcs12 v1.0.0-rc.6, go/kv/postgres v0.15.1, go/pep v0.30.1, go/metsubushi v0.3.3, go/tipki v0.38.1, go/idpd v0.4.1, go/pep/proxy v0.7.1, go/epa v0.31.1, go/zaddy v2.11.9-zero.3, go/kv/mariadb v0.6.2, go/oidftest v0.2.1
 
 Patch releases: every dependency at its latest compatible version, built with Go 1.27.5, whose standard library
