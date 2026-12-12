@@ -3,10 +3,10 @@ id: TASK-524
 title: >-
   httpguard: a rate limit per client address and per identity, counted across
   replicas by leased shares (package httpguard/ratelimit)
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-11 20:49'
-updated_date: '2026-12-11 20:53'
+updated_date: '2026-12-12 06:32'
 labels:
   - go
   - httpguard
@@ -30,9 +30,25 @@ Shape: standard library only, like httpguard. The store is an interface of the p
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Package httpguard/ratelimit, standard library only, with store and clock passed in and no logger
-- [ ] #2 Replicas that share one store never let more than the limit through in a window, shown by a test with several limiters on one fake store; without the store each counts for itself and the decision says so
-- [ ] #3 A decision carries limit, remaining, reset and Retry-After (A_26668-02, A_30510) and marks the first refusal of a window (A_30225); a helper sets the headers
-- [ ] #4 Keys by address and by identity; the memory a limiter holds is bounded; a fuzz or property test over keys and times
-- [ ] #5 Tagged as a release of go/httpguard with a README section; zeta-authserver and zeta-pep-proxy named as its users
+- [x] #1 Package httpguard/ratelimit, standard library only, with store and clock passed in and no logger
+- [x] #2 Replicas that share one store never let more than the limit through in a window, shown by a test with several limiters on one fake store; without the store each counts for itself and the decision says so
+- [x] #3 A decision carries limit, remaining, reset and Retry-After (A_26668-02, A_30510) and marks the first refusal of a window (A_30225); a helper sets the headers
+- [x] #4 Keys by address and by identity; the memory a limiter holds is bounded; a fuzz or property test over keys and times
+- [x] #5 Tagged as a release of go/httpguard with a README section; zeta-authserver and zeta-pep-proxy named as its users
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Branch feat/httpguard-ratelimit, 18e1cbf2: package go/httpguard/ratelimit (New, Limiter.Allow, Decision with Limit, Remaining, Reset, RetryAfter, FirstRefusal, StoreErr; SetHeaders; ParseLimit; Store with Take). Tests after A_26668-02, RFC 6585 4 and server rules 2 and 3, among them four replicas on one store with 400 concurrent requests; fuzz targets FuzzAllow (two replicas, keys and times from the input) and FuzzParseLimit. Only A_26668-02 (gemSpec_ZETA V1.3.2) is cited: A_30510, A_30224 and A_30225 are in no published version or draft of gemSpec_ZETA, so the code names what they ask without their ID. Full go check green.
+
+Maintainer, 2026-12-12: no subpackage; the limiter is in package httpguard (ratelimit.go: Limit, ParseLimit, ErrLimit, LimitStore, Limiter, NewLimiter, LimitDecision), since it uses the standard library only. AC1 reads accordingly. Commit 9938fe40.
+
+Merged to main and tagged go/httpguard/v0.4.0 on 2026-12-12.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+go/httpguard v0.4.0 has a rate limiter in package httpguard: a limit per client address or identity, counted by all replicas over a LimitStore of the caller's in shares of a tenth, with fixed windows, the headers of A_26668-02 and Retry-After, the first refusal of a window marked and the store's absence reported; at most 100 000 keys in memory; standard library only. Tested after A_26668-02, RFC 6585 4 and server rules 2 and 3, fuzzed by FuzzLimiter and FuzzParseLimit.
+<!-- SECTION:FINAL_SUMMARY:END -->
