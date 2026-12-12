@@ -36,7 +36,7 @@ test-util = []
 [dependencies]
 # JSON for JOSE objects; serde_json directly (not the workspace entry) to stay no_std.
 serde = { workspace = true }
-serde_json = { version = "1.0.154", default-features = false, features = ["alloc"] }
+serde_json = { version = "1.0.157", default-features = false, features = ["alloc"] }
 # Strict, constant-time base64url.
 base64ct = { workspace = true }
 # RustCrypto's signature traits, which jwz's Signer and Verifier build on.

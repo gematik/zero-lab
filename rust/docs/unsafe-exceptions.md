@@ -64,9 +64,9 @@ task.
 | pem-rfc7468 | 1.0.0 | unchecked UTF-8 of the PEM it wrote | 2026-10-29 |
 | polyval | 0.7.3 | carry-less multiplication intrinsics (CLMUL, PMULL) for GHASH in AES-GCM | 2026-10-29 |
 | rustls-pki-types | 1.16.0 | transmute of an IPv6 address from `[u16; 8]` to `[u8; 16]` | 2026-10-29 |
-| serde | 1.0.229 | unchecked UTF-8 of formatted numbers | 2026-10-29 |
-| serde_core | 1.0.229 | unchecked UTF-8 of formatted numbers | 2026-10-29 |
-| serde_json | 1.0.154 | unchecked UTF-8 and unreachable hints in the serializer | 2026-10-29 |
+| serde | 1.0.230 | unchecked UTF-8 of formatted numbers | 2026-10-29 |
+| serde_core | 1.0.230 | unchecked UTF-8 of formatted numbers | 2026-10-29 |
+| serde_json | 1.0.157 | unchecked UTF-8 and unreachable hints in the serializer | 2026-10-29 |
 | sha1 | 0.11.0 | SHA-1 intrinsics (SHA-NI, ARMv8): OCSP CertIDs, PKCS#12 MAC and KDF | 2026-10-29 |
 | sha2 | 0.11.3 | SHA-256 and SHA-512 intrinsics and assembly | 2026-10-29 |
 | sponge-cursor | 0.1.0 | the sponge's rate as a byte view of its `u64` state (pointer casts) and unreachable hints after its bounds checks: SHAKE inside ML-KEM (ti-asl-client), carried in with ml-kem (TASK-502) | 2026-12-05 |

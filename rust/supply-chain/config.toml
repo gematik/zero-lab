@@ -294,12 +294,12 @@ criteria = "safe-to-deploy"
 notes = "Host only: the HTTP transport of ti-hsm-sidecar (its http feature): hyper and tokio, approved 2026-11-19 (TASK-389) under the gRPC transport and kept for HTTP/1.1 on 2026-12-06 (TASK-511). No core build pulls it in. No imported audit covers this version."
 
 [[exemptions.ml-kem]]
-version = "0.3.4"
+version = "0.3.7"
 criteria = "safe-to-deploy"
-notes = "Core: ML-KEM-768 (FIPS 203) of the ZETA/ASL handshake (ti-asl-client), approved 2026-12-05 (TASK-502); re-evaluated at 1.0 (TASK-509). No unsafe. No imported audit covers this version."
+notes = "Core: ML-KEM-768 (FIPS 203) of the ZETA/ASL handshake (ti-asl-client), approved 2026-12-05 (TASK-502), 0.3.7 on 2026-12-12 for the 16-bit NTT and the timing fixes; re-evaluated at 1.0 (TASK-509). No unsafe. No imported audit covers this version."
 
 [[exemptions.module-lattice]]
-version = "0.2.4"
+version = "0.2.6"
 criteria = "safe-to-deploy"
 notes = "Core: the module-lattice arithmetic of ml-kem (ti-asl-client), carried in with ml-kem, approved 2026-12-05 (TASK-502). No unsafe. No imported audit covers this version."
 

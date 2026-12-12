@@ -54,7 +54,7 @@ des = "0.9.0"
 rc2 = "0.9.0"
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 thiserror = "2"
-serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
+serde = { version = "1.0.230", default-features = false, features = ["derive", "alloc"] }
 clap = { version = "4.6.7", default-features = false, features = ["derive"] }
 clap_complete = { version = "4.6.11", default-features = false }
 # Terminal styling for the CLI; the same crates clap renders its own help with.
@@ -69,7 +69,7 @@ sha2 = "0.11.3"
 sha1 = { version = "0.11", default-features = false }
 # Signature verification: one trait (pki-types), RustCrypto implementations behind it.
 rustls-pki-types = { version = "1.15.1", default-features = false }
-ecdsa = { version = "0.17.0", default-features = false, features = ["der", "algorithm"] }
+ecdsa = { version = "0.17.1", default-features = false, features = ["der", "algorithm"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 p384 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 bp256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "sha256"] }
@@ -96,7 +96,7 @@ rustls-native-certs = "0.8.4"
 # Approved 2026-10-29 (TASK-136).
 rpassword = "=7.5.4"
 
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 # The one XML parser: serde, matching local names (as in the zero-lab generator projects).
 # It skips a DTD without reading it and refuses any entity it does not know. The TSL is
 # read only from bytes its detached signature covers (TSLDET-006).
@@ -117,7 +117,7 @@ hkdf = { version = "0.13.0", default-features = false }
 # ti-asl-client: ML-KEM-768 (FIPS 203) of ZETA/ASL, RustCrypto's pure-Rust implementation, whose
 # encapsulation key check (FIPS 203 §7.2) libasl leaves out (backlog doc-8); `zeroize` wipes
 # the decapsulation key on drop. Approved 2026-12-05 (TASK-502).
-ml-kem = { version = "0.3.4", default-features = false, features = ["zeroize"] }
+ml-kem = { version = "0.3.7", default-features = false, features = ["zeroize"] }
 rand_core = { version = "0.10.1", default-features = false }
 getrandom = { version = "0.4.3", default-features = false }
 
