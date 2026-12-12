@@ -4,7 +4,7 @@
 
 ### added
 - A rate limit per client address or identity, counted by all replicas of a server together (server rules 2
-  and 3, gemSpec_ZETA A_26668-02), in package httpguard (TASK-524). `NewLimiter` makes a `Limiter` of a
+  and 3, gemSpec_ZETA A_26668-02, A_30224, A_30225 and A_30510), in package httpguard (TASK-524). `NewLimiter` makes a `Limiter` of a
   `Limit` (`ParseLimit("120/1m")`), a `LimitStore` of the caller's and a clock; `Limiter.Allow` gives a
   `LimitDecision` with limit, remaining, reset, Retry-After, the first refusal of a window and whether the
   store answered. `LimitDecision.SetHeaders` sets `X-Rate-Limit-Limit`, `-Remaining`, `-Reset` and

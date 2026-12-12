@@ -97,7 +97,7 @@ func TestA_26668_02_EveryAnswerSaysWhereTheClientStands(t *testing.T) {
 	}
 }
 
-func TestRFC6585_4_ARefusedClientIsToldWhenToComeBackAndTheFirstRefusalIsMarked(t *testing.T) {
+func TestA_30510_A_30225_ARefusedClientIsToldWhenToComeBackAndTheFirstRefusalIsMarked(t *testing.T) {
 	c := &clock{at: start.Add(20*time.Second + 500*time.Millisecond)}
 	l := newLimiter(t, "token", Limit{Requests: 1, Window: time.Minute}, &fakeStore{}, c)
 	if !l.Allow(context.Background(), "k").Allowed {
@@ -197,7 +197,7 @@ func TestServerRule2_ARequestOverTheLimitDoesNotAskTheStore(t *testing.T) {
 	}
 }
 
-func TestServerRule2_KeysAndLimitersCountApart(t *testing.T) {
+func TestA_30224_LimitsByAddressAndByIdentityCountApart(t *testing.T) {
 	s, c := &fakeStore{}, &clock{at: start}
 	limit := Limit{Requests: 1, Window: time.Minute}
 	byAddress := newLimiter(t, "token", limit, s, c)

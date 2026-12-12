@@ -12,7 +12,7 @@ and refuses rather than repairs. The rate limiter alone has state and takes a cl
 | the Host | `Host` | rule 28, "Headers" |
 | the client's address behind trusted proxies | `ParseProxies`, `Proxies.Client`, `Proxies.Trusts`, `Client` | rule 1; RFC 7239 8.1; gemSpec_ZETA A_28440, A_28828, A_28803 |
 | the proxy's own `Forwarded` element | `AppendForwarded`, `ForwardedElement` | RFC 7239 4 to 6; gemSpec_ZETA A_28439 |
-| a rate limit per client, counted by all replicas | `NewLimiter`, `Limiter.Allow`, `LimitDecision.SetHeaders`, `ParseLimit`, `LimitStore` | rules 2 and 3; gemSpec_ZETA A_26668-02; RFC 6585 4 |
+| a rate limit per client, counted by all replicas | `NewLimiter`, `Limiter.Allow`, `LimitDecision.SetHeaders`, `ParseLimit`, `LimitStore` | rules 2 and 3; gemSpec_ZETA A_26668-02, A_30224, A_30225, A_30510; RFC 6585 4 |
 
 ## The address of a client
 
@@ -52,11 +52,15 @@ per request:
 - **Bounded memory**: a limiter remembers at most 100 000 keys; beyond that it drops what is over, or starts anew.
 
 The key is the caller's: an address from `Proxies.Client`, or an identity such as a DPoP key's thumbprint or a
-`client_id`. So is the store: `Take` is an insert if absent of key and share, expiring with the window, which a
+`client_id`: a limit tied to an identity belongs in the Guard, not in a component in front ([A_30224](https://gemspec.gematik.de/search?A_30224)). So is the store: `Take` is an insert if absent of key and share, expiring with the window, which a
 server implements on `kv` and may seal or hash. `LimitDecision.SetHeaders` sets `X-Rate-Limit-Limit`, `-Remaining`,
-`-Reset` and, when refused, `Retry-After`; the body of a 429 is the caller's. `FirstRefusal` marks the first
-refusal of a key in a window on this replica, for a security event without one per request. Nothing is logged
+`-Reset` and, when refused, `Retry-After` ([A_30510](https://gemspec.gematik.de/search?A_30510)); the body of a 429 is the caller's. `FirstRefusal` marks the first
+refusal of a key in a window on this replica, for the security event of a limit reached ([A_30225](https://gemspec.gematik.de/search?A_30225)) without one per
+request. Nothing is logged
 here. Users: zeta-authserver and zeta-pep-proxy.
+
+A_30224, A_30225 and A_30510 come with the next release of gemSpec_ZETA; their links take the version once it
+is published.
 
 ```sh
 go test ./...                                   # every check, named after the rule it proves

@@ -73,7 +73,7 @@ type LimitDecision struct {
 	Reset      time.Time
 	RetryAfter time.Duration
 	// FirstRefusal marks this replica's first refusal of the key in the window, so that reaching a limit
-	// is reported once per window and not once per request.
+	// is reported as a security event once per window and not once per request (A_30225).
 	FirstRefusal bool
 	// StoreErr is why this replica counted for itself alone: the store did not answer. Nil with a store
 	// that did, and with no store at all.
@@ -81,7 +81,7 @@ type LimitDecision struct {
 }
 
 // SetHeaders tells the client where it stands (A_26668-02) and, when refused, when to come back
-// (RFC 6585 4, RFC 9110 10.2.3). The body of a 429 is the caller's.
+// (A_30510, RFC 6585 4, RFC 9110 10.2.3). The body of a 429 is the caller's.
 func (d LimitDecision) SetHeaders(h http.Header) {
 	h.Set("X-Rate-Limit-Limit", strconv.Itoa(d.Limit))
 	h.Set("X-Rate-Limit-Remaining", strconv.Itoa(d.Remaining))
@@ -142,7 +142,8 @@ func NewLimiter(name string, limit Limit, store LimitStore, now func() time.Time
 }
 
 // Allow counts one request of key: a client's address, or an identity such as a DPoP key's thumbprint or a
-// client_id. The key is the caller's, and so is what it hides of it from the store.
+// client_id, which the Guard limits itself and leaves to no component in front (A_30224). The key is the
+// caller's, and so is what it hides of it from the store.
 func (l *Limiter) Allow(ctx context.Context, key string) LimitDecision {
 	at := l.now()
 	// Windows start where the clock is a multiple of their length, so all replicas have the same.

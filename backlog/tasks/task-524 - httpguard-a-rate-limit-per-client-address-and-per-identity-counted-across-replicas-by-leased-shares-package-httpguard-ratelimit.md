@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-11 20:49'
-updated_date: '2026-12-12 06:32'
+updated_date: '2026-12-12 08:07'
 labels:
   - go
   - httpguard
@@ -45,6 +45,8 @@ Branch feat/httpguard-ratelimit, 18e1cbf2: package go/httpguard/ratelimit (New, 
 Maintainer, 2026-12-12: no subpackage; the limiter is in package httpguard (ratelimit.go: Limit, ParseLimit, ErrLimit, LimitStore, Limiter, NewLimiter, LimitDecision), since it uses the standard library only. AC1 reads accordingly. Commit 9938fe40.
 
 Merged to main and tagged go/httpguard/v0.4.0 on 2026-12-12.
+
+Maintainer, 2026-12-12: cite A_30224, A_30225 and A_30510; the gemSpec_ZETA release that has them is published the week of 2026-12-14. Code, tests and README cite them, the README with unversioned links for now.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

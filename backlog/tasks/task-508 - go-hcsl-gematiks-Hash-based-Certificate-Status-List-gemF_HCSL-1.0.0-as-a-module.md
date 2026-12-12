@@ -3,10 +3,10 @@ id: TASK-508
 title: >-
   go/hcsl: gematik's Hash based Certificate Status List (gemF_HCSL 1.0.0) as a
   module
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-05 19:55'
-updated_date: '2026-12-11 17:39'
+updated_date: '2026-12-12 08:07'
 labels: []
 dependencies: []
 ordinal: 506000
@@ -21,7 +21,7 @@ zeta-authserver-go/hcsl and its copy in zeta-pep-proxy-go/hcsl are the format al
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The module passes the tests both copies have, and a registry lists gemF_HCSL's requirements with what is not kept
-- [ ] #2 zeta-authserver-go and zeta-pep-proxy-go import it and drop their copies
+- [x] #2 zeta-authserver-go and zeta-pep-proxy-go import it and drop their copies
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -32,4 +32,12 @@ zeta-authserver-go/hcsl and its copy in zeta-pep-proxy-go/hcsl are the format al
 2026-12-11: AC1 built on branch feat/go-hcsl; AC2 is done in zeta-authserver and zeta-pep-proxy by their own sessions.
 
 2026-12-11: go/hcsl merged (unreleased): 10 of 36 gemF_HCSL requirements kept, 26 with reasons in go/hcsl/TRACEABILITY.md; 20 requirement tests, TestTraceability, FuzzParse and FuzzApply; coverage 98.9 %. Contains is true on what is no list (fail closed, A_28958). go/Justfile gains just fuzz. Verified: just check (only TASK-522 in zaddy), just fuzz 5 over 82 targets. AC2 waits for a tag of go/hcsl and the two ZETA sessions.
+
+AC2 met on 2026-12-12: zeta-authserver and zeta-pep-proxy import go/hcsl v0.1.0 (go.mod and conformance/go.mod) and hold no copy of their own.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+go/hcsl v0.1.0 is gemF_HCSL 1.0.0 as a module: the negative list hnl1 (New, Sign, Parse, Verify, Contains, failing closed), the delta (Delta, Apply), a traceability table of all 36 requirements, fuzz targets FuzzParse and FuzzApply, and just fuzz in go/. zeta-authserver and zeta-pep-proxy use it in place of their copies.
+<!-- SECTION:FINAL_SUMMARY:END -->
