@@ -4,7 +4,7 @@ title: 'ti-pki: spike – gematik''s PKI test suite as a conformance test, Docke
 status: To Do
 assignee: []
 created_date: '2026-11-24 10:09'
-updated_date: '2026-12-02 20:51'
+updated_date: '2026-12-12 08:39'
 labels:
   - ti-pki
   - tests
@@ -40,4 +40,6 @@ Find out whether, and how far, gematik's app-PkiTestsuite (https://github.com/ge
 2026-11-26: parked until gematik releases an updated PKI test suite (AIA of the internet certificates pointing at the suite's responder, /ocsp/internet; .sig next to the TSL). Work so far is on branch spike/pkits (doc-8, Dockerfile, compose); the suite changes are prepared in gematik's repository, not merged.
 
 2026-12-02: blocked on gematik's updated PKI test suite (TASK-438).
+
+2026-12-12: merged into TASK-527 with TASK-436, TASK-438 and TASK-439; continued there.
 <!-- SECTION:NOTES:END -->

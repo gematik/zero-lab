@@ -6,12 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-11-24 10:18'
-updated_date: '2026-12-04 20:17'
+updated_date: '2026-12-12 08:39'
 labels:
   - ti-pki
   - tests
-dependencies:
-  - TASK-436
+dependencies: []
 references:
   - 'https://github.com/gematik/app-PkiTestsuite'
 priority: low
@@ -42,4 +41,6 @@ Found in the PKI test suite spike (TASK-436, doc-8). app-PkiTestsuite 8.1.0 serv
 2026-11-26: parked until gematik releases an updated PKI test suite (AIA of the internet certificates pointing at the suite's responder, /ocsp/internet; .sig next to the TSL). Work so far is on branch spike/pkits (doc-8, Dockerfile, compose); the suite changes are prepared in gematik's repository, not merged.
 
 2026-12-04: internal pkits repository: feature/tsl-detached-signature (.sig next to the TSL) is merged into main (MR 1581/1582, main at 2026-12-02), in no tag yet; the next release after 8.1.1 carries it (#1). feature/ocsp-internet-endpoint (OCSP at /ocsp/internet for the AIA of the internet certificates, #3) is not merged; the maintainer takes it up with gematik.
+
+2026-12-12: merged into TASK-527 with TASK-436, TASK-438 and TASK-439; continued there.
 <!-- SECTION:NOTES:END -->
