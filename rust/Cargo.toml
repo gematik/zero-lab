@@ -54,7 +54,7 @@ des = "0.9.0"
 rc2 = "0.9.0"
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 thiserror = "2"
-serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
+serde = { version = "1.0.230", default-features = false, features = ["derive", "alloc"] }
 clap = { version = "4.6.7", default-features = false, features = ["derive"] }
 clap_complete = { version = "4.6.11", default-features = false }
 # Terminal styling for the CLI; the same crates clap renders its own help with.
@@ -69,7 +69,7 @@ sha2 = "0.11.3"
 sha1 = { version = "0.11", default-features = false }
 # Signature verification: one trait (pki-types), RustCrypto implementations behind it.
 rustls-pki-types = { version = "1.15.1", default-features = false }
-ecdsa = { version = "0.17.0", default-features = false, features = ["der", "algorithm"] }
+ecdsa = { version = "0.17.1", default-features = false, features = ["der", "algorithm"] }
 p256 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 p384 = { version = "0.14.0", default-features = false, features = ["ecdsa"] }
 bp256 = { version = "0.14.0", default-features = false, features = ["arithmetic", "ecdsa", "sha256"] }

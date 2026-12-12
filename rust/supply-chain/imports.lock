@@ -152,8 +152,8 @@ when = "2026-05-03"
 trusted-publisher = "github:RustCrypto/traits"
 
 [[publisher.ecdsa]]
-version = "0.17.0"
-when = "2026-07-02"
+version = "0.17.1"
+when = "2026-12-09"
 trusted-publisher = "github:RustCrypto/signatures"
 
 [[publisher.elliptic-curve]]
@@ -334,22 +334,22 @@ when = "2026-03-31"
 trusted-publisher = "github:RustCrypto/formats"
 
 [[publisher.serde]]
-version = "1.0.229"
-when = "2026-07-18"
+version = "1.0.230"
+when = "2026-12-08"
 user-id = 3618
 user-login = "dtolnay"
 user-name = "David Tolnay"
 
 [[publisher.serde_core]]
-version = "1.0.229"
-when = "2026-07-18"
+version = "1.0.230"
+when = "2026-12-08"
 user-id = 3618
 user-login = "dtolnay"
 user-name = "David Tolnay"
 
 [[publisher.serde_derive]]
-version = "1.0.229"
-when = "2026-07-18"
+version = "1.0.230"
+when = "2026-12-08"
 user-id = 3618
 user-login = "dtolnay"
 user-name = "David Tolnay"
