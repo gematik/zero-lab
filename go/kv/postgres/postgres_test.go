@@ -83,7 +83,7 @@ func openSteps(ctx context.Context, dsn string, steps []postgres.Step, opts ...p
 
 // apart takes a connection URL of the tests apart as the store wants it: the address, the user and the
 // password, and, where the URL says sslmode=disable as the test database's does, the acceptance of
-// plaintext as an option instead.
+// plaintext as an option instead. The tests' databases are single nodes, which is accepted too.
 func apart(dsn string, opts []postgres.Option) (address, user, password string, with []postgres.Option, err error) {
 	address, user, password, err = postgres.SplitURL(dsn)
 	if err != nil {
@@ -93,6 +93,7 @@ func apart(dsn string, opts []postgres.Option) (address, user, password string, 
 	if err != nil {
 		return "", "", "", nil, err
 	}
+	opts = append(opts, postgres.WithNoSyncStandbyAccepted())
 	query := u.Query()
 	if query.Get("sslmode") == "disable" {
 		opts = append(opts, postgres.WithPlaintextAccepted())

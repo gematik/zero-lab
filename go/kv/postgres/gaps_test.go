@@ -24,6 +24,7 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -258,6 +259,33 @@ func TestOpen_Rule11RefusesADatabaseThatDoesNotWaitForTheFlush(t *testing.T) {
 				t.Errorf("a write runs with synchronous_commit %q, err %v", got, err)
 			}
 		})
+	}
+}
+
+// Server rules 13 and 17: a database that confirms a write alone is refused for the durable class unless the
+// operator accepts it; the ephemeral class does not ask.
+func TestOpen_Rule13RefusesADatabaseWithoutASynchronousStandbyUnlessAccepted(t *testing.T) {
+	ctx := context.Background()
+	dsn, _ := migrated(t)
+	address, user, password, err := postgres.SplitURL(strings.TrimSuffix(dsn, "?sslmode=disable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := postgres.Open(ctx, address, user, password, postgres.WithPlaintextAccepted()); !errors.Is(err, postgres.ErrNoSyncStandby) {
+		if err == nil {
+			_ = s.Close()
+		}
+		t.Fatalf("without the acceptance: %v", err)
+	}
+	for name, option := range map[string]postgres.Option{
+		"accepted": postgres.WithNoSyncStandbyAccepted(), "ephemeral": postgres.WithEphemeral(),
+	} {
+		s, err := postgres.Open(ctx, address, user, password, postgres.WithPlaintextAccepted(), option)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		_ = s.Close()
 	}
 }
 

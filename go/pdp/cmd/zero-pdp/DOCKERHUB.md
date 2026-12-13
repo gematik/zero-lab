@@ -16,6 +16,7 @@ resources. It is what the pep gateway acts as a client of.
 ```sh
 docker run -p 8011:8011 \
   -e DATABASE_URL='postgres://user:pass@db:5432/zero' -e DATABASE_PLAINTEXT_ACCEPTED=true \
+  -e DATABASE_NO_SYNC_STANDBY_ACCEPTED=true \
   -e PDP_STORE_KEY_PATH=/etc/pdp/store.key \
   -v "$PWD/config:/etc/pdp:ro" \
   spilikin/zero-pdp:latest start
@@ -38,6 +39,7 @@ Full reference: [CONFIG.md](https://github.com/gematik/zero-lab/blob/main/go/pdp
 | `PDP_OIDF_DEV_API_KEY` | key of gematik's development federation, sent only to `*.dev.gematik.solutions` | — |
 | `PDP_NON_PROD` | `true` → NonProdMode (mock IdP) | `false` |
 | `DATABASE_URL` | Postgres kv store; needs `PDP_STORE_KEY_PATH` | in-memory |
+| `DATABASE_NO_SYNC_STANDBY_ACCEPTED` | `true` accepts a database without a synchronous standby (servers.md rule 13) | refused |
 | `PDP_STORE_KEY_PATH` | key file sealing the kv store and the nonces | required with `DATABASE_URL` |
 
 ## Tags

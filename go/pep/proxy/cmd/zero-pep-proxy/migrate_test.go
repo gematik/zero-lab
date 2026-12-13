@@ -52,6 +52,23 @@ func TestDatabaseOf_Rule22TheServerAppliesTheSchemaOnlyWhenTold(t *testing.T) {
 	}
 }
 
+// Server rules 13 and 17: the acceptance of a database without a synchronous standby is off unless set, and
+// read as one exact value.
+func TestDatabaseOf_Rule13ADatabaseWithoutASynchronousStandbyIsAcceptedOnlyWhenTold(t *testing.T) {
+	dsn := "postgres://db.example:5432/pep"
+	if db, err := databaseOf(dsn, databaseEnv(nil), readTestFiles(nil)); err != nil || db.noSyncStandby {
+		t.Fatalf("without a setting: accepted %v, err %v", db.noSyncStandby, err)
+	}
+	if db, err := databaseOf(dsn, databaseEnv(map[string]string{databaseNoStandbyEnv: "true"}), readTestFiles(nil)); err != nil || !db.noSyncStandby {
+		t.Fatalf("with the setting: accepted %v, err %v", db.noSyncStandby, err)
+	}
+	for _, value := range []string{"false", "yes", "1"} {
+		if _, err := databaseOf(dsn, databaseEnv(map[string]string{databaseNoStandbyEnv: value}), readTestFiles(nil)); err == nil {
+			t.Errorf("%s=%q was read as something", databaseNoStandbyEnv, value)
+		}
+	}
+}
+
 func TestMigrateCommand_RefusesWhatItDoesNotKnow(t *testing.T) {
 	ctx := context.Background()
 	for name, args := range map[string][]string{"another word": {"down"}, "two words": {"contract", "now"}} {
@@ -65,8 +82,8 @@ func TestMigrateCommand_RefusesWhatItDoesNotKnow(t *testing.T) {
 }
 
 // pgEnv is the environment of zero-pep-proxy for the test database of PEP_PG_DSN in the database named
-// name: the address, the user, the password in a file, and the acceptance of plaintext where the URL says
-// the database has no TLS.
+// name: the address, the user, the password in a file, the acceptance of a single node, and that of plaintext
+// where the URL says the database has no TLS.
 func pgEnv(t *testing.T, name string) func(string) string {
 	t.Helper()
 	dsn := os.Getenv("PEP_PG_DSN")
@@ -87,7 +104,7 @@ func pgEnv(t *testing.T, name string) func(string) string {
 	if err := os.WriteFile(passwordPath, []byte(password+"\n"), 0o600); err != nil { //nolint:gosec // a file in the test's own temporary directory
 		t.Fatal(err)
 	}
-	values := map[string]string{databaseUserEnv: u.User.Username(), databasePasswordPathEnv: passwordPath}
+	values := map[string]string{databaseUserEnv: u.User.Username(), databasePasswordPathEnv: passwordPath, databaseNoStandbyEnv: "true"}
 	u.User = nil
 	values[databaseURLEnv] = u.String()
 	if plaintext {
@@ -150,7 +167,7 @@ func TestMigrateCommand_Rule22TheJobPreparesTheDatabaseTheServerOpens(t *testing
 		_, _ = migrated.ExecContext(context.Background(), "DROP OWNED BY "+role)
 		_, _ = conn.ExecContext(context.Background(), "DROP ROLE IF EXISTS "+role)
 	})
-	store, err := postgres.Open(ctx, db.address, role, testPassword, db.transport...)
+	store, err := postgres.Open(ctx, db.address, role, testPassword, db.storeOptions()...)
 	if err != nil {
 		t.Fatalf("the server after the job, as a user without schema rights: %v", err)
 	}

@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/gematik/zero-lab/go/kv/postgres"
@@ -41,6 +42,7 @@ const (
 	databasePlaintextEnv    = "PEP_DATABASE_PLAINTEXT_ACCEPTED"
 	databaseCAPathEnv       = "PEP_DATABASE_TLS_CA_PATH"
 	databaseMigrateEnv      = "PEP_DATABASE_MIGRATE"
+	databaseNoStandbyEnv    = "PEP_DATABASE_NO_SYNC_STANDBY_ACCEPTED"
 )
 
 // database is where the store and the revocation bus are and how they are reached.
@@ -50,6 +52,21 @@ type database struct {
 	transport []postgres.Option
 	// migrate lets the server apply the schema's expand steps itself at start (PEP_DATABASE_MIGRATE).
 	migrate bool
+	// noSyncStandby is the operator's acceptance of a database without a synchronous standby
+	// (PEP_DATABASE_NO_SYNC_STANDBY_ACCEPTED).
+	noSyncStandby bool
+}
+
+// storeOptions are the options the store is opened with.
+func (d database) storeOptions() []postgres.Option {
+	opts := slices.Clone(d.transport)
+	if d.migrate {
+		opts = append(opts, postgres.WithMigrate())
+	}
+	if d.noSyncStandby {
+		opts = append(opts, postgres.WithNoSyncStandbyAccepted())
+	}
+	return opts
 }
 
 // databaseOfEnv reads the peer from PEP_DATABASE_URL, the address alone, its user from PEP_DATABASE_USER and
@@ -59,6 +76,7 @@ type database struct {
 // PEP_DATABASE_TLS_CA_PATH. Plaintext is the operator's acceptance, PEP_DATABASE_PLAINTEXT_ACCEPTED=true, as
 // for the listener; the URL itself says nothing of it, and one that names sslmode is refused by the store.
 // PEP_DATABASE_MIGRATE=true lets the server apply the schema itself (servers.md rule 22: off unless set).
+// PEP_DATABASE_NO_SYNC_STANDBY_ACCEPTED=true accepts a database without a synchronous standby (rule 13).
 func databaseOfEnv(getenv func(string) string) (database, error) {
 	dsn, err := databaseURL(getenv)
 	if err != nil || dsn == "" {
@@ -99,6 +117,13 @@ func databaseOf(address string, getenv func(string) string, readFile func(string
 		db.migrate = true
 	default:
 		return database{}, fmt.Errorf("%s: true, or not set", databaseMigrateEnv)
+	}
+	switch getenv(databaseNoStandbyEnv) {
+	case "":
+	case "true":
+		db.noSyncStandby = true
+	default:
+		return database{}, fmt.Errorf("%s: true, or not set", databaseNoStandbyEnv)
 	}
 	accepted, caPath := getenv(databasePlaintextEnv), getenv(databaseCAPathEnv)
 	switch {

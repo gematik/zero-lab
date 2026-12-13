@@ -164,6 +164,8 @@ type store struct {
 	table     string
 	// transport is how the database is reached (conn.go).
 	transport transport
+	// noSyncStandby is the operator's acceptance of a database without a synchronous standby (conn.go).
+	noSyncStandby bool
 }
 
 // Option adjusts the store [Open] returns.
@@ -199,7 +201,8 @@ func (s *store) markOf(key string, value []byte) any {
 // them: an address in its configuration and the two in a secret. The connection is TLS with the server's
 // certificate verified ([WithTLS] for a CA of one's own), or plaintext only with [WithPlaintextAccepted]. It runs no DDL: it refuses a database that lacks a step this release needs, or on which a
 // contract step it does not know was applied (an error that is a schema.ErrVersion and names the versions).
-// It refuses for the durable class a database whose synchronous_commit is weaker than on.
+// It refuses for the durable class a database whose synchronous_commit is weaker than on, and one
+// without a synchronous standby ([ErrNoSyncStandby]) unless [WithNoSyncStandbyAccepted] is given.
 // The steps are applied by [Migrate], or by Open itself with [WithMigrate]. The role needs SELECT, INSERT,
 // UPDATE and DELETE on the tables kv, kv_feed and kv_topic and SELECT on kv_schema, and with [WithMigrate] the right to create and
 // alter tables in the schema.
@@ -239,6 +242,9 @@ func open(ctx context.Context, dsn, user, password string, steps []step, opts ..
 	if !s.ephemeral {
 		if err := checkFlush(ctx, db); err != nil {
 			return nil, fmt.Errorf("kv/postgres: %w", err)
+		}
+		if err := checkStandby(ctx, db, s.noSyncStandby); err != nil {
+			return nil, err
 		}
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)

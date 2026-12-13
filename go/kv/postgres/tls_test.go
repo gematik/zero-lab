@@ -25,6 +25,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net/url"
 	"os"
 	"testing"
@@ -86,7 +87,7 @@ func TestOpen_Rule29ADatabaseWithoutTLSIsRefusedUnlessPlaintextIsAccepted(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, err := postgres.Open(ctx, address, user, password); err == nil {
+	if s, err := postgres.Open(ctx, address, user, password, postgres.WithNoSyncStandbyAccepted()); err == nil {
 		_ = s.Close()
 		t.Fatal("the store opened a database that offers no TLS without the acceptance of plaintext")
 	}
@@ -98,7 +99,7 @@ func TestOpen_Rule29ADatabaseWithoutTLSIsRefusedUnlessPlaintextIsAccepted(t *tes
 	} else if err := db.PingContext(ctx); err == nil {
 		t.Fatal("OpenDB reached a database that offers no TLS without the acceptance of plaintext")
 	}
-	s, err := postgres.Open(ctx, address, user, password, postgres.WithPlaintextAccepted())
+	s, err := postgres.Open(ctx, address, user, password, postgres.WithNoSyncStandbyAccepted(), postgres.WithPlaintextAccepted())
 	if err != nil {
 		t.Fatalf("with the acceptance: %v", err)
 	}
@@ -168,7 +169,7 @@ func TestOpen_Rule29TheServersCertificateIsVerifiedForItsCAAndItsName(t *testing
 		"the CA, and another name":                     {RootCAs: ca, ServerName: "another-db", MinVersion: tls.VersionTLS12},
 		"another CA, and the name":                     {RootCAs: x509.NewCertPool(), ServerName: tlsServerName, MinVersion: tls.VersionTLS12},
 	} {
-		var opts []postgres.Option
+		opts := []postgres.Option{postgres.WithNoSyncStandbyAccepted()}
 		if config != nil {
 			opts = append(opts, postgres.WithTLS(config))
 		}
@@ -178,7 +179,7 @@ func TestOpen_Rule29TheServersCertificateIsVerifiedForItsCAAndItsName(t *testing
 		}
 	}
 
-	s, err := postgres.Open(ctx, address, user, password, postgres.WithTLS(&tls.Config{RootCAs: ca, ServerName: tlsServerName, MinVersion: tls.VersionTLS12}))
+	s, err := postgres.Open(ctx, address, user, password, postgres.WithNoSyncStandbyAccepted(), postgres.WithTLS(&tls.Config{RootCAs: ca, ServerName: tlsServerName, MinVersion: tls.VersionTLS12}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,15 +226,68 @@ func TestOpen_Rule29AClientCertificateIsPresentedWhenTheConfigurationHasOne(t *t
 		t.Fatal(err)
 	}
 	without := &tls.Config{RootCAs: ca, ServerName: tlsServerName, MinVersion: tls.VersionTLS12}
-	if s, err := postgres.Open(ctx, u.String(), "kv_mtls", "test-only", postgres.WithTLS(without)); err == nil {
+	if s, err := postgres.Open(ctx, u.String(), "kv_mtls", "test-only", postgres.WithNoSyncStandbyAccepted(), postgres.WithTLS(without)); err == nil {
 		_ = s.Close()
 		t.Fatal("the role that needs a client certificate was let in without one")
 	}
 	with := without.Clone()
 	with.Certificates = []tls.Certificate{client}
-	s, err := postgres.Open(ctx, u.String(), "kv_mtls", "test-only", postgres.WithTLS(with))
+	s, err := postgres.Open(ctx, u.String(), "kv_mtls", "test-only", postgres.WithNoSyncStandbyAccepted(), postgres.WithTLS(with))
 	if err != nil {
 		t.Fatalf("with the client certificate: %v", err)
 	}
 	_ = s.Close()
+}
+
+// Server rule 13: with a synchronous standby configured Open needs no acceptance, and a write that no standby
+// confirms is an error at its deadline, never a success. The setting is the whole server's, so the test runs
+// on the database no other test shares.
+func TestOpen_Rule13AWriteNoStandbyConfirmsIsNoSuccess(t *testing.T) {
+	ctx := context.Background()
+	address, user, password, ca, _ := tlsDatabase(t)
+	transport := postgres.WithTLS(&tls.Config{RootCAs: ca, ServerName: tlsServerName, MinVersion: tls.VersionTLS12})
+	db, err := postgres.OpenDB(address, user, password, transport)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := postgres.Migrate(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := postgres.Open(ctx, address, user, password, transport); !errors.Is(err, postgres.ErrNoSyncStandby) {
+		t.Fatalf("without a standby: %v", err)
+	}
+	// standbys sets what the server waits for and returns once every new session sees it.
+	standbys := func(statement, want string) {
+		t.Helper()
+		for _, stmt := range []string{statement, `SELECT pg_reload_conf()`} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range 100 {
+			var names string
+			if err := db.QueryRow(`SELECT current_setting('synchronous_standby_names')`).Scan(&names); err != nil {
+				t.Fatal(err)
+			}
+			if names == want {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("synchronous_standby_names did not become %q", want)
+	}
+	defer standbys(`ALTER SYSTEM RESET synchronous_standby_names`, "")
+	standbys(`ALTER SYSTEM SET synchronous_standby_names = 'ANY 1 (b, c)'`, "ANY 1 (b, c)")
+
+	s, err := postgres.Open(ctx, address, user, password, transport)
+	if err != nil {
+		t.Fatalf("with a standby configured: %v", err)
+	}
+	defer s.Close()
+	short, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if set, err := s.SetIfAbsent(short, "standby:"+time.Now().Format(time.RFC3339Nano), []byte("v"), time.Minute); err == nil || set {
+		t.Errorf("a write no standby confirmed: set %v, err %v", set, err)
+	}
 }

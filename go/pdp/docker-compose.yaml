@@ -38,6 +38,8 @@ services:
       DATABASE_URL: "postgres://zero:zero@postgres:5432/zero"
       # The compose network's Postgres has no TLS: accepted here, never in a deployment.
       DATABASE_PLAINTEXT_ACCEPTED: "true"
+      # One Postgres without a synchronous standby (servers.md rule 13): accepted here, never in a deployment.
+      DATABASE_NO_SYNC_STANDBY_ACCEPTED: "true"
       PDP_STORE_KEY_PATH: "/etc/pdp/store.key"
     volumes:
       - ./config:/etc/pdp:ro # pdp.yaml (mock_idp + non_prod) + openid-providers.yaml + sign.jwk + store.key
