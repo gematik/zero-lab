@@ -5,10 +5,10 @@ go 1.27.0
 require (
 	github.com/gematik/zero-lab/go/dpop v1.0.0-beta.5
 	github.com/gematik/zero-lab/go/egress v0.3.1
-	github.com/gematik/zero-lab/go/httpguard v0.2.0
+	github.com/gematik/zero-lab/go/httpguard v0.4.0
 	github.com/gematik/zero-lab/go/idpd v0.4.1
 	github.com/gematik/zero-lab/go/kv v0.14.0
-	github.com/gematik/zero-lab/go/kv/postgres v0.15.1
+	github.com/gematik/zero-lab/go/kv/postgres v0.16.0
 	github.com/gematik/zero-lab/go/oidf v0.55.0
 	github.com/gematik/zero-lab/go/oidftest v0.2.1
 	github.com/gematik/zero-lab/go/openid v0.55.1
