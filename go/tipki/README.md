@@ -138,12 +138,17 @@ holds them to the same values as `ti-pki`.
 | good | passes | passes |
 | revoked at or before the time checked | error | error |
 | revoked after the time checked | warning | warning |
-| unknown, or responder unavailable | error | warning |
+| unknown, which includes a response too old and a certificate that names no responder | error | error |
+| responder unavailable: not reached, an error status, an answer that cannot be read | error | warning |
 | responder untrusted, or response invalid | error | error |
 
-So soft-fail forgives only a responder that cannot answer, never one that cannot be trusted. Every
-profile is hard-fail, so a validator built from a profile never forgives either, and an OCSP outage refuses
-its certificates. Soft-fail applies only to a `Validator` configured without a profile.
+Soft-fail is TOLERATE_OCSP_FAILURE of TUC_PKI_018 (VALID-009 of [`spec/pki-path`](../../spec/pki-path)): it
+forgives only a responder that cannot answer, never an answer of unknown or one that cannot be trusted. The
+certificate is then valid with the warning `ocsp_unavailable`.
+
+Every profile is hard-fail, and `Profile.Validator` raises a configured soft-fail to it, so an OCSP outage
+refuses its certificates. A caller that tolerates the outage says so for the one check, by setting
+`Validator.Revocation` to `RevocationSoftFail` on the validator it got, from a profile or from `NewValidator`.
 
 ## TLS servers
 
