@@ -1,5 +1,38 @@
 # Release Notes
 
+# Release go/pep/proxy v0.8.0
+
+### breaking
+- On PostgreSQL the start fails when `synchronous_standby_names` is empty: a failover to an asynchronous standby
+  may make a used code, refresh token or jti good again (servers.md rule 13). Configure a synchronous standby, or
+  set `PEP_DATABASE_NO_SYNC_STANDBY_ACCEPTED=true` for a single node or a service that replicates synchronously
+  below the database (TASK-531).
+- The start fails when `synchronous_commit` is `off`, `local` or `remote_write` for the database's user; there is
+  no exception (rule 11, TASK-530).
+- `PGOPTIONS`, `PGTZ`, `PGAPPNAME` and the parameters of a service file no longer reach the connections. Set a
+  `search_path` for the role or the database (TASK-530).
+
+### changed
+- go/kv/postgres v0.16.0, go/httpguard v0.4.0.
+
+# Release go/kv/postgres v0.16.0
+
+### breaking
+- `Open` refuses the durable class with `ErrNoSyncStandby` when `synchronous_standby_names` is empty (servers.md
+  rule 13). `WithNoSyncStandbyAccepted` opens it and logs the acceptance; a host gives its operator a setting for
+  it. The setting is read at `Open` alone. The ephemeral class does not ask (TASK-531).
+- `Open` refuses the durable class when `synchronous_commit` is weaker than `on`: `off`, `local` or
+  `remote_write`. `on` and `remote_apply` are taken as they are (rule 11, TASK-530).
+- A store, a bus and `OpenDB` take no session parameter from the environment or a service file: `PGOPTIONS` could
+  switch off the flush of the durable class. A `search_path` is set for the role or the database (TASK-530).
+
+`go/kv/docs/hosts.md` says what the database has to have, for PostgreSQL and MariaDB. go/pdp is frozen and not
+released; on `main` it requires this version and reads `DATABASE_NO_SYNC_STANDBY_ACCEPTED`.
+
+Verified: `just check` in go/ is green but for the known go-jose v3 finding in zaddy (TASK-522), govulncheck with
+Go 1.27.5; `just kv-postgres-test` and `just kv-e2e-test` passed. The proxy's revocation test against Postgres is
+broken since v0.7.0 and was not run as a proof (TASK-532).
+
 # Release go/httpguard v0.4.0
 
 ### added
