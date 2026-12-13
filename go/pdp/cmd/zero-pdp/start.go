@@ -201,7 +201,17 @@ func openStore(dsn, keyPath string) (kv.Store, nonce.Keys, error) {
 	default:
 		return nil, nil, errors.New("DATABASE_PLAINTEXT_ACCEPTED: true, or not set")
 	}
+	switch os.Getenv("DATABASE_NO_SYNC_STANDBY_ACCEPTED") {
+	case "":
+	case "true":
+		opts = append(opts, postgres.WithNoSyncStandbyAccepted())
+	default:
+		return nil, nil, errors.New("DATABASE_NO_SYNC_STANDBY_ACCEPTED: true, or not set")
+	}
 	store, err := postgres.Open(context.Background(), address, user, password, opts...)
+	if errors.Is(err, postgres.ErrNoSyncStandby) {
+		return nil, nil, fmt.Errorf("open postgres kv store: %w (DATABASE_NO_SYNC_STANDBY_ACCEPTED=true)", err)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("open postgres kv store: %w", err)
 	}

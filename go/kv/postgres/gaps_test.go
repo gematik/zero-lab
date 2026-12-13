@@ -24,9 +24,12 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -168,6 +171,121 @@ func TestPostgres_Rule11AnAddressCannotTakeTheFlushFromTheDurableClass(t *testin
 		if got, err := setting(ctx, s); err != nil || got != "on" {
 			t.Errorf("%s of the durable class runs with synchronous_commit %q, set by the address: %v", way, got, err)
 		}
+	}
+}
+
+// Server rule 11: what the driver reads from the environment of the process, or from a service file the
+// environment names, sets nothing of a session.
+func TestConfig_Rule11TheEnvironmentSetsNothingOfTheSession(t *testing.T) {
+	service := filepath.Join(t.TempDir(), "pg_service.conf")
+	if err := os.WriteFile(service, []byte("[kv]\nsynchronous_commit=off\nsearch_path=elsewhere\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, environment := range map[string]map[string]string{
+		"PGOPTIONS":      {"PGOPTIONS": "-c synchronous_commit=off"},
+		"PGTZ":           {"PGTZ": "Asia/Tokyo"},
+		"PGAPPNAME":      {"PGAPPNAME": "another"},
+		"a service file": {"PGSERVICEFILE": service, "PGSERVICE": "kv"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key, value := range environment {
+				t.Setenv(key, value)
+			}
+			set, err := postgres.SessionParameters("postgres://db.example:5432/kv")
+			if err != nil || len(set) != 0 {
+				t.Errorf("the session is set by the environment: %v, err %v", set, err)
+			}
+		})
+	}
+}
+
+// Server rule 11: PGOPTIONS in the environment does not take the flush from the writes of the durable class.
+func TestPostgres_Rule11TheEnvironmentCannotTakeTheFlushFromTheDurableClass(t *testing.T) {
+	ctx := context.Background()
+	dsn, _ := migrated(t)
+	t.Setenv("PGOPTIONS", "-c synchronous_commit=off")
+	s, err := openKV(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for way, setting := range map[string]func(context.Context, kv.Store) (string, error){
+		"a write": postgres.CommitOfWrites, "a transaction": postgres.CommitOfTx,
+	} {
+		if got, err := setting(ctx, s); err != nil || got != "on" {
+			t.Errorf("%s of the durable class runs with synchronous_commit %q, set by the environment: %v", way, got, err)
+		}
+	}
+}
+
+// Server rules 11 and 17: a database whose own setting lets a commit return before it is flushed, here or on
+// a synchronous standby, is refused for the durable class and not for the ephemeral one, which waits for
+// neither. A stricter setting than the default stays in force.
+func TestOpen_Rule11RefusesADatabaseThatDoesNotWaitForTheFlush(t *testing.T) {
+	ctx := context.Background()
+	dsn, db := migrated(t)
+	var database string
+	if err := db.QueryRow(`SELECT current_database()`).Scan(&database); err != nil {
+		t.Fatal(err)
+	}
+	for setting, taken := range map[string]bool{
+		"off": false, "local": false, "remote_write": false, "on": true, "remote_apply": true,
+	} {
+		t.Run(setting, func(t *testing.T) {
+			if _, err := db.Exec(`ALTER DATABASE ` + database + ` SET synchronous_commit = ` + setting); err != nil {
+				t.Fatal(err)
+			}
+			ephemeral, err := openKV(ctx, dsn, postgres.WithEphemeral())
+			if err != nil {
+				t.Fatalf("the ephemeral class is refused: %v", err)
+			}
+			_ = ephemeral.Close()
+			s, err := openKV(ctx, dsn)
+			if !taken {
+				if err == nil {
+					_ = s.Close()
+					t.Fatal("the durable class opens")
+				}
+				if !strings.Contains(err.Error(), "synchronous_commit is "+setting) {
+					t.Errorf("the error does not name the setting: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			if got, err := postgres.CommitOfWrites(ctx, s); err != nil || got != setting {
+				t.Errorf("a write runs with synchronous_commit %q, err %v", got, err)
+			}
+		})
+	}
+}
+
+// Server rules 13 and 17: a database that confirms a write alone is refused for the durable class unless the
+// operator accepts it; the ephemeral class does not ask.
+func TestOpen_Rule13RefusesADatabaseWithoutASynchronousStandbyUnlessAccepted(t *testing.T) {
+	ctx := context.Background()
+	dsn, _ := migrated(t)
+	address, user, password, err := postgres.SplitURL(strings.TrimSuffix(dsn, "?sslmode=disable"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := postgres.Open(ctx, address, user, password, postgres.WithPlaintextAccepted()); !errors.Is(err, postgres.ErrNoSyncStandby) {
+		if err == nil {
+			_ = s.Close()
+		}
+		t.Fatalf("without the acceptance: %v", err)
+	}
+	for name, option := range map[string]postgres.Option{
+		"accepted": postgres.WithNoSyncStandbyAccepted(), "ephemeral": postgres.WithEphemeral(),
+	} {
+		s, err := postgres.Open(ctx, address, user, password, postgres.WithPlaintextAccepted(), option)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		_ = s.Close()
 	}
 }
 

@@ -61,7 +61,8 @@
 //	                         (servers.md rule 29). The URL names no sslmode. The schema is applied before a
 //	                         rollout by `zero-pep-proxy migrate` (`migrate contract` once no older replica is
 //	                         left), with a PEP_DATABASE_USER that may change it; PEP_DATABASE_MIGRATE=true lets the
-//	                         server apply it itself (servers.md rule 22).
+//	                         server apply it itself (servers.md rule 22). The database has a synchronous standby
+//	                         (rule 13); PEP_DATABASE_NO_SYNC_STANDBY_ACCEPTED=true accepts one without.
 //
 // Usage: zero-pep-proxy [-w workdir]
 //
@@ -221,12 +222,14 @@ func openStore() kv.Store {
 		}
 		// The schema is applied by a migration job (zero-pep-proxy migrate) unless the operator lets the
 		// server do it (servers.md rule 22).
-		opts := db.transport
 		if db.migrate {
 			slog.Warn("the session store's schema is applied by this server: its database user may change the schema (" + databaseMigrateEnv + ")")
-			opts = append(opts, postgres.WithMigrate())
 		}
-		if store, err = postgres.Open(context.Background(), db.address, db.user, db.password, opts...); err != nil {
+		store, err = postgres.Open(context.Background(), db.address, db.user, db.password, db.storeOptions()...)
+		if errors.Is(err, postgres.ErrNoSyncStandby) {
+			log.Fatalf("open postgres kv store: %v (%s=true)", err, databaseNoStandbyEnv)
+		}
+		if err != nil {
 			log.Fatalf("open postgres kv store: %v", err)
 		}
 		slog.Info("using postgres kv store for sessions")

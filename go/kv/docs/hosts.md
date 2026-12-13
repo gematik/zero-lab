@@ -98,6 +98,39 @@ The host grants them, and grants them again when a release adds a table: `Open` 
 the schema's version, not the rights, and a missing right shows at the first statement on
 the table.
 
+On PostgreSQL `Open` refuses the durable class when `synchronous_commit` is weaker than
+`on` for the server's user (`off`, `local`, `remote_write`), whether the role, the
+database or the server sets it: a commit would return before it is flushed (rule 11).
+`remote_apply` stays in force. The setting is read at `Open` alone, so one changed later
+shows at the next start. Nothing in the environment (`PGOPTIONS`, a service file) sets
+anything of a session: what the sessions need, a `search_path` for example, is set for the
+role or the database.
+
+### Replication
+
+Security state is confirmed only once a second zone has it (rule 13). Otherwise a
+failover makes a used code, refresh token or `jti` good again: the new primary never heard
+of its use. The database's operator provides that; the library checks what it can see.
+
+- **PostgreSQL:** synchronous standbys in other zones, over three zones for example
+  `synchronous_standby_names = 'ANY 1 (b, c)'`, and a failover that promotes only a
+  standby that has every confirmed write. `Open` refuses the durable class with
+  `ErrNoSyncStandby` when `synchronous_standby_names` is empty.
+- **The acceptance:** `WithNoSyncStandbyAccepted()` opens such a database, for a single
+  node (development, a compose file) or a service that replicates synchronously below the
+  database. The host sets it from a setting of its own, off unless set
+  (`…_NO_SYNC_STANDBY_ACCEPTED=true`), and the backend logs it at `Open`.
+- **What `Open` cannot see:** in which zones the standbys are, which of them a failover
+  promotes, and whether an old primary is fenced. A tool that empties
+  `synchronous_standby_names` when its standbys are gone gives up the guarantee at that
+  moment, for servers that run already too; use its strict mode.
+- **MariaDB:** `Open` does not check replication. A Galera cluster with a quorum over
+  three zones keeps a confirmed write; a primary with asynchronous replicas does not.
+
+A write that no standby confirms does not return until its context ends, and is then an
+error. So a host gives every call of the store a deadline and takes an error for a
+refusal, never for a value not seen.
+
 ## Two classes of records
 
 | Class | For | Opened with |
@@ -296,6 +329,8 @@ the cluster as `TestGalera_Pods` (`just kv-e2e-test`); in `kvtest.StartTogether`
 | A DSN with a user or a password, or one the backend does not understand in full, is refused | `TestConfig_ADSNWithAUserOrAPasswordIsRefused`, `TestConfig_Rule17RefusesWhatItDoesNotKnow`; on PostgreSQL `TestConfig_Rule17ADSNThatSetsTheSessionOrNamesAnotherHostIsRefused`, `TestPostgres_Rule11AnAddressCannotTakeTheFlushFromTheDurableClass` |
 | The connection is TLS without a fallback; plaintext only when accepted; no transport parameter in the DSN | `TestConfig_Rule29TheConnectionIsTLSWithoutAFallback`, `TestConfig_Rule29PlaintextOnlyWhenAccepted`, `TestOpen_Rule29ADatabaseWithoutTLSIsRefusedUnlessPlaintextIsAccepted`, `TestOpen_Rule29ADatabaseIsNotReachedInPlaintextUnlessAccepted` |
 | The server's certificate is verified for its CA and its name, and a client certificate is presented | `TestOpen_Rule29TheServersCertificateIsVerifiedForItsCAAndItsName`, `TestOpen_Rule29AClientCertificateIsPresentedWhenTheConfigurationHasOne` (`just kv-postgres-test`, `just kv-mariadb-test`) |
+| On PostgreSQL neither the environment nor the database's own setting takes the flush from the durable class | `TestConfig_Rule11TheEnvironmentSetsNothingOfTheSession`, `TestPostgres_Rule11TheEnvironmentCannotTakeTheFlushFromTheDurableClass`, `TestOpen_Rule11RefusesADatabaseThatDoesNotWaitForTheFlush` |
+| On PostgreSQL a database without a synchronous standby is refused for the durable class unless accepted, and a write no standby confirms is no success | `TestOpen_Rule13RefusesADatabaseWithoutASynchronousStandbyUnlessAccepted`, `TestOpen_Rule13AWriteNoStandbyConfirmsIsNoSuccess` |
 | A key over 1024 bytes is refused on MariaDB | `TestMariaDB_AKeyLongerThanTheBoundIsRefusedNotCutShort` |
 | Many migrators at once all succeed | `TestMigrate_Task428ByManyAtOnceAppliesEachStepOnce`, `TestMigrate_Task429ByManyAtOnceSucceedsForAll`, `TestGalera_Task429MigratorsThroughDifferentNodesAtOnceSucceedForAll`; a step of one that arrives after another applied the contract step that undoes it: `TestMigrate_AStepThatArrivesAfterTheContractStepThatUndoesItDoesNotPutBackWhatWasRemoved` |
 | `Open` runs no DDL and works with a user without schema rights | `TestOpen_Task428RunsNoDDLAndWorksWithARoleThatMayNotChangeTheSchema`, `TestOpen_Task429RunsNoDDLAndWorksWithAUserThatMayNotChangeTheSchema` |

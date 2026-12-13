@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -84,7 +85,8 @@ func (t transport) config(host string) (*tls.Config, error) {
 // server's certificate verified for the host of the DSN, unless the transport says the operator accepted
 // plaintext; the driver's own modes that try one and fall back to the other are not used. What the driver
 // would otherwise take from the environment or from files in the user's home (PGUSER, PGPASSWORD,
-// PGSSLMODE, a password file, a service file) is not used either.
+// PGSSLMODE, a password file) is not used either, and none of it sets anything of the session (PGOPTIONS, a
+// service file).
 func poolConfig(dsn, user, password string, t transport) (*pgxpool.Config, error) {
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -124,7 +126,55 @@ func poolConfig(dsn, user, password string, t transport) (*pgxpool.Config, error
 	// or from PGSSLMODE, go.
 	cfg.ConnConfig.TLSConfig = tlsConfig
 	cfg.ConnConfig.Fallbacks = nil
+	// With no parameter in the DSN, whatever is here came from PGOPTIONS, PGTZ, PGAPPNAME or a service file,
+	// and could take the flush from the writes of the durable class (server rule 11).
+	cfg.ConnConfig.RuntimeParams = map[string]string{}
 	return cfg, nil
+}
+
+// checkFlush refuses a database on which a commit returns before it is flushed, on the primary and on the
+// synchronous standbys it has: a single-use value could be good again after a crash or a failover (server
+// rule 11). The setting is the operator's, of the role, the database or the server, so it is not overruled
+// here: setting it to on would weaken a remote_apply.
+func checkFlush(ctx context.Context, db *sql.DB) error {
+	var setting string
+	if err := db.QueryRowContext(ctx, `SELECT current_setting('synchronous_commit')`).Scan(&setting); err != nil {
+		return err
+	}
+	if setting != "on" && setting != "remote_apply" {
+		return fmt.Errorf("synchronous_commit is %s for this user and database: the durable class needs on or remote_apply", setting)
+	}
+	return nil
+}
+
+// ErrNoSyncStandby is what [Open] returns for the durable class on a database that confirms its writes
+// alone: after a failover to an asynchronous standby a used single-use value could be good again.
+var ErrNoSyncStandby = errors.New("kv/postgres: the database has no synchronous standby (synchronous_standby_names is empty): the durable class needs one, or the operator's acceptance")
+
+// checkStandby refuses a database that confirms a write before a standby has it (server rule 13), unless the
+// operator accepted that. It sees what the primary waits for, not where the standbys are nor which of them a
+// failover promotes: that is the operator's.
+func checkStandby(ctx context.Context, db *sql.DB, accepted bool) error {
+	var names string
+	if err := db.QueryRowContext(ctx, `SELECT current_setting('synchronous_standby_names')`).Scan(&names); err != nil {
+		return err
+	}
+	if strings.TrimSpace(names) != "" {
+		return nil
+	}
+	if !accepted {
+		return ErrNoSyncStandby
+	}
+	slog.WarnContext(ctx, "kv/postgres: the database has no synchronous standby, accepted by the operator: a failover may lose confirmed writes")
+	return nil
+}
+
+// WithNoSyncStandbyAccepted lets [Open] take a database without a synchronous standby for the durable class:
+// the operator's statement that there is no failover to a standby that may lack a confirmed write (a single
+// node), or that the database's service replicates synchronously below it. A host sets it from a setting of
+// its own, never by default; the backend logs it at Open.
+func WithNoSyncStandbyAccepted() Option {
+	return func(s *store) { s.noSyncStandby = true }
 }
 
 // WithTLS sets the TLS configuration of the connections: a CA of the deployment's own, a client

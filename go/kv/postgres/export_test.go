@@ -118,3 +118,12 @@ func Transport(dsn string, opts ...Option) (withTLS bool, serverName string, fal
 	}
 	return c.TLSConfig != nil, serverName, len(c.Fallbacks), nil
 }
+
+// SessionParameters are what a connection made from a DSN sets of its session.
+func SessionParameters(dsn string, opts ...Option) (map[string]string, error) {
+	cfg, err := poolConfig(dsn, "kv", "", transportOf(opts))
+	if err != nil {
+		return nil, err
+	}
+	return cfg.ConnConfig.RuntimeParams, nil
+}

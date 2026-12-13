@@ -52,7 +52,7 @@ func TestRevocations_ReachTheOtherReplicaOverPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	address, user, password := db.address, db.user, db.password
-	store, err := postgres.Open(ctx, address, user, password, append([]postgres.Option{postgres.WithMigrate()}, db.transport...)...)
+	store, err := postgres.Open(ctx, address, user, password, append([]postgres.Option{postgres.WithMigrate(), postgres.WithNoSyncStandbyAccepted()}, db.transport...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
