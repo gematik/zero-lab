@@ -3,10 +3,10 @@ id: TASK-530
 title: >-
   kv/postgres: nothing but the server sets the flush of the durable class, and
   Open refuses one weaker than on
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T10:04:00Z'
-updated_date: '2026-12-13T10:09:00Z'
+updated_date: '2026-12-13T13:52:00Z'
 labels:
   - go
   - kv
@@ -50,3 +50,9 @@ Behaviour that changes for hosts: PGAPPNAME, PGTZ and a search_path by PGOPTIONS
 Limits: the setting is read at Open alone; whether a synchronous standby exists (server rule 13) is not checked.
 Verified: the three new tests fail without the fix and pass with it; just kv-postgres-test (PostgreSQL 18, TLS included) and just check-changed in go/ pass. just check runs before the merge.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A store, a bus and OpenDB take no session parameter from the environment or a service file, and Open of the durable class refuses synchronous_commit off, local or remote_write. Verified by tests that fail without the fix and by just kv-postgres-test on PostgreSQL 18. just check in go/ before the merge: every step passes; govulncheck with Go 1.27.5 is clean but for go-jose v3 in zaddy, the known exception of TASK-522. Merged without a pull request by the maintainer's decision.
+<!-- SECTION:FINAL_SUMMARY:END -->

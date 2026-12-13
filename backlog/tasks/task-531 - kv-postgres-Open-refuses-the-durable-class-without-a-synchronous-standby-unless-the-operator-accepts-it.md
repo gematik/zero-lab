@@ -3,10 +3,10 @@ id: TASK-531
 title: >-
   kv/postgres: Open refuses the durable class without a synchronous standby
   unless the operator accepts it
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-13T10:53:00Z'
-updated_date: '2026-12-13T10:57:00Z'
+updated_date: '2026-12-13T13:52:00Z'
 labels:
   - go
   - kv
@@ -48,3 +48,9 @@ Limits: the setting is read at Open alone; zones, the choice of the failover too
 A deployment without synchronous standbys no longer starts until PEP_DATABASE_NO_SYNC_STANDBY_ACCEPTED or DATABASE_NO_SYNC_STANDBY_ACCEPTED is set: for the release notes. The hosts need the next kv/postgres release before they build outside the workspace.
 Verified: just kv-postgres-test; the refusal test fails with the check taken out; the proxy's migration test against PostgreSQL 18; just check-changed. The proxy's revocation test against Postgres fails as before this change (TASK-532).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Open of the durable class refuses a PostgreSQL without a synchronous standby unless WithNoSyncStandbyAccepted is given; zero-pep-proxy and zero-pdp have a setting for it. Verified by just kv-postgres-test and the proxy's migration test on PostgreSQL 18. just check in go/ before the merge: every step passes; govulncheck with Go 1.27.5 is clean but for go-jose v3 in zaddy, the known exception of TASK-522. Left out: the proxy's revocation test against Postgres, broken before (TASK-532). For the release notes: deployments without a synchronous standby do not start until the setting is made. Merged without a pull request by the maintainer's decision.
+<!-- SECTION:FINAL_SUMMARY:END -->
