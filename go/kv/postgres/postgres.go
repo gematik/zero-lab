@@ -199,6 +199,7 @@ func (s *store) markOf(key string, value []byte) any {
 // them: an address in its configuration and the two in a secret. The connection is TLS with the server's
 // certificate verified ([WithTLS] for a CA of one's own), or plaintext only with [WithPlaintextAccepted]. It runs no DDL: it refuses a database that lacks a step this release needs, or on which a
 // contract step it does not know was applied (an error that is a schema.ErrVersion and names the versions).
+// It refuses for the durable class a database whose synchronous_commit is weaker than on.
 // The steps are applied by [Migrate], or by Open itself with [WithMigrate]. The role needs SELECT, INSERT,
 // UPDATE and DELETE on the tables kv, kv_feed and kv_topic and SELECT on kv_schema, and with [WithMigrate] the right to create and
 // alter tables in the schema.
@@ -234,6 +235,11 @@ func open(ctx context.Context, dsn, user, password string, steps []step, opts ..
 	}
 	if err := checkSchema(ctx, db, steps); err != nil {
 		return nil, fmt.Errorf("kv/postgres: schema: %w", err)
+	}
+	if !s.ephemeral {
+		if err := checkFlush(ctx, db); err != nil {
+			return nil, fmt.Errorf("kv/postgres: %w", err)
+		}
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

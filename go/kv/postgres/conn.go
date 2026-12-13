@@ -84,7 +84,8 @@ func (t transport) config(host string) (*tls.Config, error) {
 // server's certificate verified for the host of the DSN, unless the transport says the operator accepted
 // plaintext; the driver's own modes that try one and fall back to the other are not used. What the driver
 // would otherwise take from the environment or from files in the user's home (PGUSER, PGPASSWORD,
-// PGSSLMODE, a password file, a service file) is not used either.
+// PGSSLMODE, a password file) is not used either, and none of it sets anything of the session (PGOPTIONS, a
+// service file).
 func poolConfig(dsn, user, password string, t transport) (*pgxpool.Config, error) {
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -124,7 +125,25 @@ func poolConfig(dsn, user, password string, t transport) (*pgxpool.Config, error
 	// or from PGSSLMODE, go.
 	cfg.ConnConfig.TLSConfig = tlsConfig
 	cfg.ConnConfig.Fallbacks = nil
+	// With no parameter in the DSN, whatever is here came from PGOPTIONS, PGTZ, PGAPPNAME or a service file,
+	// and could take the flush from the writes of the durable class (server rule 11).
+	cfg.ConnConfig.RuntimeParams = map[string]string{}
 	return cfg, nil
+}
+
+// checkFlush refuses a database on which a commit returns before it is flushed, on the primary and on the
+// synchronous standbys it has: a single-use value could be good again after a crash or a failover (server
+// rule 11). The setting is the operator's, of the role, the database or the server, so it is not overruled
+// here: setting it to on would weaken a remote_apply. Whether there is a synchronous standby it does not see.
+func checkFlush(ctx context.Context, db *sql.DB) error {
+	var setting string
+	if err := db.QueryRowContext(ctx, `SELECT current_setting('synchronous_commit')`).Scan(&setting); err != nil {
+		return err
+	}
+	if setting != "on" && setting != "remote_apply" {
+		return fmt.Errorf("synchronous_commit is %s for this user and database: the durable class needs on or remote_apply", setting)
+	}
+	return nil
 }
 
 // WithTLS sets the TLS configuration of the connections: a CA of the deployment's own, a client

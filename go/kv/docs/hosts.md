@@ -98,6 +98,14 @@ The host grants them, and grants them again when a release adds a table: `Open` 
 the schema's version, not the rights, and a missing right shows at the first statement on
 the table.
 
+On PostgreSQL `Open` refuses the durable class when `synchronous_commit` is weaker than
+`on` for the server's user (`off`, `local`, `remote_write`), whether the role, the
+database or the server sets it: a commit would return before it is flushed (rule 11).
+`remote_apply` stays in force. The setting is read at `Open` alone, so one changed later
+shows at the next start. Nothing in the environment (`PGOPTIONS`, a service file) sets
+anything of a session: what the sessions need, a `search_path` for example, is set for the
+role or the database.
+
 ## Two classes of records
 
 | Class | For | Opened with |
@@ -296,6 +304,7 @@ the cluster as `TestGalera_Pods` (`just kv-e2e-test`); in `kvtest.StartTogether`
 | A DSN with a user or a password, or one the backend does not understand in full, is refused | `TestConfig_ADSNWithAUserOrAPasswordIsRefused`, `TestConfig_Rule17RefusesWhatItDoesNotKnow`; on PostgreSQL `TestConfig_Rule17ADSNThatSetsTheSessionOrNamesAnotherHostIsRefused`, `TestPostgres_Rule11AnAddressCannotTakeTheFlushFromTheDurableClass` |
 | The connection is TLS without a fallback; plaintext only when accepted; no transport parameter in the DSN | `TestConfig_Rule29TheConnectionIsTLSWithoutAFallback`, `TestConfig_Rule29PlaintextOnlyWhenAccepted`, `TestOpen_Rule29ADatabaseWithoutTLSIsRefusedUnlessPlaintextIsAccepted`, `TestOpen_Rule29ADatabaseIsNotReachedInPlaintextUnlessAccepted` |
 | The server's certificate is verified for its CA and its name, and a client certificate is presented | `TestOpen_Rule29TheServersCertificateIsVerifiedForItsCAAndItsName`, `TestOpen_Rule29AClientCertificateIsPresentedWhenTheConfigurationHasOne` (`just kv-postgres-test`, `just kv-mariadb-test`) |
+| On PostgreSQL neither the environment nor the database's own setting takes the flush from the durable class | `TestConfig_Rule11TheEnvironmentSetsNothingOfTheSession`, `TestPostgres_Rule11TheEnvironmentCannotTakeTheFlushFromTheDurableClass`, `TestOpen_Rule11RefusesADatabaseThatDoesNotWaitForTheFlush` |
 | A key over 1024 bytes is refused on MariaDB | `TestMariaDB_AKeyLongerThanTheBoundIsRefusedNotCutShort` |
 | Many migrators at once all succeed | `TestMigrate_Task428ByManyAtOnceAppliesEachStepOnce`, `TestMigrate_Task429ByManyAtOnceSucceedsForAll`, `TestGalera_Task429MigratorsThroughDifferentNodesAtOnceSucceedForAll`; a step of one that arrives after another applied the contract step that undoes it: `TestMigrate_AStepThatArrivesAfterTheContractStepThatUndoesItDoesNotPutBackWhatWasRemoved` |
 | `Open` runs no DDL and works with a user without schema rights | `TestOpen_Task428RunsNoDDLAndWorksWithARoleThatMayNotChangeTheSchema`, `TestOpen_Task429RunsNoDDLAndWorksWithAUserThatMayNotChangeTheSchema` |
