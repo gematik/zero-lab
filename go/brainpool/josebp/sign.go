@@ -27,7 +27,7 @@ import (
 	"fmt"
 	"hash"
 
-	"github.com/gematik/zero-lab/go/brainpool"
+	"github.com/gematik/zero-lab/go/brainpool/private"
 )
 
 // JWT is a parsed compact JWS: the raw token, its decoded header and payload
@@ -70,7 +70,7 @@ func (b *JWTBuilder) Claim(key string, value any) *JWTBuilder {
 // Sign produces a compact JWS over the builder's header + claims, hashing the signing input with
 // hashFunc and signing the digest with signFunc (an opaque SignFunc — software key, smartcard, or
 // connector). The signature is the raw fixed-width r‖s ECDSA encoding (RFC 7518 §3.4).
-func (b *JWTBuilder) Sign(hashFunc hash.Hash, signFunc brainpool.SignFunc) ([]byte, error) {
+func (b *JWTBuilder) Sign(hashFunc hash.Hash, signFunc private.SignFunc) ([]byte, error) {
 	headersJSON, err := json.Marshal(b.headers, json.Deterministic(true))
 	if err != nil {
 		return nil, fmt.Errorf("marshaling headers: %w", err)

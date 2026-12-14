@@ -39,6 +39,7 @@ import (
 
 	"github.com/gematik/zero-lab/go/brainpool"
 	"github.com/gematik/zero-lab/go/brainpool/josebp"
+	"github.com/gematik/zero-lab/go/brainpool/private"
 	"github.com/gematik/zero-lab/go/openid"
 )
 
@@ -325,7 +326,7 @@ func refusalOf(location *url.URL) *Error {
 
 // SignWith returns a signer that signs the challenge as a BP256R1 JWS with signFunc and carries the
 // certificate from certFunc in x5c. certFunc runs on every signature.
-func SignWith(signFunc brainpool.SignFunc, certFunc func() (*x509.Certificate, error)) ChallengeSignerFunc {
+func SignWith(signFunc private.SignFunc, certFunc func() (*x509.Certificate, error)) ChallengeSignerFunc {
 	return func(challenge Challenge) (string, error) {
 		cert, err := certFunc()
 		if err != nil {
@@ -354,7 +355,7 @@ func SignWithSoftkeyPEM(prkPEM []byte, certPEM []byte) ChallengeSignerFunc {
 	var prk *ecdsa.PrivateKey
 	var cert *x509.Certificate
 
-	if prk, err = brainpool.ParsePrivateKeyPEM(prkPEM); err != nil {
+	if prk, err = private.ParsePrivateKeyPEM(prkPEM); err != nil {
 		parsingErr = err
 	}
 
@@ -373,7 +374,7 @@ func SignWithSoftkeyPEM(prkPEM []byte, certPEM []byte) ChallengeSignerFunc {
 // SignWithSoftkey returns a signer for a Brainpool key held in memory.
 func SignWithSoftkey(prk *ecdsa.PrivateKey, cert *x509.Certificate) ChallengeSignerFunc {
 	return SignWith(
-		brainpool.SignFuncPrivateKey(prk),
+		private.SignFuncPrivateKey(prk),
 		func() (*x509.Certificate, error) {
 			return cert, nil
 		},

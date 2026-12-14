@@ -31,6 +31,7 @@ import (
 	"testing"
 
 	"github.com/gematik/zero-lab/go/brainpool"
+	"github.com/gematik/zero-lab/go/brainpool/private"
 )
 
 // flawedJSON is JSON no encoder writes, named after its flaw.
@@ -57,7 +58,7 @@ func flawedTokens(key *ecdsa.PrivateKey) []flawedJSON {
 	sign := func(header, payload string) []byte {
 		input := base64.RawURLEncoding.EncodeToString([]byte(header)) + "." + base64.RawURLEncoding.EncodeToString([]byte(payload))
 		digest := sha256.Sum256([]byte(input))
-		signature, err := brainpool.SignFuncPrivateKey(key)(digest[:])
+		signature, err := private.SignFuncPrivateKey(key)(digest[:])
 		if err != nil {
 			panic(err)
 		}

@@ -145,7 +145,7 @@ func locateSPKI(der []byte) (spkiLocation, error) {
 	if !algorithm.ReadASN1ObjectIdentifier(&curveOID) {
 		return loc, errors.New("brainpool: malformed EC parameters")
 	}
-	curve, ok := curveFromOID(curveOID)
+	curve, ok := CurveFromOID(curveOID)
 	if !ok {
 		return loc, errNotBrainpoolPublic
 	}

@@ -19,7 +19,7 @@
 // For additional notes and disclaimer from gematik and in case of changes by gematik,
 // find details in the "Readme" file.
 
-package brainpool
+package brainpool_test
 
 import (
 	"crypto/ecdsa"
@@ -32,6 +32,8 @@ import (
 
 	"golang.org/x/crypto/cryptobyte"
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
+
+	"github.com/gematik/zero-lab/go/brainpool"
 )
 
 // This validates the production verification path — the standard library's
@@ -79,7 +81,7 @@ func TestWycheproofECDSAVerify(t *testing.T) {
 		t.Fatalf("parse vectors: %v", err)
 	}
 
-	curve := P256r1()
+	curve := brainpool.P256r1()
 	var total, asserted int
 	for gi, g := range f.TestGroups {
 		pk, err := hex.DecodeString(g.PublicKey.Uncompressed)

@@ -19,7 +19,7 @@
 // For additional notes and disclaimer from gematik and in case of changes by gematik,
 // find details in the "Readme" file.
 
-package brainpool
+package private
 
 import (
 	"bytes"
@@ -29,11 +29,13 @@ import (
 	"crypto/sha256"
 	"math/big"
 	"testing"
+
+	"github.com/gematik/zero-lab/go/brainpool"
 )
 
 func p256r1Key(t *testing.T) *ecdsa.PrivateKey {
 	t.Helper()
-	k, err := ecdsa.GenerateKey(P256r1(), rand.Reader)
+	k, err := ecdsa.GenerateKey(brainpool.P256r1(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,13 +69,13 @@ func TestSignFuncPrivateKeyDeterministicForP256r1(t *testing.T) {
 	if !ecdsa.Verify(&key.PublicKey, h[:], r, s) {
 		t.Fatal("bridge signature did not verify under stdlib")
 	}
-	if s.Cmp(new(big.Int).Rsh(P256r1().Params().N, 1)) > 0 {
+	if s.Cmp(new(big.Int).Rsh(brainpool.P256r1().Params().N, 1)) > 0 {
 		t.Fatal("bridge signature is not low-s")
 	}
 }
 
 func TestECDH(t *testing.T) {
-	for _, curve := range []elliptic.Curve{P256r1(), P384r1()} {
+	for _, curve := range []elliptic.Curve{brainpool.P256r1(), brainpool.P384r1()} {
 		key, _ := GenerateKey(curve, rand.Reader)
 		peer, _ := GenerateKey(curve, rand.Reader)
 
@@ -98,8 +100,8 @@ func TestECDH(t *testing.T) {
 			t.Fatal("ECDH accepted an off-curve peer")
 		}
 	}
-	p256, _ := GenerateKey(P256r1(), rand.Reader)
-	p384, _ := GenerateKey(P384r1(), rand.Reader)
+	p256, _ := GenerateKey(brainpool.P256r1(), rand.Reader)
+	p384, _ := GenerateKey(brainpool.P384r1(), rand.Reader)
 	if _, err := ECDH(p256, &p384.PublicKey); err == nil {
 		t.Fatal("ECDH accepted keys on different curves")
 	}

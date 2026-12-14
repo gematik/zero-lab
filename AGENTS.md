@@ -81,7 +81,7 @@ file its row names.
 
 | Module | Layer | What it is | Depends on | Read |
 |---|---|---|---|---|
-| [`go/brainpool`](go/brainpool) | library | Brainpool curves (RFC 5639), their X.509 certificates and keys, and `josebp`, JOSE on them | | [README](go/brainpool/README.md) |
+| [`go/brainpool`](go/brainpool) | library | Brainpool curves (RFC 5639) and their X.509 certificates for verifiers; private keys, signing and ECDH apart in `private`; `josebp`, JOSE on them | | [README](go/brainpool/README.md) |
 | [`go/pkcs12`](go/pkcs12) | library | PKCS#12 encoding and decoding; `legacy` reads BER and the old encryption schemes | | [README](go/pkcs12/README.md) |
 | [`go/tipki`](go/tipki) | library | The TI's PKI in Go: certificate types and profiles, trust bundles read and written (`bundlefile`, `fetch`), OIDs (`oid`), TLS verification under the `ti` profile (`titls`) | brainpool | [README](go/tipki/README.md) |
 | [`go/egress`](go/egress) | library | A server's connections to the internet: the `web` TLS profile and the egress client (https only) | | `doc.go` |

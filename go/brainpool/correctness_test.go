@@ -23,15 +23,7 @@ package brainpool_test
 
 import (
 	"bytes"
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/asn1"
 	"encoding/pem"
-	"math/big"
 	"strings"
 	"testing"
 
@@ -64,92 +56,5 @@ func TestParseCertificate_RejectsInvalidPublicKeyPoint(t *testing.T) {
 	_, err = brainpool.ParseCertificate(tampered)
 	if err == nil || !strings.Contains(err.Error(), "not on brainpoolP256r1") {
 		t.Fatalf("ParseCertificate(tampered) = %v, want an error about a point not on brainpoolP256r1", err)
-	}
-}
-
-func TestParsePrivateKeyPEM_NonECPKCS8IsAnError(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	der, err := x509.MarshalPKCS8PrivateKey(priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
-
-	key, err := brainpool.ParsePrivateKeyPEM(pemBytes)
-	if err == nil || !strings.Contains(err.Error(), "not an ECDSA key") {
-		t.Fatalf("ParsePrivateKeyPEM(Ed25519) error = %v, want \"not an ECDSA key\"", err)
-	}
-	if key != nil {
-		t.Error("ParsePrivateKeyPEM returned a key along with the error")
-	}
-}
-
-// The public key is recomputed from d; it must agree with the point the SEC1
-// structure carries, and with the big.Int oracle.
-func TestParseECPrivateKey_PublicKeyMatchesEmbedded(t *testing.T) {
-	block, _ := pem.Decode(testKeyBytes)
-	key, err := brainpool.ParseECPrivateKey(block.Bytes)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var sec1 struct {
-		Version    int
-		PrivateKey []byte
-		NamedCurve asn1.ObjectIdentifier `asn1:"optional,explicit,tag:0"`
-		PublicKey  asn1.BitString        `asn1:"optional,explicit,tag:1"`
-	}
-	if _, err := asn1.Unmarshal(block.Bytes, &sec1); err != nil {
-		t.Fatal(err)
-	}
-	pub := sec1.PublicKey.RightAlign()
-	if len(pub) != 65 {
-		t.Fatalf("embedded public key is %d bytes, want 65", len(pub))
-	}
-	if key.X.Cmp(new(big.Int).SetBytes(pub[1:33])) != 0 || key.Y.Cmp(new(big.Int).SetBytes(pub[33:])) != 0 {
-		t.Error("recomputed public key differs from the embedded one")
-	}
-
-	ox, oy := brainpool.P256r1().ScalarBaseMult(key.D.Bytes())
-	if key.X.Cmp(ox) != 0 || key.Y.Cmp(oy) != 0 {
-		t.Error("recomputed public key differs from the big.Int oracle")
-	}
-}
-
-func TestGenerateKey(t *testing.T) {
-	for _, curve := range []elliptic.Curve{brainpool.P256r1(), brainpool.P384r1(), brainpool.P512r1(), elliptic.P256()} {
-		t.Run(curve.Params().Name, func(t *testing.T) {
-			key, err := brainpool.GenerateKey(curve, rand.Reader)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if key.Curve != curve {
-				t.Errorf("key.Curve = %s, want %s", key.Curve.Params().Name, curve.Params().Name)
-			}
-			if key.D.Sign() != 1 || key.D.Cmp(curve.Params().N) >= 0 {
-				t.Error("d is not in [1, n-1]")
-			}
-			if !curve.IsOnCurve(key.X, key.Y) {
-				t.Error("public key is not on the curve")
-			}
-
-			h := sha256.Sum256([]byte("generated key signs"))
-			sig, err := brainpool.SignFuncPrivateKey(key)(h[:])
-			if err != nil {
-				t.Fatal(err)
-			}
-			n := (curve.Params().BitSize + 7) / 8
-			if len(sig) != 2*n {
-				t.Fatalf("signature is %d bytes, want %d", len(sig), 2*n)
-			}
-			r := new(big.Int).SetBytes(sig[:n])
-			s := new(big.Int).SetBytes(sig[n:])
-			if !ecdsa.Verify(&key.PublicKey, h[:], r, s) {
-				t.Error("signature does not verify")
-			}
-		})
 	}
 }

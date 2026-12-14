@@ -1,0 +1,50 @@
+// Copyright (Change Date see Readme), gematik GmbH
+//
+// Licensed under the EUPL, Version 1.2 or - as soon they will be approved by the
+// European Commission – subsequent versions of the EUPL (the "Licence").
+// You may not use this work except in compliance with the Licence.
+//
+// You find a copy of the Licence in the "Licence" file or at
+// https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the Licence is distributed on an "AS IS" basis,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either expressed or implied.
+// In case of changes by gematik find details in the "Readme" file.
+//
+// See the Licence for the specific language governing permissions and limitations under the Licence.
+//
+// *******
+//
+// For additional notes and disclaimer from gematik and in case of changes by gematik,
+// find details in the "Readme" file.
+
+package brainpool_test
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+// A program that only verifies builds this package and none of the code that
+// handles a private key: package private and the constant-time core under
+// internal. No external requirement states this; it keeps what an auditor of
+// a verifier reads to this package. The go command lists what the package
+// compiles, tests left out.
+func TestAVerifierBuildsNoPrivateKeyCode(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", ".").Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
+	}
+	const module = "github.com/gematik/zero-lab/go/brainpool/"
+	deps := strings.Fields(string(out))
+	if len(deps) == 0 {
+		t.Fatal("go list named no package")
+	}
+	for _, dep := range deps {
+		if dep == module+"private" || strings.HasPrefix(dep, module+"internal/") {
+			t.Errorf("the package compiles %s", dep)
+		}
+	}
+}
