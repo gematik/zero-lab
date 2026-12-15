@@ -37,12 +37,14 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 
@@ -94,7 +96,21 @@ type store struct {
 	// ephemeral is the class of the store, table the table of its records (ephemeral.go).
 	ephemeral bool
 	table     string
+	// poolSize is how many connections the store opens at the most, connectTimeout how long one may take
+	// to be made; zero is the default of each.
+	poolSize       int
+	connectTimeout time.Duration
 }
+
+// DefaultConnectTimeout is how long a connection may take to be made: the dial, TLS and the login. Without
+// a bound a dial to an address nobody answers at waits for the kernel's retries, two minutes on Linux, and
+// holds a place of the pool for that long.
+const DefaultConnectTimeout = 5 * time.Second
+
+// DefaultPoolSize is how many connections a store opens at the most and keeps: the larger of 4 and the
+// CPUs of the machine, as kv/postgres has it. The connections are kept while idle, so that a statement
+// does not dial; a server that closes idle connections has them made again.
+func DefaultPoolSize() int { return max(4, runtime.NumCPU()) }
 
 // Option adjusts the store [Open] returns.
 type Option func(*store)
@@ -115,6 +131,17 @@ func WithMigrate() Option {
 // WithSyncWait sets whether sessions wait for the cluster's commits; [SyncWaitAuto] without it.
 func WithSyncWait(mode SyncWait) Option {
 	return func(s *store) { s.syncWait = mode }
+}
+
+// WithPoolSize sets how many connections the store opens at the most and keeps, [DefaultPoolSize] without
+// it: a host sets it so that its pods times the size stay below what the database allows.
+func WithPoolSize(n int) Option {
+	return func(s *store) { s.poolSize = n }
+}
+
+// WithConnectTimeout sets how long a connection may take to be made, [DefaultConnectTimeout] without it.
+func WithConnectTimeout(d time.Duration) Option {
+	return func(s *store) { s.connectTimeout = d }
 }
 
 // WithTLS sets the TLS configuration of the connections: a CA of the deployment's own, a client
@@ -180,6 +207,9 @@ func (s *store) config(dsn, user, password string) (*mysql.Config, error) {
 	// Times are read as times, in UTC, which is what every session writes them in.
 	cfg.ParseTime = true
 	cfg.Loc = time.UTC
+	if s.connectTimeout < 0 || s.poolSize < 0 {
+		return nil, errors.New("kv/mariadb: a pool size or a connect timeout below zero")
+	}
 	cfg.Params = map[string]string{
 		"time_zone": "'+00:00'",
 		"sql_mode":  "'STRICT_ALL_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION'",
@@ -204,12 +234,36 @@ func (s *store) config(dsn, user, password string) (*mysql.Config, error) {
 	return cfg, nil
 }
 
-func connect(cfg *mysql.Config) (*sql.DB, error) {
+// timedConnector bounds the making of a connection, the dial, TLS and the login together: the pool makes
+// one under whatever context a statement came with, which may have no deadline.
+type timedConnector struct {
+	driver.Connector
+	timeout time.Duration
+}
+
+func (c timedConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.Connector.Connect(ctx)
+}
+
+// connect makes the pool: at most size connections, and as many kept while idle, since database/sql
+// keeps two by default and a third statement in flight would dial, and close again, every time.
+func connect(cfg *mysql.Config, size int, timeout time.Duration) (*sql.DB, error) {
 	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return sql.OpenDB(connector), nil
+	if size == 0 {
+		size = DefaultPoolSize()
+	}
+	if timeout == 0 {
+		timeout = DefaultConnectTimeout
+	}
+	db := sql.OpenDB(timedConnector{connector, timeout})
+	db.SetMaxOpenConns(size)
+	db.SetMaxIdleConns(size)
+	return db, nil
 }
 
 // OpenDB opens connections to the database of dsn as this package's sessions are: for [Migrate], which
@@ -223,7 +277,7 @@ func OpenDB(dsn, user, password string, opts ...Option) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db, err := connect(cfg)
+	db, err := connect(cfg, s.poolSize, s.connectTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("kv/mariadb: open: %w", err)
 	}
@@ -258,7 +312,7 @@ func open(ctx context.Context, dsn, user, password string, steps []step, opts ..
 		slog.WarnContext(ctx, "kv/mariadb: the connection to the database is in plaintext, accepted by the operator",
 			"address", cfg.Addr, "database", cfg.DBName)
 	}
-	db, err := connect(cfg)
+	db, err := connect(cfg, s.poolSize, s.connectTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("kv/mariadb: open: %w", err)
 	}
@@ -277,7 +331,7 @@ func open(ctx context.Context, dsn, user, password string, steps []step, opts ..
 		// A session variable: every connection of the pool has to set it, so the pool is made anew.
 		_ = db.Close()
 		cfg.Params["wsrep_sync_wait"] = syncWaitMask
-		if db, err = connect(cfg); err != nil {
+		if db, err = connect(cfg, s.poolSize, s.connectTimeout); err != nil {
 			return nil, fmt.Errorf("kv/mariadb: open: %w", err)
 		}
 		if err := db.PingContext(ctx); err != nil {
@@ -698,27 +752,45 @@ func (s *store) Keys(ctx context.Context, prefix string) ([]string, error) {
 	return s.keys(ctx, "keys", keysSQL(condition), args...)
 }
 
+// cleanupBatch is how many expired records one statement of Cleanup deletes. A backlog of them is removed
+// in statements that each end soon and lock what they delete alone, found by the index on expires_at:
+// one statement for all of it holds every writer up for as long as it runs.
+var cleanupBatch = 1000
+
+// Cleanup deletes the records whose time is over, batch by batch, each batch a transaction of its own. It
+// returns how many records it removed, also beside an error.
 func (s *store) Cleanup(ctx context.Context) (int, error) {
-	var n int64
-	err := again(ctx, func() error {
-		res, err := s.db.ExecContext(ctx, `DELETE FROM @kv WHERE `+expired)
-		if err != nil {
-			return err
-		}
-		if n, err = res.RowsAffected(); err != nil {
-			return err
-		}
-		if s.ephemeral {
-			return nil
-		}
-		// The events of the feed whose retention is over go too; they are not counted.
-		_, err = s.db.ExecContext(ctx, `DELETE FROM kv_feed WHERE expires_at <= NOW(6)`)
-		return err
-	})
-	if err != nil {
-		return 0, fmt.Errorf("kv/mariadb: cleanup: %w", err)
+	total, err := s.cleanup(ctx, `DELETE FROM @kv WHERE `+expired+` ORDER BY expires_at LIMIT ?`)
+	if err == nil && !s.ephemeral {
+		// The events of the feed whose retention is over go the same way; they are not counted.
+		_, err = s.cleanup(ctx, `DELETE FROM kv_feed WHERE expires_at <= NOW(6) ORDER BY expires_at LIMIT ?`)
 	}
-	return int(n), nil
+	if err != nil {
+		return total, fmt.Errorf("kv/mariadb: cleanup: %w", err)
+	}
+	return total, nil
+}
+
+func (s *store) cleanup(ctx context.Context, statement string) (int, error) {
+	total := 0
+	for {
+		var n int64
+		err := again(ctx, func() error {
+			res, err := s.db.ExecContext(ctx, statement, cleanupBatch)
+			if err != nil {
+				return err
+			}
+			n, err = res.RowsAffected()
+			return err
+		})
+		if err != nil {
+			return total, err
+		}
+		total += int(n)
+		if n < int64(cleanupBatch) {
+			return total, nil
+		}
+	}
 }
 
 func (s *store) Close() error { return s.db.Close() }

@@ -96,3 +96,11 @@ func ServerName(dsn string, opts ...Option) (string, error) {
 	}
 	return cfg.TLS.ServerName, nil
 }
+
+// SetCleanupBatch sets how many records a statement of Cleanup deletes and returns what to call to set it
+// back.
+func SetCleanupBatch(n int) (restore func()) {
+	old := cleanupBatch
+	cleanupBatch = n
+	return func() { cleanupBatch = old }
+}
