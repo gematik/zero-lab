@@ -1,5 +1,39 @@
 # Release Notes
 
+# Release go/kv/postgres v0.17.0
+
+### changed
+- A connection is made within `DefaultConnectTimeout`, 5 seconds, where there was no bound: the pool makes one
+  under a context the caller's deadline does not end, so a dial to an address nobody answers at (the pod of a
+  primary that was just removed) waited for the kernel's retries, two minutes, and held a place of the pool.
+  Measured in zeta-pep-proxy: after a failover the pods served again after 133 seconds, and after 45 with the
+  bound (TASK-540).
+
+### added
+- `WithConnectTimeout` and `WithPoolSize`: a host sets the size so that its pods times the pool stay below what
+  the database allows; without it the driver's number stays, the larger of 4 and the CPUs (TASK-538, TASK-540).
+
+# Release go/kv/mariadb v0.7.0
+
+### changed
+- The pool has a bound and keeps its connections: `DefaultPoolSize`, the larger of 4 and the CPUs of the
+  machine, open at the most and as many kept while idle. It had no bound and kept two, so under load every
+  further statement dialled and closed again: 16 stores at 300 inserts a second each made 55 000 connections
+  and did not keep the rate (TASK-538). A deployment that counted on more connections per replica sets
+  `WithPoolSize`.
+- `Cleanup` deletes a thousand expired records at a time, found by the index on `expires_at`, each batch a
+  transaction of its own, and the events of the feed the same way. One statement for everything expired held
+  inserts up for seconds (TASK-539).
+- A connection is made within `DefaultConnectTimeout`, 5 seconds: dial, TLS and login together (TASK-540).
+
+### added
+- `WithPoolSize` and `WithConnectTimeout` (TASK-538, TASK-540).
+
+`go/kv/docs/hosts.md` has the pool and the time of a connection among what runs in the background.
+
+Verified: `just check` in go/ is green but for the known go-jose v3 finding in zaddy (TASK-522);
+`just kv-postgres-test`, `just kv-mariadb-test` and `just kv-e2e-test` passed.
+
 # Release go/pep/proxy v0.8.0
 
 ### breaking

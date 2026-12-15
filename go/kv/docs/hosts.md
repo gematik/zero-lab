@@ -294,7 +294,8 @@ health: a mirror that is no longer current is a reason to be not ready.
 
 | What | The library gives | The host decides |
 |---|---|---|
-| Expired records and events | `Cleanup`, safe to call from every replica: on PostgreSQL one replica at a time deletes, in batches; `kv.Reap` calls it on an interval | the interval |
+| Expired records and events | `Cleanup`, safe to call from every replica: it deletes in batches, on PostgreSQL one replica at a time; `kv.Reap` calls it on an interval | the interval |
+| Connections | a pool per store with a bound, kept while idle, and a time within which a connection is made (`DefaultConnectTimeout`, 5 s): a dial to an address nobody answers at does not hold a place of the pool for the kernel's two minutes | `WithPoolSize`, so that pods times the size stay below what the database allows (without it the larger of 4 and the CPUs of the machine), and `WithConnectTimeout` |
 | Resealing | `Others`, `Reseal`, `Rename`, `CountOthers` | the walk, its schedule, the signal that an old key may go |
 | Followers | `Follow` | the cursor, the local state, what a gap triggers |
 
@@ -359,4 +360,6 @@ the cluster as `TestGalera_Pods` (`just kv-e2e-test`); in `kvtest.StartTogether`
 | `Cleanup` removes the events whose retention is over | `TestPostgres_CleanupRemovesTheEventsWhoseRetentionIsOver`, `TestMariaDB_CleanupRemovesTheEventsWhoseRetentionIsOver` |
 | A transaction that lost against another runs again | `TestPostgres_ATransactionThatLosesAgainstAnotherRunsAgain`, `TestMariaDB_ATransactionThatLosesAgainstAnotherRunsAgain` |
 | On PostgreSQL `Cleanup` deletes in batches, one replica at a time, and prefixes read a range of an index | `TestPostgres_Task430CleanupDeletesABacklogInBatches`, `TestPostgres_Task430NoStatementOfCleanupDeletesMoreThanABatch`, `TestPostgres_Task430OnlyOneReplicaCleansAtATime`, `TestPostgres_Task430KeysAndMarksByPrefixReadARangeOfAnIndex` |
+| On MariaDB `Cleanup` deletes in batches, and inserts beside it are not held up | `TestMariaDB_Task539CleanupDeletesABacklogInBatches`, `TestMariaDB_Task539InsertsAreNotHeldUpByACleanupOfABacklog` |
+| The pool is bounded and keeps its connections; its size and the time of a connection are options with defaults; a connection that is not answered ends within its time | `TestMariaDB_Task538ThePoolIsBoundedAndKeepsItsConnections`, `TestPostgres_Task538ThePoolIsBounded`, `TestMariaDB_Task538And540ThePoolAndTheConnectTimeoutAreOptionsWithDefaults`, `TestPostgres_Task538And540ThePoolAndTheConnectTimeoutAreOptionsWithDefaults`, `TestMariaDB_Task540AConnectionThatIsNotAnsweredEndsWithinItsTime`, `TestPostgres_Task540AConnectionThatIsNotAnsweredEndsWithinItsTime` |
 | One index over the keys, the primary key, serves a prefix and a walk in order without a sort, on a database of any collation, in both classes | `TestPostgres_Task485OneIndexOverTheKeysServesPrefixAndOrder` (collation C, the image's, ICU de-DE), `TestMariaDB_Task485OneIndexOverTheKeysServesPrefixAndOrder` |
