@@ -8,7 +8,7 @@ require (
 	github.com/gematik/zero-lab/go/httpguard v0.4.0
 	github.com/gematik/zero-lab/go/idpd v0.4.1
 	github.com/gematik/zero-lab/go/kv v0.14.0
-	github.com/gematik/zero-lab/go/kv/postgres v0.16.0
+	github.com/gematik/zero-lab/go/kv/postgres v0.17.0
 	github.com/gematik/zero-lab/go/oidf v0.55.0
 	github.com/gematik/zero-lab/go/oidftest v0.2.1
 	github.com/gematik/zero-lab/go/openid v0.55.1

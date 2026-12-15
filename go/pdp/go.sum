@@ -9,8 +9,8 @@ github.com/gematik/zero-lab/go/idpd v0.4.1 h1:AVHqe0D6DqL0gh9AsNdYDBGDV6rLDFix/D
 github.com/gematik/zero-lab/go/idpd v0.4.1/go.mod h1:QM09zEoQpbvgxxzu0VfS4ICqFan3Y82RaoF+UAFmJtg=
 github.com/gematik/zero-lab/go/kv v0.14.0 h1:4gnwzTbt3izI4Fx8TIexYSOCse3GccFjUpN18+T34I4=
 github.com/gematik/zero-lab/go/kv v0.14.0/go.mod h1:dLrz3xHV4IM+mRmYvup8s6XnhR1iDC31yAFuQTQMljY=
-github.com/gematik/zero-lab/go/kv/postgres v0.16.0 h1:onb2k126MM6YKdiJx94CPUyT2ee3uKFnPbfyNETElkk=
-github.com/gematik/zero-lab/go/kv/postgres v0.16.0/go.mod h1:M78HGYKJwL2tcCtmMJpMiVlMEf6mT6hLUsRbvfT37Yk=
+github.com/gematik/zero-lab/go/kv/postgres v0.17.0 h1:BeXfO2u2n7w0UqBaG8jNn+aSdNyvKfUc6I3NwR6+RM0=
+github.com/gematik/zero-lab/go/kv/postgres v0.17.0/go.mod h1:M78HGYKJwL2tcCtmMJpMiVlMEf6mT6hLUsRbvfT37Yk=
 github.com/gematik/zero-lab/go/nonce v0.24.0 h1:Rpevd82zBzocnjmTw+DWulXy+WQ+cQ3BKgsZ2VC30OU=
 github.com/gematik/zero-lab/go/nonce v0.24.0/go.mod h1:vaGIBw6GACwzuAR3jffMMI1zZQq60TsrtMYB2sVSuXU=
 github.com/gematik/zero-lab/go/oidf v0.55.0 h1:4EPxKNgyde9s/RIkKwXtfFwOm7HxIu9KtdvUR3AJMcE=
