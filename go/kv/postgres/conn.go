@@ -30,6 +30,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -43,6 +44,10 @@ type transport struct {
 	tls *tls.Config
 	// plaintext is the operator's acceptance of a connection without TLS.
 	plaintext bool
+	// connectTimeout is how long a connection may take to be made, poolSize how many the store opens at
+	// the most; zero is the default of each.
+	connectTimeout time.Duration
+	poolSize       int
 }
 
 // tlsCurves are the curves offered to the database: the NIST curves gemSpec_Krypt names for TLS, which
@@ -129,6 +134,18 @@ func poolConfig(dsn, user, password string, t transport) (*pgxpool.Config, error
 	// With no parameter in the DSN, whatever is here came from PGOPTIONS, PGTZ, PGAPPNAME or a service file,
 	// and could take the flush from the writes of the durable class (server rule 11).
 	cfg.ConnConfig.RuntimeParams = map[string]string{}
+	if t.connectTimeout < 0 || t.poolSize < 0 {
+		return nil, errors.New("kv/postgres: a pool size or a connect timeout below zero")
+	}
+	// The pool makes a connection for a caller under a context the caller's deadline does not end, so
+	// the time of a dial is bounded here and nowhere else.
+	cfg.ConnConfig.ConnectTimeout = t.connectTimeout
+	if cfg.ConnConfig.ConnectTimeout == 0 {
+		cfg.ConnConfig.ConnectTimeout = DefaultConnectTimeout
+	}
+	if t.poolSize > 0 {
+		cfg.MaxConns = int32(t.poolSize)
+	}
 	return cfg, nil
 }
 
@@ -175,6 +192,24 @@ func checkStandby(ctx context.Context, db *sql.DB, accepted bool) error {
 // its own, never by default; the backend logs it at Open.
 func WithNoSyncStandbyAccepted() Option {
 	return func(s *store) { s.noSyncStandby = true }
+}
+
+// DefaultConnectTimeout is how long a connection may take to be made: the dial, TLS and the login. Without
+// a bound a dial to an address nobody answers at (a primary's pod that was just removed, while its Service
+// still names it) waits for the kernel's retries, two minutes on Linux, and holds a place of the pool for
+// that long.
+const DefaultConnectTimeout = 5 * time.Second
+
+// WithConnectTimeout sets how long a connection may take to be made, [DefaultConnectTimeout] without it.
+func WithConnectTimeout(d time.Duration) Option {
+	return func(s *store) { s.transport.connectTimeout = d }
+}
+
+// WithPoolSize sets how many connections the store opens at the most. Without it that is the driver's
+// number, the larger of 4 and the CPUs of the machine: a host sets it so that its pods times the size
+// stay below what the database allows.
+func WithPoolSize(n int) Option {
+	return func(s *store) { s.transport.poolSize = n }
 }
 
 // WithTLS sets the TLS configuration of the connections: a CA of the deployment's own, a client

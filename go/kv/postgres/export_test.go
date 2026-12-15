@@ -25,6 +25,7 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"time"
 
 	"github.com/gematik/zero-lab/go/kv"
 	"github.com/gematik/zero-lab/go/kv/schema"
@@ -126,4 +127,14 @@ func SessionParameters(dsn string, opts ...Option) (map[string]string, error) {
 		return nil, err
 	}
 	return cfg.ConnConfig.RuntimeParams, nil
+}
+
+// Pool is what the options make of the pool: the most connections, zero for the driver's number, and how
+// long one may take to be made.
+func Pool(dsn string, opts ...Option) (maxConns int32, connectTimeout time.Duration, err error) {
+	cfg, err := poolConfig(dsn, "kv", "", transportOf(opts))
+	if err != nil {
+		return 0, 0, err
+	}
+	return cfg.MaxConns, cfg.ConnConfig.ConnectTimeout, nil
 }
