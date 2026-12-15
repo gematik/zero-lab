@@ -3,9 +3,10 @@ id: TASK-538
 title: >-
   kv/mariadb: the pool has a bound and keeps its connections, as kv/postgres's
   does
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-14T23:25:00Z'
+updated_date: '2026-12-15T06:15:00Z'
 labels:
   - go
 dependencies: []
@@ -21,7 +22,13 @@ kv/mariadb opens its database with sql.OpenDB as it comes (mariadb.go, connect):
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 kv/mariadb bounds its open connections and keeps as many idle as it may open, by a default that is written down
-- [ ] #2 Both backends take the size of the pool as an option, so that pods times pool stays below what the database allows
-- [ ] #3 A test with more statements in flight than the pool holds shows that no connection is made beyond the bound and none is closed and dialled again between statements
+- [x] #1 kv/mariadb bounds its open connections and keeps as many idle as it may open, by a default that is written down
+- [x] #2 Both backends take the size of the pool as an option, so that pods times pool stays below what the database allows
+- [x] #3 A test with more statements in flight than the pool holds shows that no connection is made beyond the bound and none is closed and dialled again between statements
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15: done on bugfix/kv-pools. Verified: just kv-postgres-test (PostgreSQL 18), just kv-mariadb-test (MariaDB 10.11 and 12.3, TLS, Galera of three), just kv-e2e-test once, just check in go/ green but for the known go-jose v3 finding in zaddy (TASK-522). kv/mariadb opens DefaultPoolSize connections at the most, the larger of 4 and the CPUs as pgxpool has it, and keeps as many idle; WithPoolSize on both backends. The test counts the sessions on a database of its own: 3 after 60 statements at once with a pool of 3, and the same connection IDs after five more bursts. For kv/postgres the test shows the bound only; pgxpool keeps its connections by itself.
+<!-- SECTION:NOTES:END -->
