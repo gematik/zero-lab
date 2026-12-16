@@ -25,6 +25,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,17 +84,34 @@ func newLimiter(t testing.TB, name string, limit Limit, s LimitStore, c *clock) 
 	return l
 }
 
-func TestA_26668_02_EveryAnswerSaysWhereTheClientStands(t *testing.T) {
-	c := &clock{at: start.Add(20 * time.Second)}
+func TestA_26668_03_EveryAnswerSaysWhereTheClientStands(t *testing.T) {
+	c := &clock{at: start.Add(20*time.Second + 500*time.Millisecond)}
 	l := newLimiter(t, "token", Limit{Requests: 3, Window: time.Minute}, &fakeStore{}, c)
-	for want := 2; want >= 0; want-- {
+	for _, want := range []string{"2", "1", "0"} {
 		d := l.Allow(context.Background(), "192.0.2.1")
 		h := http.Header{}
 		d.SetHeaders(h)
-		if !d.Allowed || h.Get("X-Rate-Limit-Limit") != "3" || h.Get("X-Rate-Limit-Remaining") != string(rune('0'+want)) ||
-			h.Get("X-Rate-Limit-Reset") != "1800000060" || h.Get("Retry-After") != "" {
-			t.Fatalf("request with %d left: %+v, headers %v", want, d, h)
+		if !d.Allowed || h.Get("RateLimit-Policy") != `"token";q=3;w=60` ||
+			h.Get("RateLimit") != `"token";r=`+want+`;t=40;a=`+want+`;w=40` || len(h) != 2 {
+			t.Fatalf("request with %s left: %+v, headers %v", want, d, h)
 		}
+	}
+}
+
+func TestA_26668_03_EachLimitOfARequestHasItsItem(t *testing.T) {
+	c := &clock{at: start.Add(500 * time.Millisecond)}
+	h := http.Header{}
+	for _, l := range []*Limiter{
+		newLimiter(t, "address", Limit{Requests: 5, Window: time.Minute}, nil, c),
+		newLimiter(t, "client", Limit{Requests: 2, Window: 1500 * time.Millisecond}, nil, c),
+	} {
+		l.Allow(context.Background(), "k").SetHeaders(h)
+	}
+	if got := h.Values("RateLimit-Policy"); !slices.Equal(got, []string{`"address";q=5;w=60`, `"client";q=2;w=2`}) {
+		t.Errorf("RateLimit-Policy %q", got)
+	}
+	if got := h.Values("RateLimit"); !slices.Equal(got, []string{`"address";r=4;t=60;a=4;w=60`, `"client";r=1;t=2;a=1;w=2`}) {
+		t.Errorf("RateLimit %q", got)
 	}
 }
 
@@ -107,7 +125,7 @@ func TestA_30510_A_30225_ARefusedClientIsToldWhenToComeBackAndTheFirstRefusalIsM
 	h := http.Header{}
 	first.SetHeaders(h)
 	if first.Allowed || !first.FirstRefusal || second.FirstRefusal || first.RetryAfter != 39500*time.Millisecond ||
-		h.Get("Retry-After") != "40" || h.Get("X-Rate-Limit-Remaining") != "0" {
+		h.Get("Retry-After") != "40" || h.Get("RateLimit") != `"token";r=0;t=40;a=0;w=40` {
 		t.Fatalf("refusals: %+v, %+v, headers %v", first, second, h)
 	}
 	c.set(start.Add(time.Minute))
@@ -260,7 +278,7 @@ func TestNewRefusesWhatCannotCount(t *testing.T) {
 		name  string
 		limit Limit
 		now   func() time.Time
-	}{{"", limit, now}, {"a:b", limit, now}, {"token", Limit{}, now}, {"token", limit, nil}} {
+	}{{"", limit, now}, {"a:b", limit, now}, {`a"b`, limit, now}, {"a\r\nb", limit, now}, {"ä", limit, now}, {"token", Limit{}, now}, {"token", limit, nil}} {
 		if _, err := NewLimiter(tc.name, tc.limit, nil, tc.now); !errors.Is(err, ErrLimit) {
 			t.Errorf("%q %+v: %v", tc.name, tc.limit, err)
 		}
@@ -295,7 +313,7 @@ func FuzzLimiter(f *testing.F) {
 			key := string(rune('a' + step%4))
 			d := replicas[i%2].Allow(context.Background(), key)
 			window := at.Truncate(limit.Window)
-			if !d.Reset.Equal(window.Add(limit.Window)) || d.Remaining < 0 || d.Remaining > limit.Requests ||
+			if !d.Reset.Equal(window.Add(limit.Window)) || d.ResetAfter != d.Reset.Sub(at) || d.Remaining < 0 || d.Remaining > limit.Requests ||
 				d.RetryAfter < 0 || d.RetryAfter > limit.Window || d.Allowed != (d.RetryAfter == 0) {
 				t.Fatalf("step %d: %+v", i, d)
 			}

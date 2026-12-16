@@ -12,7 +12,7 @@ and refuses rather than repairs. The rate limiter alone has state and takes a cl
 | the Host | `Host` | rule 28, "Headers" |
 | the client's address behind trusted proxies | `ParseProxies`, `Proxies.Client`, `Proxies.Trusts`, `Client` | rule 1; RFC 7239 8.1; gemSpec_ZETA A_28440, A_28828, A_28803 |
 | the proxy's own `Forwarded` element | `AppendForwarded`, `ForwardedElement` | RFC 7239 4 to 6; gemSpec_ZETA A_28439 |
-| a rate limit per client, counted by all replicas | `NewLimiter`, `Limiter.Allow`, `LimitDecision.SetHeaders`, `ParseLimit`, `LimitStore` | rules 2 and 3; gemSpec_ZETA A_26668-02, A_30224, A_30225, A_30510; RFC 6585 4 |
+| a rate limit per client, counted by all replicas | `NewLimiter`, `Limiter.Allow`, `LimitDecision.SetHeaders`, `ParseLimit`, `LimitStore` | rules 2 and 3; gemSpec_ZETA A_26668-03, A_30224, A_30225, A_30510; RFC 6585 4 |
 
 ## The address of a client
 
@@ -38,7 +38,7 @@ unchanged and in order, in one field line (A_28439). What was received is not va
 
 ## Rate limit
 
-`Limiter` counts a limit ([A_26668-02](https://gemspec.gematik.de/docs/gemSpec/gemSpec_ZETA/gemSpec_ZETA_V1.3.2/#A_26668-02)) for all replicas together, and yet not with a round trip
+`Limiter` counts a limit ([A_26668-03](https://gemspec.gematik.de/search?A_26668-03)) for all replicas together, and yet not with a round trip
 per request:
 
 - **Fixed windows**, aligned to multiples of their length, so every replica has the same.
@@ -53,13 +53,25 @@ per request:
 
 The key is the caller's: an address from `Proxies.Client`, or an identity such as a DPoP key's thumbprint or a
 `client_id`: a limit tied to an identity belongs in the Guard, not in a component in front ([A_30224](https://gemspec.gematik.de/search?A_30224)). So is the store: `Take` is an insert if absent of key and share, expiring with the window, which a
-server implements on `kv` and may seal or hash. `LimitDecision.SetHeaders` sets `X-Rate-Limit-Limit`, `-Remaining`,
-`-Reset` and, when refused, `Retry-After` ([A_30510](https://gemspec.gematik.de/search?A_30510)); the body of a 429 is the caller's. `FirstRefusal` marks the first
+server implements on `kv` and may seal or hash. `LimitDecision.SetHeaders` sets `RateLimit-Policy`, `RateLimit` and, when refused,
+`Retry-After` ([A_30510](https://gemspec.gematik.de/search?A_30510)); the body of a 429 is the caller's. `FirstRefusal` marks the first
 refusal of a key in a window on this replica, for the security event of a limit reached ([A_30225](https://gemspec.gematik.de/search?A_30225)) without one per
 request. Nothing is logged
 here. Users: zeta-authserver and zeta-pep-proxy.
 
-A_30224, A_30225 and A_30510 come with the next release of gemSpec_ZETA; their links take the version once it
+The headers are those of [draft-ietf-httpapi-ratelimit-headers](https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/),
+which A_26668-03 names without a version. A limit of 3 a minute called `token`, with 2 left and 40 seconds to go:
+
+```
+RateLimit-Policy: "token";q=3;w=60
+RateLimit: "token";r=2;t=40;a=2;w=40
+```
+
+`r` and `t` are the names up to -11, `a` and `w` those from -12 on; a recipient ignores what it does not know. The
+name is the limiter's, so clients see it. A request that several limits count calls `SetHeaders` for each
+decision, and each adds its item. The `X-Rate-Limit-` headers of A_26668-02 (1.3.2) are no longer set.
+
+A_26668-03, A_30224, A_30225 and A_30510 come with the next release of gemSpec_ZETA; their links take the version once it
 is published.
 
 ```sh
