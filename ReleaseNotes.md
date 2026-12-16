@@ -1,5 +1,14 @@
 # Release Notes
 
+# Release go/kv/mariadb v0.7.1
+
+### fixed
+- What a transaction's function did after a statement that lost against another transaction took effect outside
+  it: MariaDB had rolled the transaction back and committed each further statement by itself, and `Tx` could
+  return nil although its first writes were gone. After an error of the database no further statement is sent, and
+  `Tx` runs the function again or returns the error (TASK-543). Concerned are all versions with transactions up to
+  v0.7.0, and only functions that do not return an error of `tx` at once. PostgreSQL is not concerned.
+
 # Release go/kv/postgres v0.17.0
 
 ### changed

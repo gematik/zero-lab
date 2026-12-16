@@ -70,6 +70,8 @@ type Feed interface {
 //   - fn may run more than once. A backend runs it again when the database says the transaction lost
 //     against another (a deadlock, a failed certification in a cluster). So fn has no effect outside tx and
 //     decides anew from what it reads each time.
+//   - An error of the database ends the transaction. fn returns it; when it goes on instead, every further
+//     call fails, nothing takes effect, and Tx does not return nil unless fn ran again and went through.
 //   - Records are named, not searched: tx lists no keys. What belongs together is reached by key, from a
 //     record that names its relatives or an index record that lists them.
 //   - Records that change together hang under one root record. Every transaction that changes any of them
