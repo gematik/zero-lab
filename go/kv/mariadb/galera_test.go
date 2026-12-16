@@ -128,7 +128,7 @@ func (s *spread) Publish(ctx context.Context, topic string, event []byte, retent
 	return s.node().(kv.Feed).Publish(ctx, topic, event, retention)
 }
 
-func (s *spread) Follow(ctx context.Context, topic string, from kv.Cursor) (<-chan kv.Event, error) {
+func (s *spread) Follow(ctx context.Context, topic string, from kv.Cursor) (kv.Stream, error) {
 	return s.node().(kv.Feed).Follow(ctx, topic, from)
 }
 

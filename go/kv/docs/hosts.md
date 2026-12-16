@@ -271,11 +271,29 @@ no transaction: `Swap` is the cheaper tool for one record.
 - **Publish with the change.** An event is published in the transaction that makes the
   change it tells of (`tx.Publish`), so a follower never hears of a change that did not
   happen.
-- **Numbers have no gap.** A follower keeps the cursor of the last event it handled and
-  calls `Follow(topic, cursor)` again after a restart or when its channel closes. An event
+- **Numbers have no gap.** A follower keeps the cursor of the last event it handled. When
+  its stream's `Events` closes, `Err` says why: nil means the host ended it. An event
   whose number is not the next one means that events before it are gone: their retention
-  is over, or one did not open. The follower then reads its state anew from where it is
-  kept, the durable records.
+  is over, or one did not open. The follower then reads its state anew, as below.
+- **`Follow` looks at the database before it returns**, for at most
+  `kv.FirstLookTimeout`. An error that is no `kv.ErrCursor`, from the call or from `Err`,
+  is the database's: the host waits and calls `Follow` again from its cursor.
+- **`kv.ErrCursor` says that the topic does not continue from the cursor.** The cause is
+  `kv.ErrRewound`, the database went back, or `kv.ErrLapsed`, the events after the cursor
+  are past their retention. No event of the new history comes before the error. The host
+  does the same for both, in this order, so that it misses nothing in between:
+  1. `Latest`, for the new cursor,
+  2. read its state anew from the durable records,
+  3. `Follow` from that cursor.
+- **Nothing heard is dropped.** On an `ErrCursor`, and on a gap too, a mirror of revocations
+  adds what it reads and keeps what it has until each entry's own end. A revocation the
+  database lost stays in force where it was heard; retention can hide that the database
+  went back behind a lapse or a gap, so neither proves that nothing was lost.
+- **A follower reads from the primary.** One that is sent to a replica that is behind
+  sees a database that went back. On Galera `wsrep_sync_wait` is set by the backend.
+- **Beside events of a release before `go/kv` v0.15.0**, which have no ID, a database that went
+  back shows by the numbers alone, and can be missed. The follower logs the first such event
+  once. Replace those publishers before a topic is relied on.
 - **Retention** is given with each event and must be positive. It is at least as long as
   a follower may be away and still catch up by the feed alone.
 - **Delivery is as fast as the backend can make it**: PostgreSQL tells followers by a
@@ -290,6 +308,16 @@ no transaction: `Swap` is the cheaper tool for one record.
 What the host does while the feed cannot be read is its own decision and belongs to its
 health: a mirror that is no longer current is a reason to be not ready.
 
+### After a restore
+
+`ErrRewound`, logged as an error, concerns more than the feed: codes, refresh tokens and
+`jti`s used since the state the database went back to are unused again (rule 13), and
+revocations made since then are gone from the records. A replica that heard one keeps it
+until it restarts; one that had not never will. So after a restore, or a failover that lost
+writes, the operator decides what to revoke for the time that is missing, at the latest
+before the servers take requests again. A follower whose cursor is at or before the
+place the database went back to gets no error: it has seen nothing that was lost.
+
 `kv.Bus` and `kv/revoked` stay for the hosts that use them. New code uses the feed.
 
 ## What runs in the background
@@ -299,7 +327,7 @@ health: a mirror that is no longer current is a reason to be not ready.
 | Expired records and events | `Cleanup`, safe to call from every replica: it deletes in batches, on PostgreSQL one replica at a time; `kv.Reap` calls it on an interval | the interval |
 | Connections | a pool per store with a bound, kept while idle, and a time within which a connection is made (`DefaultConnectTimeout`, 5 s): a dial to an address nobody answers at does not hold a place of the pool for the kernel's two minutes | `WithPoolSize`, so that pods times the size stay below what the database allows (without it the larger of 4 and the CPUs of the machine), and `WithConnectTimeout` |
 | Resealing | `Others`, `Reseal`, `Rename`, `CountOthers` | the walk, its schedule, the signal that an old key may go |
-| Followers | `Follow` | the cursor, the local state, what a gap triggers |
+| Followers | `Follow` | the cursor, the local state, reading it anew on a gap and on `ErrCursor` |
 
 ## Health and metrics
 
@@ -348,6 +376,9 @@ the cluster as `TestGalera_Pods` (`just kv-e2e-test`); in `kvtest.StartTogether`
 | A record only read is not protected across writing nodes | `TestGalera_Task432ARecordOnlyReadIsNotProtectedAcrossNodes` |
 | A record read and written in a transaction through different writing nodes is never written from a read another overtook; a locking read takes no parameter, since one sent as a prepared statement does not protect its record in a Galera cluster | `TestGalera_Task487ARecordReadAndWrittenInATxIsNeverWrittenFromAStaleRead`, `TestMariaDB_Task487ALockingReadTakesNoParameter` |
 | Events are numbered without a gap, in order, resumable, and gone after their retention | `kvtest.Feed`; through Galera nodes `TestGalera_Task432TheFeedContractHoldsThroughDifferentWritingNodes` |
+| A follower of a database that went back is told so before any event of the new history, also when that has passed its cursor; events past their retention are told apart; a follower the loss does not concern goes on; releases with and without IDs side by side, and events committed during a look, make no false report; the IDs form one chain; a mirror keeps what it heard | `kvtest.Rewound`; through Galera nodes `TestGalera_Rule13AFollowerIsToldThatTheDatabaseWentBackThroughDifferentWritingNodes` |
+| The same after a restore of a backup from before the events had IDs | `TestPostgres_Rule13ARestoreToBeforeTheIDsIsToldToAFollower`, `TestMariaDB_Rule13ARestoreToBeforeTheIDsIsToldToAFollower` |
+| `Follow` returns when the database does not answer | `TestPostgres_Rule13FollowReturnsWhenTheDatabaseDoesNotAnswer`, `TestMariaDB_Rule13FollowReturnsWhenTheDatabaseDoesNotAnswer` |
 | On PostgreSQL an event arrives by its notification, and without it by the look | `TestPostgres_Task432AnEventArrivesByItsNotification`, `TestPostgres_Task432AnEventWithoutItsNotificationStillArrives`, `TestPostgres_Task432AnEventWrittenWhileTheFollowerWaitsUntoldArrivesByItsLook` |
 | A sealed event opens only where and as what it was sealed | `kvtest.SealedFeed`; through Galera nodes `TestGalera_Task433TheSealedFeedContractHoldsThroughDifferentWritingNodes` |
 | In a cluster a value written through one node is found through another at once | `TestGalera_Task429AValueWrittenThroughOneNodeIsFoundThroughAnotherAtOnce` |

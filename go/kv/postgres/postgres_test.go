@@ -782,7 +782,7 @@ func TestPostgres_Task432AnEventWithoutItsNotificationStillArrives(t *testing.T)
 	defer s.Close()
 	follow, cancel := context.WithCancel(ctx)
 	defer cancel()
-	events, err := s.(kv.Feed).Follow(follow, "untold", 0)
+	events, err := s.(kv.Feed).Follow(follow, "untold", kv.Cursor{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -792,9 +792,9 @@ func TestPostgres_Task432AnEventWithoutItsNotificationStillArrives(t *testing.T)
 		t.Fatal(err)
 	}
 	select {
-	case e := <-events:
-		if e.Cursor != 1 || string(e.Payload) != "e" {
-			t.Fatalf("number %d, %q", e.Cursor, e.Payload)
+	case e := <-events.Events():
+		if e.Cursor.Number() != 1 || string(e.Payload) != "e" {
+			t.Fatalf("number %d, %q", e.Cursor.Number(), e.Payload)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the event did not arrive without its notification")
@@ -817,7 +817,7 @@ func TestPostgres_Task432AnEventArrivesByItsNotification(t *testing.T) {
 	topic := fmt.Sprintf("told-%d", time.Now().UnixNano())
 	follow, cancel := context.WithCancel(ctx)
 	defer cancel()
-	events, err := f.Follow(follow, topic, 0)
+	events, err := f.Follow(follow, topic, kv.Cursor{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -827,9 +827,9 @@ func TestPostgres_Task432AnEventArrivesByItsNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 	select {
-	case e := <-events:
-		if e.Cursor != 1 {
-			t.Fatalf("number %d", e.Cursor)
+	case e := <-events.Events():
+		if e.Cursor.Number() != 1 {
+			t.Fatalf("number %d", e.Cursor.Number())
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the event did not arrive by its notification")

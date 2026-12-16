@@ -1,10 +1,10 @@
 ---
 id: TASK-533
 title: 'kv: a follower of the feed notices that the database went back'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-13T11:04:00Z'
-updated_date: '2026-12-13T13:17:00Z'
+updated_date: '2026-12-16T09:48:00Z'
 labels:
   - go
   - kv
@@ -29,13 +29,13 @@ TASK-531 makes the failover rare where its check holds; a restore stays. No host
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A follower whose cursor is of a history the database no longer has is told so by an error of its own, before it gets any later event, also when the new numbers have passed the cursor
-- [ ] #2 A failover or restore that lost nothing the follower has seen does not disturb it
-- [ ] #3 Releases of before and after the schema step publish and follow side by side without a false report
+- [x] #1 A follower whose cursor is of a history the database no longer has is told so by an error of its own, before it gets any later event, also when the new numbers have passed the cursor
+- [x] #2 A failover or restore that lost nothing the follower has seen does not disturb it
+- [x] #3 Releases of before and after the schema step publish and follow side by side without a false report
 - [ ] #4 The contract tests of kvtest prove it in memory, on PostgreSQL, MariaDB and Galera
-- [ ] #5 hosts.md says what a host does on that error and after a restore
-- [ ] #6 A running follower reports the break itself, and a database that went back is told apart from events past their retention
-- [ ] #7 An event committed while a follower looks never makes a false report
+- [x] #5 hosts.md says what a host does on that error and after a restore
+- [x] #6 A running follower reports the break itself, and a database that went back is told apart from events past their retention
+- [x] #7 An event committed while a follower looks never makes a false report
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -143,3 +143,11 @@ The first three are ErrRewound, the fourth is ErrLapsed; the fourth is silent to
 2. A lapse is an ErrCursor too, with a cause of its own.
 3. zero-pep-proxy's revocations (kv.Bus, kv/revoked) do not move to the feed here. They have not got this defect: the set reads all stored revocations anew on an interval and drops none before its end (Reconcile in go/kv/revoked/revoked.go).
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16: built as planned, in go/kv/follow.go (the judgement and the stream, one for all backends), memory, postgres and mariadb. Differences from the plan: the first look of Follow also delivers what it found, and on PostgreSQL the follower looks again once its LISTEN stands, so no event falls between; MariaDB needs two steps (5 and 6), since a step there is one statement.
+Passed: kvtest.Rewound in memory, on PostgreSQL 18 and on MariaDB 10.11 and 12.3, with the whole suites of both backends (race detector); just check-changed. Five deliberate faults in the judgement each fail the suite.
+Open: the run through three Galera nodes (criterion 4), just kv-e2e-test, and the contract step for kv_feed.id, which gets its task when the first host takes the feed.
+<!-- SECTION:NOTES:END -->

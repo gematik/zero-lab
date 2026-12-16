@@ -26,7 +26,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"time"
 
@@ -52,6 +51,22 @@ const (
   PRIMARY KEY (topic, seq),
   KEY idx_kv_feed_expires_at (expires_at)
 ) ENGINE=InnoDB`
+
+	// Each event has a random ID and names that of the event before it, and the topic keeps the last one, so
+	// that a follower notices a database that went back and gives numbers again (kv.ErrRewound). last_id_seq
+	// is the number last_id belongs to: a release of before these steps raises seq and leaves it behind, so
+	// the ID of before is not taken for that of its event. INSTANT adds the columns without rewriting the
+	// tables, or fails.
+	feedIDSQL = `ALTER TABLE kv_feed
+  ADD COLUMN IF NOT EXISTS id      BINARY(16) NULL,
+  ADD COLUMN IF NOT EXISTS prev_id BINARY(16) NULL,
+  ALGORITHM=INSTANT`
+
+	topicIDSQL = `ALTER TABLE kv_topic
+  ADD COLUMN IF NOT EXISTS last_id     BINARY(16) NULL,
+  ADD COLUMN IF NOT EXISTS last_id_seq BIGINT NULL,
+  ADD COLUMN IF NOT EXISTS prev_id     BINARY(16) NULL,
+  ALGORITHM=INSTANT`
 )
 
 // defaultFeedPoll is how often a follower looks for events. MariaDB tells nobody of a commit, so looking
@@ -211,57 +226,66 @@ func (t *mariaTx) PublishNumbered(ctx context.Context, topic string, retention t
 // after another; across the writing nodes of a cluster two that raise the same counter cannot both commit,
 // and the one that is refused runs again. Either way the numbers have no gap and are in the order of the
 // commits on every node, and a follower that reads the events after its cursor steps over none. An
-// AUTO_INCREMENT column would not do: its values are neither.
+// AUTO_INCREMENT column would not do: its values are neither. The same update puts the event's ID in the
+// place of the one before it, which the read after it returns: the IDs so form one chain in the order of the
+// numbers.
 func publish(ctx context.Context, tx *sql.Tx, topic string, retention time.Duration, event func(kv.Cursor) ([]byte, error)) (kv.Cursor, error) {
 	if err := kv.CheckEvent(topic, nil, retention); err != nil {
-		return 0, err
+		return kv.Cursor{}, err
 	}
+	id := kv.NewEventID()
+	// MariaDB assigns from left to right, each with what those before it left: prev_id has to take last_id
+	// before that changes, and seq goes last.
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO kv_topic(topic, seq) VALUES(?, 1) ON DUPLICATE KEY UPDATE seq = seq + 1`, []byte(topic)); err != nil {
-		return 0, err
+		`INSERT INTO kv_topic(topic, seq, last_id, last_id_seq) VALUES(?, 1, ?, 1) ON DUPLICATE KEY UPDATE
+			prev_id = IF(last_id_seq = seq, last_id, NULL), last_id = VALUES(last_id), last_id_seq = seq + 1, seq = seq + 1`,
+		[]byte(topic), id[:]); err != nil {
+		return kv.Cursor{}, err
 	}
 	var seq int64
-	if err := tx.QueryRowContext(ctx, `SELECT seq FROM kv_topic WHERE topic=?`, []byte(topic)).Scan(&seq); err != nil {
-		return 0, err
+	var previous []byte
+	if err := tx.QueryRowContext(ctx, `SELECT seq, prev_id FROM kv_topic WHERE topic=?`, []byte(topic)).Scan(&seq, &previous); err != nil {
+		return kv.Cursor{}, err
 	}
+	cursor := cursorOf(seq, id)
 	// The event is made for its number: a sealed one is bound to it.
-	payload, err := event(cursorOf(seq))
+	payload, err := event(cursor)
 	if err == nil {
 		err = kv.CheckEvent(topic, payload, retention)
 	}
 	if err != nil {
-		return 0, err
+		return kv.Cursor{}, err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO kv_feed(topic, seq, payload, created_at, expires_at)
-		VALUES(?, ?, ?, NOW(6), NOW(6) + INTERVAL ? MICROSECOND)`,
-		[]byte(topic), seq, nonNil(payload), retention.Microseconds()); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO kv_feed(topic, seq, payload, created_at, expires_at, id, prev_id)
+		VALUES(?, ?, ?, NOW(6), NOW(6) + INTERVAL ? MICROSECOND, ?, ?)`,
+		[]byte(topic), seq, nonNil(payload), retention.Microseconds(), id[:], previous); err != nil {
 		// The number is taken: a publisher on another node of the cluster raised the counter to the same
 		// number and committed first (seen with publishers on three nodes at once). This transaction
 		// could not commit any more; it is told so here, before its commit would be, and runs again.
 		var my *mysql.MySQLError
 		if errors.As(err, &my) && my.Number == errDuplicateEntry {
-			return 0, &lostError{err}
+			return kv.Cursor{}, &lostError{err}
 		}
-		return 0, err
+		return kv.Cursor{}, err
 	}
-	return cursorOf(seq), nil
+	return cursor, nil
 }
 
 // cursorOf is a counter of the database as a cursor; counters start at 1 and count up.
-func cursorOf(seq int64) kv.Cursor {
-	if seq < 0 {
-		return 0
+func cursorOf(seq int64, id kv.EventID) kv.Cursor {
+	if seq <= 0 {
+		return kv.Cursor{}
 	}
-	return kv.Cursor(seq)
+	return kv.NewCursor(uint64(seq), id)
 }
 
 // numberOf is a cursor as the database's number. A cursor beyond what the database counts to is after
 // every event.
 func numberOf(cursor kv.Cursor) int64 {
-	if cursor > math.MaxInt64 {
+	if cursor.Number() > math.MaxInt64 {
 		return math.MaxInt64
 	}
-	return int64(cursor)
+	return int64(cursor.Number())
 }
 
 // Publish implements kv.Feed.
@@ -272,7 +296,7 @@ func (s *store) Publish(ctx context.Context, topic string, event []byte, retenti
 // PublishNumbered implements kv.NumberedFeed.
 func (s *store) PublishNumbered(ctx context.Context, topic string, retention time.Duration, event func(kv.Cursor) ([]byte, error)) (kv.Cursor, error) {
 	if s.ephemeral {
-		return 0, kv.ErrEphemeralEvent
+		return kv.Cursor{}, kv.ErrEphemeralEvent
 	}
 	var cursor kv.Cursor
 	err := s.inTx(ctx, func(tx tabledTx) error {
@@ -281,7 +305,7 @@ func (s *store) PublishNumbered(ctx context.Context, topic string, retention tim
 		return err
 	})
 	if isDatabase(err) {
-		return 0, fmt.Errorf("kv/mariadb: publish: %w", err)
+		return kv.Cursor{}, fmt.Errorf("kv/mariadb: publish: %w", err)
 	}
 	return cursor, err
 }
@@ -289,83 +313,75 @@ func (s *store) PublishNumbered(ctx context.Context, topic string, retention tim
 // Latest implements kv.Feed.
 func (s *store) Latest(ctx context.Context, topic string) (kv.Cursor, error) {
 	if s.ephemeral {
-		return 0, kv.ErrEphemeralEvent
+		return kv.Cursor{}, kv.ErrEphemeralEvent
 	}
-	var seq int64
-	err := again(ctx, func() error {
-		return s.db.QueryRowContext(ctx, `SELECT seq FROM kv_topic WHERE topic=?`, []byte(topic)).Scan(&seq)
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
+	found, err := s.look(ctx, topic, kv.Cursor{}, 0)
 	if err != nil {
-		return 0, fmt.Errorf("kv/mariadb: latest: %w", err)
+		return kv.Cursor{}, fmt.Errorf("kv/mariadb: latest: %w", err)
 	}
-	return cursorOf(seq), nil
+	return found.Latest, nil
 }
 
 // Follow implements kv.Feed: the follower looks for events every [WithFeedPoll].
-func (s *store) Follow(ctx context.Context, topic string, from kv.Cursor) (<-chan kv.Event, error) {
+func (s *store) Follow(ctx context.Context, topic string, from kv.Cursor) (kv.Stream, error) {
 	if s.ephemeral {
 		return nil, kv.ErrEphemeralEvent
 	}
-	if topic == "" || len(topic) > kv.MaxTopicLen {
-		return nil, kv.ErrEvent
-	}
-	out := make(chan kv.Event, 16)
-	go func() {
-		defer close(out)
-		cursor := from
-		for {
-			events, err := s.eventsAfter(ctx, topic, cursor)
+	return kv.Follower{
+		Look: func(ctx context.Context, after kv.Cursor) (kv.Look, error) {
+			found, err := s.look(ctx, topic, after, followBatch)
 			if err != nil {
-				if ctx.Err() == nil {
-					slog.WarnContext(ctx, "kv/mariadb: the feed's follower ends", "error", err)
-				}
-				return
+				return kv.Look{}, fmt.Errorf("kv/mariadb: follow: %w", err)
 			}
-			for _, e := range events {
-				select {
-				case out <- e:
-					cursor = e.Cursor
-				case <-ctx.Done():
-					return
-				}
-			}
-			if len(events) == followBatch {
-				continue
-			}
+			return found, nil
+		},
+		Wait: func(ctx context.Context) {
 			select {
 			case <-ctx.Done():
-				return
 			case <-time.After(s.poll):
 			}
-		}
-	}()
-	return out, nil
+		},
+		Timeout: firstLookTimeout,
+	}.Follow(ctx, topic, from)
 }
 
-func (s *store) eventsAfter(ctx context.Context, topic string, cursor kv.Cursor) ([]kv.Event, error) {
-	var events []kv.Event
+// firstLookTimeout is a variable for the tests alone.
+var firstLookTimeout = kv.FirstLookTimeout
+
+// look reads the topic's row and the events after the cursor in one statement, so from one snapshot.
+func (s *store) look(ctx context.Context, topic string, after kv.Cursor, limit int) (kv.Look, error) {
+	var found kv.Look
 	err := again(ctx, func() error {
-		events = events[:0]
-		rows, err := s.db.QueryContext(ctx, `SELECT seq, payload, created_at FROM kv_feed
-			WHERE topic=? AND seq > ? AND expires_at > NOW(6) ORDER BY seq LIMIT ?`,
-			[]byte(topic), numberOf(cursor), followBatch)
+		found = kv.Look{}
+		rows, err := s.db.QueryContext(ctx, `SELECT t.seq, IF(t.last_id_seq = t.seq, t.last_id, NULL),
+				e.seq, e.id, e.prev_id, e.payload, e.created_at
+			FROM kv_topic t LEFT JOIN (
+				SELECT seq, id, prev_id, payload, created_at FROM kv_feed
+				WHERE topic=? AND seq > ? AND expires_at > NOW(6) ORDER BY seq LIMIT ?) e ON TRUE
+			WHERE t.topic=? ORDER BY e.seq`, []byte(topic), numberOf(after), limit, []byte(topic))
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var seq int64
-			var e kv.Event
-			if err := rows.Scan(&seq, &e.Payload, &e.At); err != nil {
+			var latest int64
+			var seq sql.NullInt64
+			var latestID, id, previous, payload []byte
+			var at sql.NullTime
+			if err := rows.Scan(&latest, &latestID, &seq, &id, &previous, &payload, &at); err != nil {
 				return err
 			}
-			e.Cursor, e.Payload = cursorOf(seq), nonNil(e.Payload)
-			events = append(events, e)
+			found.Latest = cursorOf(latest, kv.EventIDOf(latestID))
+			if !seq.Valid {
+				continue // the topic's row alone: there is no event
+			}
+			if len(found.Events) == 0 {
+				found.Previous = kv.EventIDOf(previous)
+			}
+			found.Events = append(found.Events, kv.Event{Cursor: cursorOf(seq.Int64, kv.EventIDOf(id)), Payload: nonNil(payload), At: at.Time})
 		}
 		return rows.Err()
 	})
-	return events, err
+	found.More = len(found.Events) == limit
+	return found, err
 }

@@ -28,12 +28,14 @@ import (
 
 // memTopic is a topic of the memory store: its counter, which never goes back, and the events kept.
 type memTopic struct {
-	seq    uint64
+	latest Cursor
 	events []memEvent
 }
 
 type memEvent struct {
-	event     Event
+	event Event
+	// previous is the ID of the event before this one.
+	previous  EventID
 	expiresAt time.Time
 }
 
@@ -77,12 +79,12 @@ func (tx *memTx) undo() {
 		}
 	}
 	for name, was := range tx.topics {
-		if was.seq == 0 {
+		if was.latest == (Cursor{}) {
 			delete(tx.s.topics, name)
 			continue
 		}
 		topic := tx.s.topics[name]
-		topic.seq, topic.events = was.seq, was.events
+		*topic = was
 	}
 }
 
@@ -173,7 +175,7 @@ func (tx *memTx) PublishNumbered(_ context.Context, topic string, retention time
 		was := memTopic{}
 		if t := tx.s.topics[topic]; t != nil {
 			// publish makes a new slice of events, so this one stays as it is.
-			was = memTopic{seq: t.seq, events: t.events}
+			was = *t
 		}
 		tx.topics[topic] = was
 	}
@@ -200,23 +202,24 @@ func (s *memoryStore) publish(topic string, retention time.Duration, event func(
 			kept = append(kept, e)
 		}
 	}
-	payload, err := event(Cursor(t.seq + 1))
+	cursor := NewCursor(t.latest.number+1, NewEventID())
+	payload, err := event(cursor)
 	if err == nil {
 		err = CheckEvent(topic, payload, retention)
 	}
 	if err != nil {
-		if t.seq == 0 && len(t.events) == 0 {
+		if t.latest == (Cursor{}) {
 			delete(s.topics, topic)
 		}
-		return 0, err
+		return Cursor{}, err
 	}
-	t.seq++
 	kept = append(kept, memEvent{
-		event:     Event{Cursor: Cursor(t.seq), Payload: clone(payload), At: now},
+		event:     Event{Cursor: cursor, Payload: clone(payload), At: now},
+		previous:  t.latest.id,
 		expiresAt: now.Add(retention),
 	})
-	t.events = kept
-	return Cursor(t.seq), nil
+	t.latest, t.events = cursor, kept
+	return cursor, nil
 }
 
 // wake lets every follower look again; the store's lock is held.
@@ -233,19 +236,19 @@ func (s *memoryStore) Publish(ctx context.Context, topic string, event []byte, r
 // PublishNumbered implements [NumberedFeed].
 func (s *memoryStore) PublishNumbered(_ context.Context, topic string, retention time.Duration, event func(Cursor) ([]byte, error)) (Cursor, error) {
 	if s.ephemeral {
-		return 0, ErrEphemeralEvent
+		return Cursor{}, ErrEphemeralEvent
 	}
 	if err := CheckEvent(topic, nil, retention); err != nil {
-		return 0, err
+		return Cursor{}, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return 0, ErrClosed
+		return Cursor{}, ErrClosed
 	}
 	cursor, err := s.publish(topic, retention, event)
 	if err != nil {
-		return 0, err
+		return Cursor{}, err
 	}
 	s.wake()
 	return cursor, nil
@@ -254,68 +257,55 @@ func (s *memoryStore) PublishNumbered(_ context.Context, topic string, retention
 // Latest implements [Feed].
 func (s *memoryStore) Latest(_ context.Context, topic string) (Cursor, error) {
 	if s.ephemeral {
-		return 0, ErrEphemeralEvent
+		return Cursor{}, ErrEphemeralEvent
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
-		return 0, ErrClosed
+		return Cursor{}, ErrClosed
 	}
 	if t := s.topics[topic]; t != nil {
-		return Cursor(t.seq), nil
+		return t.latest, nil
 	}
-	return 0, nil
+	return Cursor{}, nil
 }
 
 // Follow implements [Feed].
-func (s *memoryStore) Follow(ctx context.Context, topic string, from Cursor) (<-chan Event, error) {
+func (s *memoryStore) Follow(ctx context.Context, topic string, from Cursor) (Stream, error) {
 	if s.ephemeral {
 		return nil, ErrEphemeralEvent
 	}
-	s.mu.Lock()
-	closed := s.closed
-	s.mu.Unlock()
-	if closed {
-		return nil, ErrClosed
-	}
-	out := make(chan Event, 16)
-	go func() {
-		defer close(out)
-		cursor := from
-		for {
+	// changed is of the last look, which the wait after it needs: what is published in between has closed it.
+	var changed chan struct{}
+	return Follower{
+		Look: func(_ context.Context, after Cursor) (Look, error) {
 			s.mu.Lock()
+			defer s.mu.Unlock()
 			if s.closed {
-				s.mu.Unlock()
-				return
+				return Look{}, ErrClosed
 			}
-			var batch []Event
-			if t := s.topics[topic]; t != nil {
-				now := s.now()
-				for _, e := range t.events {
-					if e.event.Cursor > cursor && e.expiresAt.After(now) {
-						batch = append(batch, Event{Cursor: e.event.Cursor, Payload: clone(e.event.Payload), At: e.event.At})
-					}
+			changed = s.changed
+			t := s.topics[topic]
+			if t == nil {
+				return Look{}, nil
+			}
+			found, now := Look{Latest: t.latest}, s.now()
+			for _, e := range t.events {
+				if e.event.Cursor.number <= after.number || !e.expiresAt.After(now) {
+					continue
 				}
-			}
-			changed := s.changed
-			s.mu.Unlock()
-			for _, e := range batch {
-				select {
-				case out <- e:
-					cursor = e.Cursor
-				case <-ctx.Done():
-					return
+				if len(found.Events) == 0 {
+					found.Previous = e.previous
 				}
+				found.Events = append(found.Events, Event{Cursor: e.event.Cursor, Payload: clone(e.event.Payload), At: e.event.At})
 			}
-			if len(batch) > 0 {
-				continue
-			}
+			return found, nil
+		},
+		Wait: func(ctx context.Context) {
 			select {
 			case <-changed:
 			case <-ctx.Done():
-				return
 			}
-		}
-	}()
-	return out, nil
+		},
+	}.Follow(ctx, topic, from)
 }

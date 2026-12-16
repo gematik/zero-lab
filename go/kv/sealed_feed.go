@@ -75,7 +75,7 @@ func (e *eventSealer) associatedData(id, topic string, cursor Cursor) []byte {
 		ad = binary.BigEndian.AppendUint32(ad, uint32(len(part)))
 		ad = append(ad, part...)
 	}
-	return binary.BigEndian.AppendUint64(ad, uint64(cursor))
+	return binary.BigEndian.AppendUint64(ad, cursor.number)
 }
 
 // sealedEventOverhead is what sealing adds to an event besides the key ID.
@@ -143,31 +143,31 @@ func (e *eventSealer) open(topic string, cursor Cursor, sealed []byte) ([]byte, 
 // and to read its state anew, as when an event's retention is over. Whoever can write to the database can
 // take an event away in any case; what sealing adds is that they cannot make one up, change one, or put
 // one where it was not.
-func (e *eventSealer) follow(ctx context.Context, topic string, in <-chan Event) <-chan Event {
-	out := make(chan Event, cap(in))
-	go func() {
-		defer close(out)
-		for event := range in {
+func (e *eventSealer) follow(ctx context.Context, feed Feed, topic string, from Cursor) (Stream, error) {
+	in, err := feed.Follow(ctx, topic, from)
+	if err != nil {
+		return nil, err
+	}
+	return newStream(ctx, func(deliver func(Event) bool) error {
+		for event := range in.Events() {
 			payload, err := e.open(topic, event.Cursor, event.Payload)
 			if err != nil {
-				slog.ErrorContext(ctx, "kv: an event of the feed does not open and is left out", "topic", topic, "number", uint64(event.Cursor))
+				slog.ErrorContext(ctx, "kv: an event of the feed does not open and is left out", "topic", topic, "number", event.Cursor.number)
 				continue
 			}
 			event.Payload = payload
-			select {
-			case out <- event:
-			case <-ctx.Done():
-				return
+			if !deliver(event) {
+				return nil
 			}
 		}
-	}()
-	return out
+		return in.Err()
+	}), nil
 }
 
 func (e *eventSealer) publish(ctx context.Context, feed Feed, topic string, event []byte, retention time.Duration) (Cursor, error) {
 	numbered, ok := feed.(NumberedFeed)
 	if !ok {
-		return 0, ErrNotFeed
+		return Cursor{}, ErrNotFeed
 	}
 	return numbered.PublishNumbered(ctx, topic, retention, func(cursor Cursor) ([]byte, error) {
 		return e.seal(topic, cursor, event)
@@ -201,12 +201,8 @@ func (f *sealedFeed) Publish(ctx context.Context, topic string, event []byte, re
 	return f.events.publish(ctx, f.inner, topic, event, retention)
 }
 
-func (f *sealedFeed) Follow(ctx context.Context, topic string, from Cursor) (<-chan Event, error) {
-	in, err := f.inner.Follow(ctx, topic, from)
-	if err != nil {
-		return nil, err
-	}
-	return f.events.follow(ctx, topic, in), nil
+func (f *sealedFeed) Follow(ctx context.Context, topic string, from Cursor) (Stream, error) {
+	return f.events.follow(ctx, f.inner, topic, from)
 }
 
 func (f *sealedFeed) Latest(ctx context.Context, topic string) (Cursor, error) {
@@ -227,29 +223,25 @@ func WithSealedEvents(keys Keys, purpose string) SealedOption {
 func (s *sealedStore) Publish(ctx context.Context, topic string, event []byte, retention time.Duration) (Cursor, error) {
 	feed, ok := s.inner.(Feed)
 	if !ok {
-		return 0, ErrNotFeed
+		return Cursor{}, ErrNotFeed
 	}
 	return s.events.publish(ctx, feed, topic, event, retention)
 }
 
 // Follow implements [Feed] over the store below: events are opened.
-func (s *sealedStore) Follow(ctx context.Context, topic string, from Cursor) (<-chan Event, error) {
+func (s *sealedStore) Follow(ctx context.Context, topic string, from Cursor) (Stream, error) {
 	feed, ok := s.inner.(Feed)
 	if !ok {
 		return nil, ErrNotFeed
 	}
-	in, err := feed.Follow(ctx, topic, from)
-	if err != nil {
-		return nil, err
-	}
-	return s.events.follow(ctx, topic, in), nil
+	return s.events.follow(ctx, feed, topic, from)
 }
 
 // Latest implements [Feed] over the store below.
 func (s *sealedStore) Latest(ctx context.Context, topic string) (Cursor, error) {
 	feed, ok := s.inner.(Feed)
 	if !ok {
-		return 0, ErrNotFeed
+		return Cursor{}, ErrNotFeed
 	}
 	return feed.Latest(ctx, topic)
 }

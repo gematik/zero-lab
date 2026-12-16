@@ -54,6 +54,23 @@ CREATE TABLE IF NOT EXISTS kv_feed (
 CREATE INDEX IF NOT EXISTS idx_kv_feed_expires_at ON kv_feed(expires_at);
 `
 
+// eventIDSQL is step 6: each event has a random ID and names that of the event before it, and the topic keeps
+// the last one, so that a follower notices a database that went back and gives numbers again (kv.ErrRewound).
+// last_id_seq is the number last_id belongs to: a release of before this step raises seq and leaves it
+// behind, so the ID of before is not taken for that of its event. The columns are added without rewriting
+// the tables; lock_timeout bounds how long the step waits behind an open transaction, which would
+// otherwise hold every publisher queued behind the step.
+const eventIDSQL = `
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE kv_topic
+  ADD COLUMN IF NOT EXISTS last_id     bytea,
+  ADD COLUMN IF NOT EXISTS last_id_seq bigint,
+  ADD COLUMN IF NOT EXISTS prev_id     bytea;
+ALTER TABLE kv_feed
+  ADD COLUMN IF NOT EXISTS id      bytea,
+  ADD COLUMN IF NOT EXISTS prev_id bytea;
+`
+
 // feedChannel is the one NOTIFY channel of the feed. A notification carries the topic and nothing of the
 // event: it says that there is something to read, and what there is is read from the table.
 const feedChannel = "kv_feed"
@@ -226,50 +243,56 @@ func (t *pgTx) PublishNumbered(ctx context.Context, topic string, retention time
 // of the counter locks its row until the commit, so the publishers of one topic commit one after another:
 // the numbers have no gap and become visible in their own order, and a follower that reads the events
 // after its cursor steps over none. A sequence would not do: its values become visible in the order of the
-// commits, not in their own. The notification is sent by the database when the transaction commits.
+// commits, not in their own. The same update puts the event's ID in the place of the one before it, which
+// it returns: the IDs so form one chain in the order of the numbers. The notification is sent by the database when the transaction commits.
 func publish(ctx context.Context, tx pgx.Tx, topic string, retention time.Duration, event func(kv.Cursor) ([]byte, error)) (kv.Cursor, error) {
 	if err := kv.CheckEvent(topic, nil, retention); err != nil {
-		return 0, err
+		return kv.Cursor{}, err
 	}
+	id := kv.NewEventID()
 	var seq int64
-	if err := tx.QueryRow(ctx, `INSERT INTO kv_topic(topic, seq) VALUES($1, 1)
-		ON CONFLICT(topic) DO UPDATE SET seq = kv_topic.seq + 1 RETURNING seq`, topic).Scan(&seq); err != nil {
-		return 0, err
+	var previous []byte
+	if err := tx.QueryRow(ctx, `INSERT INTO kv_topic(topic, seq, last_id, last_id_seq) VALUES($1, 1, $2, 1)
+		ON CONFLICT(topic) DO UPDATE SET seq = kv_topic.seq + 1, last_id = $2, last_id_seq = kv_topic.seq + 1,
+			prev_id = CASE WHEN kv_topic.last_id_seq = kv_topic.seq THEN kv_topic.last_id END
+		RETURNING seq, prev_id`, topic, id[:]).Scan(&seq, &previous); err != nil {
+		return kv.Cursor{}, err
 	}
+	cursor := cursorOf(seq, id)
 	// The event is made for its number: a sealed one is bound to it.
-	payload, err := event(cursorOf(seq))
+	payload, err := event(cursor)
 	if err == nil {
 		err = kv.CheckEvent(topic, payload, retention)
 	}
 	if err != nil {
-		return 0, err
+		return kv.Cursor{}, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO kv_feed(topic, seq, payload, expires_at)
-		VALUES($1, $2, $3, now() + $4::bigint * interval '1 microsecond')`,
-		topic, seq, nonNil(payload), retention.Microseconds()); err != nil {
-		return 0, err
+	if _, err := tx.Exec(ctx, `INSERT INTO kv_feed(topic, seq, payload, expires_at, id, prev_id)
+		VALUES($1, $2, $3, now() + $4::bigint * interval '1 microsecond', $5, $6)`,
+		topic, seq, nonNil(payload), retention.Microseconds(), id[:], previous); err != nil {
+		return kv.Cursor{}, err
 	}
 	if _, err := tx.Exec(ctx, `SELECT pg_notify($1, $2)`, feedChannel, topic); err != nil {
-		return 0, err
+		return kv.Cursor{}, err
 	}
-	return cursorOf(seq), nil
+	return cursor, nil
 }
 
 // cursorOf is a counter of the database as a cursor; counters start at 1 and count up.
-func cursorOf(seq int64) kv.Cursor {
-	if seq < 0 {
-		return 0
+func cursorOf(seq int64, id kv.EventID) kv.Cursor {
+	if seq <= 0 {
+		return kv.Cursor{}
 	}
-	return kv.Cursor(seq)
+	return kv.NewCursor(uint64(seq), id)
 }
 
 // numberOf is a cursor as the database's number. A cursor beyond what the database counts to is after
 // every event.
 func numberOf(cursor kv.Cursor) int64 {
-	if cursor > math.MaxInt64 {
+	if cursor.Number() > math.MaxInt64 {
 		return math.MaxInt64
 	}
-	return int64(cursor)
+	return int64(cursor.Number())
 }
 
 // Publish implements kv.Feed.
@@ -280,7 +303,7 @@ func (s *store) Publish(ctx context.Context, topic string, event []byte, retenti
 // PublishNumbered implements kv.NumberedFeed.
 func (s *store) PublishNumbered(ctx context.Context, topic string, retention time.Duration, event func(kv.Cursor) ([]byte, error)) (kv.Cursor, error) {
 	if s.ephemeral {
-		return 0, kv.ErrEphemeralEvent
+		return kv.Cursor{}, kv.ErrEphemeralEvent
 	}
 	var cursor kv.Cursor
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -289,7 +312,7 @@ func (s *store) PublishNumbered(ctx context.Context, topic string, retention tim
 		return err
 	})
 	if _, database := errors.AsType[*pgconn.PgError](err); database {
-		return 0, fmt.Errorf("kv/postgres: publish: %w", err)
+		return kv.Cursor{}, fmt.Errorf("kv/postgres: publish: %w", err)
 	}
 	return cursor, err
 }
@@ -297,103 +320,114 @@ func (s *store) PublishNumbered(ctx context.Context, topic string, retention tim
 // Latest implements kv.Feed.
 func (s *store) Latest(ctx context.Context, topic string) (kv.Cursor, error) {
 	if s.ephemeral {
-		return 0, kv.ErrEphemeralEvent
+		return kv.Cursor{}, kv.ErrEphemeralEvent
 	}
-	var seq int64
-	err := s.pool.QueryRow(ctx, `SELECT seq FROM kv_topic WHERE topic=$1`, topic).Scan(&seq)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil
-	}
+	found, err := s.look(ctx, topic, kv.Cursor{}, 0)
 	if err != nil {
-		return 0, fmt.Errorf("kv/postgres: latest: %w", err)
+		return kv.Cursor{}, fmt.Errorf("kv/postgres: latest: %w", err)
 	}
-	return cursorOf(seq), nil
+	return found.Latest, nil
 }
 
 // Follow implements kv.Feed. A follower listens on a connection of its own and looks when it is told and
 // every [WithFeedPoll]; while that connection cannot be made it only looks.
-func (s *store) Follow(ctx context.Context, topic string, from kv.Cursor) (<-chan kv.Event, error) {
+func (s *store) Follow(ctx context.Context, topic string, from kv.Cursor) (kv.Stream, error) {
 	if s.ephemeral {
 		return nil, kv.ErrEphemeralEvent
 	}
-	if topic == "" || len(topic) > kv.MaxTopicLen {
-		return nil, kv.ErrEvent
-	}
-	out := make(chan kv.Event, 16)
-	go s.follow(ctx, topic, from, out)
-	return out, nil
-}
-
-func (s *store) follow(ctx context.Context, topic string, cursor kv.Cursor, out chan<- kv.Event) {
-	defer close(out)
-	var listener *pgx.Conn
-	defer func() {
-		if listener != nil {
-			_ = listener.Close(context.WithoutCancel(ctx))
-		}
-	}()
-	for ctx.Err() == nil {
-		// The listener stands before the look: what is published between the look and the wait has
-		// its notification waiting on the connection.
-		if listener == nil {
-			conn, err := pgx.ConnectConfig(ctx, s.listen.Copy())
-			if err == nil {
-				if _, err = conn.Exec(ctx, `LISTEN `+feedChannel); err != nil {
-					_ = conn.Close(context.WithoutCancel(ctx))
-				} else {
-					listener = conn
-				}
-			}
-			if err != nil && ctx.Err() == nil {
-				slog.WarnContext(ctx, "kv/postgres: the feed's follower does not listen and only looks", "error", err)
-			}
-		}
-		for {
-			events, err := s.eventsAfter(ctx, topic, cursor)
+	l := &listener{s: s}
+	return kv.Follower{
+		Look: func(ctx context.Context, after kv.Cursor) (kv.Look, error) {
+			found, err := s.look(ctx, topic, after, followBatch)
 			if err != nil {
-				if ctx.Err() == nil {
-					slog.WarnContext(ctx, "kv/postgres: the feed's follower ends", "error", err)
-				}
-				return
+				return kv.Look{}, fmt.Errorf("kv/postgres: follow: %w", err)
 			}
-			for _, e := range events {
-				select {
-				case out <- e:
-					cursor = e.Cursor
-				case <-ctx.Done():
-					return
-				}
-			}
-			if len(events) < followBatch {
-				break
-			}
+			return found, nil
+		},
+		Wait:    l.wait,
+		Close:   l.close,
+		Timeout: firstLookTimeout,
+	}.Follow(ctx, topic, from)
+}
+
+// firstLookTimeout is a variable for the tests alone.
+var firstLookTimeout = kv.FirstLookTimeout
+
+// listener is the connection on which a follower is told of events.
+type listener struct {
+	s    *store
+	conn *pgx.Conn
+}
+
+// wait returns when a notification came or the time to look without one. A connection it makes ends the wait
+// at once: what was published before it listened had no one to tell, so the follower looks again, and what
+// is published after that look has its notification waiting on the connection.
+func (l *listener) wait(ctx context.Context) {
+	if l.conn == nil {
+		err := l.listen(ctx)
+		if err == nil || ctx.Err() != nil {
+			return
 		}
-		wait, cancel := context.WithTimeout(ctx, s.poll)
-		if listener == nil {
-			<-wait.Done()
-		} else if _, err := listener.WaitForNotification(wait); err != nil && wait.Err() == nil {
-			// The connection broke; the next round makes a new one.
-			_ = listener.Close(context.WithoutCancel(ctx))
-			listener = nil
-		}
-		cancel()
+		slog.WarnContext(ctx, "kv/postgres: the feed's follower does not listen and only looks", "error", err)
+	}
+	wait, cancel := context.WithTimeout(ctx, l.s.poll)
+	defer cancel()
+	if l.conn == nil {
+		<-wait.Done()
+	} else if _, err := l.conn.WaitForNotification(wait); err != nil && wait.Err() == nil {
+		// The connection broke; the next wait makes a new one.
+		l.close()
 	}
 }
 
-func (s *store) eventsAfter(ctx context.Context, topic string, cursor kv.Cursor) ([]kv.Event, error) {
-	rows, err := s.pool.Query(ctx, `SELECT seq, payload, created_at FROM kv_feed
-		WHERE topic=$1 AND seq > $2 AND expires_at > now() ORDER BY seq LIMIT $3`,
-		topic, numberOf(cursor), followBatch)
+func (l *listener) listen(ctx context.Context) error {
+	conn, err := pgx.ConnectConfig(ctx, l.s.listen.Copy())
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var events []kv.Event
-	var seq int64
-	var e kv.Event
-	_, err = pgx.ForEachRow(rows, []any{&seq, &e.Payload, &e.At}, func() error {
-		events = append(events, kv.Event{Cursor: cursorOf(seq), Payload: nonNil(e.Payload), At: e.At})
-		e.Payload = nil
+	if _, err := conn.Exec(ctx, `LISTEN `+feedChannel); err != nil {
+		_ = conn.Close(context.WithoutCancel(ctx))
+		return err
+	}
+	l.conn = conn
+	return nil
+}
+
+func (l *listener) close() {
+	if l.conn != nil {
+		_ = l.conn.Close(context.Background())
+		l.conn = nil
+	}
+}
+
+// look reads the topic's row and the events after the cursor in one statement, so from one snapshot.
+func (s *store) look(ctx context.Context, topic string, after kv.Cursor, limit int) (kv.Look, error) {
+	rows, err := s.pool.Query(ctx, `SELECT t.seq, CASE WHEN t.last_id_seq = t.seq THEN t.last_id END,
+			e.seq, e.id, e.prev_id, e.payload, e.created_at
+		FROM kv_topic t LEFT JOIN (
+			SELECT seq, id, prev_id, payload, created_at FROM kv_feed
+			WHERE topic=$1 AND seq > $2 AND expires_at > now() ORDER BY seq LIMIT $3) e ON true
+		WHERE t.topic=$1 ORDER BY e.seq`, topic, numberOf(after), limit)
+	if err != nil {
+		return kv.Look{}, err
+	}
+	var found kv.Look
+	var latest int64
+	var seq *int64
+	var latestID, id, previous, payload []byte
+	var at *time.Time
+	_, err = pgx.ForEachRow(rows, []any{&latest, &latestID, &seq, &id, &previous, &payload, &at}, func() error {
+		found.Latest = cursorOf(latest, kv.EventIDOf(latestID))
+		if seq == nil || at == nil {
+			return nil // the topic's row alone: there is no event
+		}
+		if len(found.Events) == 0 {
+			found.Previous = kv.EventIDOf(previous)
+		}
+		found.Events = append(found.Events, kv.Event{Cursor: cursorOf(*seq, kv.EventIDOf(id)), Payload: nonNil(payload), At: *at})
+		payload = nil
 		return nil
 	})
-	return events, err
+	found.More = len(found.Events) == limit
+	return found, err
 }

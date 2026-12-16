@@ -78,8 +78,8 @@ func TestMariaDB_CleanupRemovesTheEventsWhoseRetentionIsOver(t *testing.T) {
 	if n, payload := events(); n != 1 || payload != "long" {
 		t.Errorf("after Cleanup the table holds %d events: %s", n, payload)
 	}
-	if latest, err := feed.Latest(ctx, "kept"); err != nil || latest != 2 {
-		t.Errorf("the topic's counter after Cleanup: %d, err %v", latest, err)
+	if latest, err := feed.Latest(ctx, "kept"); err != nil || latest.Number() != 2 {
+		t.Errorf("the topic's counter after Cleanup: %d, err %v", latest.Number(), err)
 	}
 }
 
