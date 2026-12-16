@@ -252,7 +252,10 @@ func Rewound(t *testing.T, h History) {
 						continue
 					}
 					errs <- tx.Tx(ctx, func(tx kv.Tx) error {
-						return errors.Join(tx.Publish(ctx, a, []byte("e"), time.Minute), tx.Publish(ctx, a, []byte("e"), time.Minute))
+						if err := tx.Publish(ctx, a, []byte("e"), time.Minute); err != nil {
+							return err
+						}
+						return tx.Publish(ctx, a, []byte("e"), time.Minute)
 					})
 					failed := errors.New("failed")
 					if err := tx.Tx(ctx, func(tx kv.Tx) error { return errors.Join(tx.Publish(ctx, a, []byte("e"), time.Minute), failed) }); !errors.Is(err, failed) {
