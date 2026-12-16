@@ -841,6 +841,58 @@ func Tx(t *testing.T, open func(t *testing.T) kv.Store) {
 		t.Logf("the two transactions ran %d times", runs.Load())
 	})
 
+	// The database ends one of two transactions that wait for each other. What its function still does is of
+	// the transaction that is over, and must not take effect by itself.
+	for name, end := range map[string]error{"nothing": nil, "an error of its own": failed} {
+		run("a function that goes on after an error and returns "+name+" leaves all of its transaction or nothing", func(t *testing.T, s kv.Store, tr kv.Transactor, p string) {
+			a := topic("goes-on")
+			var met [2]chan struct{}
+			for i := range met {
+				met[i] = make(chan struct{})
+			}
+			var results [2]error
+			var wg sync.WaitGroup
+			for i := range 2 {
+				var first sync.Once
+				wg.Go(func() {
+					results[i] = tr.Tx(ctx, func(tx kv.Tx) error {
+						_ = tx.Set(ctx, p+"before-"+strconv.Itoa(i), []byte("r"), 0)
+						_ = tx.Set(ctx, p+"record-"+strconv.Itoa(i), []byte("r"), 0)
+						first.Do(func() {
+							close(met[i])
+							select {
+							case <-met[1-i]:
+							case <-time.After(settle): // a store that runs one transaction at a time
+							}
+						})
+						_ = tx.Set(ctx, p+"record-"+strconv.Itoa(1-i), []byte("r"), 0)
+						_ = tx.Set(ctx, p+"after-"+strconv.Itoa(i), []byte("r"), 0)
+						_ = tx.Publish(ctx, a, []byte("e"), time.Minute)
+						return end
+					})
+				})
+			}
+			wg.Wait()
+			committed := 0
+			for i, err := range results {
+				if end != nil && err == nil {
+					t.Errorf("transaction %d returned no error", i)
+				}
+				if err == nil {
+					committed++
+				}
+				for _, record := range []string{"before-", "after-"} {
+					if _, found, getErr := s.Get(ctx, p+record+strconv.Itoa(i)); getErr != nil || found != (err == nil) {
+						t.Errorf("transaction %d returned %v, and its record %s is there: %v, %v", i, err, record, found, getErr)
+					}
+				}
+			}
+			if latest, err := s.(kv.Feed).Latest(ctx, a); err != nil || int(latest) != committed {
+				t.Errorf("%d transactions committed and %d events are there: %v", committed, latest, err)
+			}
+		})
+	}
+
 	run("an event a transaction may not publish fails it", func(t *testing.T, s kv.Store, tr kv.Transactor, p string) {
 		err := tr.Tx(ctx, func(tx kv.Tx) error {
 			if err := tx.Set(ctx, p+"record", []byte("r"), 0); err != nil {

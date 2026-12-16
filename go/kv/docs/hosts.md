@@ -191,6 +191,8 @@ under it.
 
 - **The function may run more than once**, whenever the database says the transaction
   lost against another. It has no effect outside the transaction.
+- **An error of the transaction is returned at once.** The database has ended the transaction;
+  a function that goes on gets errors only, and nothing of it takes effect.
 - **Records are named, not searched.** A transaction lists no keys.
 - **At most `kv.MaxTxOps` calls**, and no call of the store itself inside the function.
 - **One class per transaction.**
@@ -342,7 +344,7 @@ the cluster as `TestGalera_Pods` (`just kv-e2e-test`); in `kvtest.StartTogether`
 | A sealed record of one class does not open in the other | `TestSealed_ARecordOfOneClassDoesNotOpenInTheOther` |
 | The database holds no record and no event in the clear, and the notification carries the topic alone | `TestPostgres_Rule5TheDatabaseHoldsNoRecordAndNoEventInTheClear`, `TestMariaDB_Rule5TheDatabaseHoldsNoRecordAndNoEventInTheClear` |
 | The records of a key of before are found and taken along, in each class | `kvtest.Marker`, `kvtest.Resealer` |
-| A transaction takes effect as a whole or not at all, holds what it read, also against writers outside it, and is bounded | `kvtest.Tx`, `kvtest.TxOutside`; through Galera nodes `TestGalera_Task432TheTxContractHoldsThroughDifferentWritingNodes` |
+| A transaction takes effect as a whole or not at all, also when its function goes on after an error, holds what it read, also against writers outside it, and is bounded | `kvtest.Tx`, `kvtest.TxOutside`; through Galera nodes `TestGalera_Task432TheTxContractHoldsThroughDifferentWritingNodes` |
 | A record only read is not protected across writing nodes | `TestGalera_Task432ARecordOnlyReadIsNotProtectedAcrossNodes` |
 | A record read and written in a transaction through different writing nodes is never written from a read another overtook; a locking read takes no parameter, since one sent as a prepared statement does not protect its record in a Galera cluster | `TestGalera_Task487ARecordReadAndWrittenInATxIsNeverWrittenFromAStaleRead`, `TestMariaDB_Task487ALockingReadTakesNoParameter` |
 | Events are numbered without a gap, in order, resumable, and gone after their retention | `kvtest.Feed`; through Galera nodes `TestGalera_Task432TheFeedContractHoldsThroughDifferentWritingNodes` |

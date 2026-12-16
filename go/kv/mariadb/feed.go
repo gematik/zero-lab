@@ -73,7 +73,14 @@ func WithFeedPoll(every time.Duration) Option {
 // only what a transaction wrote is checked against the others; a record it only read is not.
 func (s *store) Tx(ctx context.Context, fn func(tx kv.Tx) error) error {
 	err := s.inTxAt(ctx, sql.LevelRepeatableRead, func(tx tabledTx) error {
-		return fn(&mariaTx{s: s, tx: tx})
+		t := &mariaTx{s: s, tx: tx}
+		err := fn(t)
+		// What fn made of a lost transaction's errors does not count: it runs again. Any other error of the
+		// database ends the transaction even when fn passed over it.
+		if t.failed != nil && (err == nil || lost(t.failed)) {
+			return t.failed
+		}
+		return err
 	})
 	if err != nil && !errors.Is(err, kv.ErrTxTooLarge) && !errors.Is(err, kv.ErrEvent) && !errors.Is(err, kv.ErrEphemeralEvent) && isDatabase(err) {
 		return fmt.Errorf("kv/mariadb: transaction: %w", err)
@@ -85,10 +92,30 @@ type mariaTx struct {
 	s   *store
 	tx  tabledTx
 	ops kv.TxOps
+	// failed is the first error of the database. With some (a deadlock, a lost certification) MariaDB has
+	// rolled the transaction back and the connection commits each further statement by itself, so after an
+	// error none is sent.
+	failed error
+}
+
+// begin counts a call and refuses it when the transaction has failed.
+func (t *mariaTx) begin() error {
+	if t.failed != nil {
+		return t.failed
+	}
+	return t.ops.Count()
+}
+
+// end keeps the first error of a call that sent statements.
+func (t *mariaTx) end(err error) error {
+	if err != nil && t.failed == nil {
+		t.failed = err
+	}
+	return err
 }
 
 func (t *mariaTx) Get(ctx context.Context, key string) ([]byte, bool, error) {
-	if err := t.ops.Count(); err != nil {
+	if err := t.begin(); err != nil {
 		return nil, false, err
 	}
 	if len(key) > MaxKeyLen {
@@ -100,20 +127,23 @@ func (t *mariaTx) Get(ctx context.Context, key string) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, t.end(err)
 	}
 	return nonNil(v), true, nil
 }
 
 func (t *mariaTx) Set(ctx context.Context, key string, value []byte, ttl time.Duration) error {
-	if err := t.ops.Count(); err != nil {
+	if err := t.begin(); err != nil {
 		return err
 	}
-	return t.s.upsert(ctx, t.tx, kv.Entry{Key: key, Value: value, TTL: ttl})
+	if err := checkKey(key); err != nil {
+		return err
+	}
+	return t.end(t.s.upsert(ctx, t.tx, kv.Entry{Key: key, Value: value, TTL: ttl}))
 }
 
 func (t *mariaTx) SetIfAbsent(ctx context.Context, key string, value []byte, ttl time.Duration) (bool, error) {
-	if err := t.ops.Count(); err != nil {
+	if err := t.begin(); err != nil {
 		return false, err
 	}
 	if err := checkKey(key); err != nil {
@@ -125,14 +155,14 @@ func (t *mariaTx) SetIfAbsent(ctx context.Context, key string, value []byte, ttl
 	}
 	res, err := t.tx.ExecContext(ctx, setIfAbsentSQL, []byte(key), nonNil(value), ttlMicroseconds(ttl), mark)
 	if err != nil {
-		return false, err
+		return false, t.end(err)
 	}
 	n, err := res.RowsAffected()
-	return n > 0, err
+	return n > 0, t.end(err)
 }
 
 func (t *mariaTx) Take(ctx context.Context, key string) ([]byte, bool, error) {
-	if err := t.ops.Count(); err != nil {
+	if err := t.begin(); err != nil {
 		return nil, false, err
 	}
 	if len(key) > MaxKeyLen {
@@ -144,20 +174,20 @@ func (t *mariaTx) Take(ctx context.Context, key string) ([]byte, bool, error) {
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, err
+		return nil, false, t.end(err)
 	}
 	return nonNil(v), true, nil
 }
 
 func (t *mariaTx) Delete(ctx context.Context, key string) error {
-	if err := t.ops.Count(); err != nil {
+	if err := t.begin(); err != nil {
 		return err
 	}
 	if len(key) > MaxKeyLen {
 		return nil
 	}
 	_, err := t.tx.ExecContext(ctx, "DELETE FROM @kv WHERE `key`=?", []byte(key))
-	return err
+	return t.end(err)
 }
 
 func (t *mariaTx) Publish(ctx context.Context, topic string, event []byte, retention time.Duration) error {
@@ -166,14 +196,14 @@ func (t *mariaTx) Publish(ctx context.Context, topic string, event []byte, reten
 
 // PublishNumbered implements kv.NumberedTx.
 func (t *mariaTx) PublishNumbered(ctx context.Context, topic string, retention time.Duration, event func(kv.Cursor) ([]byte, error)) error {
-	if err := t.ops.Count(); err != nil {
+	if err := t.begin(); err != nil {
 		return err
 	}
 	if t.s.ephemeral {
 		return kv.ErrEphemeralEvent
 	}
 	_, err := publish(ctx, t.tx.Tx, topic, retention, event)
-	return err
+	return t.end(err)
 }
 
 // publish numbers the event by the topic's counter and writes it, in the caller's transaction. The update
