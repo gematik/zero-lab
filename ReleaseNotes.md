@@ -1,5 +1,35 @@
 # Release Notes
 
+# Release go/brainpool v1.5.0
+
+### breaking
+- The root package works on public data alone; what takes a private key is in `go/brainpool/private`, under the same
+  names: `SignFunc`, `SignFuncPrivateKey`, `ECDH`, `GenerateKey`, `ParsePrivateKeyPEM`, `ParsePKCS8PrivateKey` and
+  `ParseECPrivateKey`. To move, import `github.com/gematik/zero-lab/go/brainpool/private` and change the qualifier;
+  signatures and behaviour are the same. The root cannot keep wrappers, as they would import the signing core again
+  (TASK-537).
+- `josebp`'s `JWTBuilder.Sign` takes a `private.SignFunc`. A function literal passes as before.
+- This breaks the API within v1 on purpose: a v2 would have changed the import path for those who only verify, whose
+  code compiles unchanged. go/idpd up to v0.4.1 does not compile with this version; take go/idpd v0.5.0 with it.
+
+### added
+- `CurveFromOID` in the root.
+
+### changed
+- A program that only verifies no longer builds `internal/bp256` and its generated fields: `go mod vendor` carries
+  547 lines of the module instead of 5515. The core itself is unchanged.
+
+# Release go/idpd v0.5.0
+
+### breaking
+- `SignWith` takes a `private.SignFunc` of go/brainpool v1.5.0. A function literal passes as before (TASK-537).
+
+# Release go/tipki v0.38.2
+
+### changed
+- go/brainpool v1.5.0: tipki no longer brings the Brainpool signing core into a program. Its API is unchanged
+  (TASK-537).
+
 # Release go/httpguard v0.5.0
 
 ### breaking

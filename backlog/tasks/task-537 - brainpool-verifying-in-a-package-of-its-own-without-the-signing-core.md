@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-13T19:58:00Z'
-updated_date: '2026-12-14T05:21:00Z'
+updated_date: '2026-12-16T13:33:00Z'
 labels:
   - go
   - brainpool
@@ -34,7 +34,7 @@ tipki needs two functions of go/brainpool, ParseCertificate and P256r1, and work
 - [x] #3 go/tipki builds neither brainpool/private nor internal/bp256; a test proves it, and the lines a consumer vendors are counted before and after
 - [x] #4 internal/bp256 with its fiat fields, provenance and tests is unchanged, byte for byte
 - [x] #5 README.md and doc.go say what an auditor of a verifier reads and what one of a signer, with the lines counted
-- [ ] #6 The release notes name the break of the root's API and how to move
+- [x] #6 The release notes name the break of the root's API and how to move
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -53,4 +53,6 @@ Counted with go mod vendor, comments included: a verifier carries 547 lines of b
 Verified: internal/bp256 is unchanged; no test is lost; both guard tests fail when the root imports the core; tests of brainpool and tipki with -race, idpd, epa, pep and pdp; the OpenSSL cross tests; five fuzz targets for 15 s each; just check-changed. just check runs before the merge.
 Copies of zeta-pep-proxy, zeta-policy-engine and zeta-admin-tools build against it unchanged. zeta-authserver has to follow: e2e/ocspmock and conformance/ use names that moved.
 Open for the release: the version, as the root's API breaks at v1 (v1.5.0 with a notice, or v2 with a new import path), and the release notes (criterion 6).
+
+2026-12-16: rebased onto main; release notes drafted for brainpool v1.5.0, idpd v0.5.0 and tipki v0.38.2. Full check: every step passed but vuln (go-jose v3 in zaddy, TASK-522) and mod-check, which fails for idpd until brainpool v1.5.0 is tagged and pinned; api-lint was skipped without its ruleset.
 <!-- SECTION:NOTES:END -->
