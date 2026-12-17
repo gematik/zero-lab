@@ -7,7 +7,7 @@ protocols, smartcard and Konnektor access. It is the reference implementation of
 zero-lab's TI building blocks: one core that runs unchanged in a CLI, a server, a browser,
 an air-gapped installation and, through bindings, in other hosts.
 
-**Go keeps what Go is best at:** servers and relying parties (`pdp`, `pep`, `zaddy`),
+**Go keeps what Go is best at:** servers and relying parties (`pep`, `zaddy`),
 their libraries (`openid`, `oidf`, `dpop`, `nonce`, `kv`, `idpd`), and the ePA
 client (`epa`).
 

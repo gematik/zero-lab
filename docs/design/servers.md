@@ -1,7 +1,7 @@
 # Servers
 
 The same rules bind server software in every language: everything deployed as a Docker
-(OCI) workload, today `zero-pdp`, `zero-pep-proxy`, `zero-caddy`,
+(OCI) workload, today `zero-pep-proxy`, `zero-caddy`,
 `zero-epa` and `metsubushi`, and any to come, together with everything that runs inside
 such a workload. A helper (`ti-pki-helper`, `ti-idpd-helper`) is not a workload of its
 own, but it runs inside one, as a child process or as a sidecar container; there it is
@@ -363,7 +363,7 @@ everything outside the workload untrusted.
     policy-controller, Kyverno or equivalent) admits only signed images with verified
     provenance, by digest; unsigned or tag-referenced images do not run.
 26. **Tested as a server, not only as code.** End-to-end tests against the real protocol
-    (as `go/pdp/e2e`), load tests against the latency budgets, a chaos test that takes a
+    (as `just kv-e2e-test` for the store), load tests against the latency budgets, a chaos test that takes a
     zone and a store primary down and checks that no single-use value is accepted twice,
     and dynamic scanning (OWASP ZAP or equivalent) of every exposed endpoint. A sidecar
     is tested at its socket: a process with another UID or executable is refused, a

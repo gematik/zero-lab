@@ -109,7 +109,7 @@ func testStore(t *testing.T) (kv.Store, string) {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	s, err := openKV(context.Background(), dsn)
 	if err != nil {
@@ -508,7 +508,7 @@ func TestPostgres_SwapHasExactlyOneWinner(t *testing.T) {
 func TestPostgres_MarksFindWhatIsOfAnotherKind(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	ctx := context.Background()
 	mark := func(_ string, value []byte) string { return string(value[:1]) }
@@ -596,7 +596,7 @@ func TestPostgres_MarksFindWhatIsOfAnotherKind(t *testing.T) {
 func TestPostgres_ResealMarksWhatHadNoMark(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	ctx := context.Background()
 	keys, err := kv.ParseKeyring([]byte("k1 " + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))))
@@ -659,7 +659,7 @@ func freshDatabaseWith(t *testing.T, clauses string) string {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	u, err := url.Parse(dsn)
 	if err != nil {
@@ -713,7 +713,7 @@ func TestPostgres_OpenWithMigrateOfAnEmptyDatabaseByManyAtOnceSucceedsForAll(t *
 func TestPostgres_Contract(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	kvtest.Store(t, func(t *testing.T) kv.Store {
 		s, err := openKV(context.Background(), dsn)
@@ -727,7 +727,7 @@ func TestPostgres_Contract(t *testing.T) {
 func TestPostgres_MarkerContract(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	kvtest.Marker(t, func(t *testing.T, mark func(string, []byte) string) kv.Store {
 		s, err := openKV(context.Background(), dsn, postgres.WithMark(mark))
@@ -741,7 +741,7 @@ func TestPostgres_MarkerContract(t *testing.T) {
 func TestPostgres_FeedContract(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	kvtest.Feed(t, func(t *testing.T) kv.Store {
 		s, err := openKV(context.Background(), dsn)
@@ -755,7 +755,7 @@ func TestPostgres_FeedContract(t *testing.T) {
 func TestPostgres_TxContract(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	kvtest.Tx(t, func(t *testing.T) kv.Store {
 		s, err := openKV(context.Background(), dsn)
@@ -806,7 +806,7 @@ func TestPostgres_Task432AnEventArrivesByItsNotification(t *testing.T) {
 	ctx := context.Background()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	s, err := openKV(ctx, dsn, postgres.WithFeedPoll(time.Hour))
 	if err != nil {

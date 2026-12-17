@@ -19,7 +19,7 @@
 
 ## Environment variables
 
-- Prefixed by the component that reads them: `ZERO_PDP_…`, `PEP_…`, `EPA_…`, `TI_…`,
+- Prefixed by the component that reads them: `PEP_…`, `EPA_…`, `TI_…`,
   `TI_TEST_…` for test gates.
 - A variable that holds a file or directory path ends in `_PATH` or `_DIR`
   (`PEP_SESSION_KEY_PATH`, `GEMATIK_API_TOOLS_DIR`).
@@ -27,7 +27,7 @@
   command reads the secret from it. Secrets are not bootstrapped into or stored in the kv
   store either.
 - One value stays a variable: the key of gematik's development federation
-  (`PDP_OIDF_DEV_API_KEY`, `PEP_OIDF_DEV_API_KEY`). It opens a development environment,
+  (`PEP_OIDF_DEV_API_KEY`). It opens a development environment,
   `*.dev.gematik.solutions`, and nothing else: it signs nothing, names no identity, guards
   no personal data and has no counterpart in test, reference or production. The transport
   sends it only over https to hosts below `.dev.gematik.solutions`, so a deployment

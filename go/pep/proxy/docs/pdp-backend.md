@@ -1,5 +1,8 @@
 # pep/proxy — PDP backend (S4) design
 
+> `zero-pdp`, the authorization server this was built and tried against, was removed from the repository
+> (TASK-535); its last version is the tag `go/pdp/v0.24.0`. The backend and this document follow with TASK-536.
+
 This is the design for **S4** of the pep oauth2-proxy plan: a second `Backend` that makes pep a confidential
 **BFF client of the PDP** (the gematik authorization server, `zero-pdp`), obtaining DPoP-bound access tokens
 and injecting them into protected upstream APIs. It is the bff's AS-client + gateway-injection logic, **ported**

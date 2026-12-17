@@ -34,12 +34,12 @@ backend that might be useful) does not get a task; it is written down when it be
 ## Writing a task
 
 - **Title:** what is to be achieved, prefixed by the unit when there is one
-  (`ti-pki: …`, `Go: …`, `pdp: …`).
+  (`ti-pki: …`, `Go: …`, `kv: …`).
 - **Description:** why, with the facts that make the problem concrete (file, function,
   measurement), and the rule or requirement it serves.
 - **Acceptance criteria:** observable outcomes a reviewer can check, one per line; not
   steps.
-- **Labels:** the unit (`ti-pki`, `jwz`, `go`, `pdp`, …) and the kind (`fuzz`, `tests`,
+- **Labels:** the unit (`ti-pki`, `jwz`, `go`, `kv`, …) and the kind (`fuzz`, `tests`,
   `deps`, `keys`, `spec`, `security`, `release`, `chore`, …), in the spelling existing
   tasks use.
 - **Type** (`--type`): one of the types in `backlog/config.yml`. `external` marks a task

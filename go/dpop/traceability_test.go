@@ -175,13 +175,13 @@ var requirements = []requirement{
 // elsewhere are the normative statements that are not this package's to keep, and where they
 // are kept.
 var elsewhere = [][2]string{
-	{"5: A token_type of DPoP MUST be included in the access token response", "the authorization server (pdp), using TokenType"},
-	{"5.1: dpop_signing_alg_values_supported metadata", "the authorization server's metadata (pdp)"},
-	{"6.1, 6.2: cnf.jkt in JWT access tokens and introspection responses", "the authorization server (pdp), using Proof.Thumbprint"},
+	{"5: A token_type of DPoP MUST be included in the access token response", "the authorization server, using TokenType"},
+	{"5.1: dpop_signing_alg_values_supported metadata", "the authorization server's metadata"},
+	{"6.1, 6.2: cnf.jkt in JWT access tokens and introspection responses", "the authorization server, using Proof.Thumbprint"},
 	{"7.1, 8: Access-Control-Expose-Headers for WWW-Authenticate and DPoP-Nonce", "each server's CORS configuration"},
 	{"7.2: a DPoP-bound access token MUST NOT be accepted with the Bearer scheme", "the resource server (pep) after validating the token's cnf"},
 	{"8: Nonce values MUST be unpredictable; servers keep a window of recent nonces", "the NonceSource implementation"},
-	{"10: dpop_jkt in the authorization request", "the authorization server (pdp) and the client, using Key.Thumbprint"},
+	{"10: dpop_jkt in the authorization request", "the authorization server and the client, using Key.Thumbprint"},
 }
 
 const traceabilityFile = "TRACEABILITY.md"

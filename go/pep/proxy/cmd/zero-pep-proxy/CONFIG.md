@@ -17,8 +17,7 @@ Every outbound request, to the providers, the federation, the IDP-Dienst's trust
 ## 1. `openid-providers.yaml` — the providers
 
 Loaded from `PEP_OPENID_PROVIDERS_PATH` (default `./openid-providers.yaml`). It is flat — the three provider
-kinds at the top level, each reusing that provider's own package config type. An unknown key stops the start. The same format is what pdp
-references by path, so the two stay in sync:
+kinds at the top level, each reusing that provider's own package config type. An unknown key stops the start.
 
 ```yaml
 oidc:   [ <openid.Config>, … ]      # several direct OIDC providers
@@ -121,7 +120,8 @@ providers, use openid-providers.yaml.
 By default pep runs in forward_auth mode (behind Caddy). Configure routes to make pep **gate and
 reverse-proxy** upstreams itself — an oauth2-proxy-style gateway, no Caddy needed. Gating runs as a
 `pep.Enforcer` chain (`session_cookie` + optional `scope`); each route injects the user identity or a
-DPoP-bound access token. With a PDP, run `zero-pdp` + `zero-pep-proxy` (gateway mode) as two services.
+DPoP-bound access token. The token needs an authorization server
+(`PEP_BACKEND=pdp`).
 
 | Var | Purpose |
 | --- | --- |

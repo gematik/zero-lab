@@ -80,7 +80,7 @@ func TestConfig_Rule29PlaintextOnlyWhenAccepted(t *testing.T) {
 func TestOpen_Rule29ADatabaseWithoutTLSIsRefusedUnlessPlaintextIsAccepted(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	ctx := context.Background()
 	address, user, password, _, err := apart(dsn, nil)

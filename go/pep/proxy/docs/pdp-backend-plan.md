@@ -1,5 +1,8 @@
 # S4 — pep PDP Backend Implementation Plan
 
+> `zero-pdp`, the authorization server this was built and tried against, was removed from the repository
+> (TASK-535); its last version is the tag `go/pdp/v0.24.0`. The backend and this document follow with TASK-536.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add a `pdpBackend` to pep so it logs in as a confidential BFF client of the PDP, holds DPoP-bound tokens server-side, and injects them into a gated `/api` reverse-proxy — proven end-to-end against the airgapped `zero-pdp` (mock IdP) + a `zaddy` resource server that verifies the DPoP proof.

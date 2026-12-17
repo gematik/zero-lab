@@ -1,5 +1,12 @@
 # Release Notes
 
+# End of go/pdp
+
+- go/pdp and its image `zero-pdp` were removed from the repository (TASK-535). The last version is `go/pdp/v0.24.0`;
+  published tags and images stay available, without fixes. Its successor is zeta-authserver.
+- `PEP_BACKEND=pdp` of go/pep/proxy is unchanged, but the repository has no end-to-end setup for it any more.
+  TASK-536 decides about it.
+
 # Release go/bpx509 v1.0.0
 
 ### added
