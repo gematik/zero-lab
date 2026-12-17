@@ -31,7 +31,6 @@ import (
 	"testing"
 
 	"github.com/gematik/zero-lab/go/brainpool"
-	"github.com/gematik/zero-lab/go/brainpool/private"
 )
 
 // TestSignVerifyRoundTrip signs a Brainpool key and verifies with stdlib ecdsa — no jwx. Both the
@@ -48,7 +47,7 @@ func TestSignVerifyRoundTrip(t *testing.T) {
 				Header("alg", alg).
 				Header("typ", "JWT").
 				Claim("iss", "test").
-				Sign(sha256.New(), private.SignFuncPrivateKey(prk))
+				Sign(sha256.New(), brainpool.SignFuncPrivateKey(prk))
 			if err != nil {
 				t.Fatalf("sign: %v", err)
 			}

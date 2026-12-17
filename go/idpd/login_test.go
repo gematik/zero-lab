@@ -43,8 +43,8 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"github.com/gematik/zero-lab/go/brainpool"
 	"github.com/gematik/zero-lab/go/brainpool/josebp"
-	"github.com/gematik/zero-lab/go/brainpool/private"
 	"github.com/gematik/zero-lab/go/openid"
 )
 
@@ -74,7 +74,7 @@ func readTokenKey(t *testing.T, idp *fakeIDP, compact string) TokenKeyPayload {
 	if !ok {
 		t.Fatalf("epk is a %T", header.EPK.Key)
 	}
-	shared, err := private.ECDH(idp.key, ephemeral)
+	shared, err := brainpool.ECDH(idp.key, ephemeral)
 	if err != nil {
 		t.Fatal(err)
 	}

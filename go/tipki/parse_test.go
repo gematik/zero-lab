@@ -29,7 +29,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/gematik/zero-lab/go/brainpool"
+	"github.com/gematik/zero-lab/go/bpx509"
 )
 
 const pkiFixtures = "../../rust/ti-pki/tests/pki/"
@@ -46,7 +46,7 @@ func fixtureDER(t *testing.T, name string) []byte {
 
 func TestParseCertificateTakesTheKeysOfTheTI(t *testing.T) {
 	for name, curve := range map[string]elliptic.Curve{
-		"sub-ca-hba.pem":  brainpool.P256r1(),
+		"sub-ca-hba.pem":  bpx509.P256r1(),
 		"sub-ca-komp.pem": elliptic.P256(),
 	} {
 		cert, err := ParseCertificate(fixtureDER(t, name))

@@ -25,7 +25,7 @@
 // It reads what a certificate states: its type, its admission extension and what a validation profile
 // requires of it. From the bundle ti writes, without a network, it walks the roots, verifies the TSL by
 // its detached signature, and builds and checks a chain.
-// [ParseCertificate] takes the brainpool keys crypto/x509 refuses, through go/brainpool. Package oid
+// [ParseCertificate] takes the brainpool keys crypto/x509 refuses, through go/bpx509. Package oid
 // holds the identifiers of gemSpec_OID.
 //
 // OCSP goes through the caller's transport: chain building needs no network, revocation does. A

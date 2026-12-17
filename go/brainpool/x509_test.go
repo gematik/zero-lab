@@ -28,14 +28,12 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/asn1"
 	"encoding/pem"
 	"math/big"
 	"slices"
 	"testing"
 
 	"github.com/gematik/zero-lab/go/brainpool"
-	"github.com/gematik/zero-lab/go/brainpool/private"
 )
 
 // The Raw* fields must be the original encoding, not the copy with the
@@ -146,7 +144,7 @@ func TestParseCertificate_NonBrainpoolFallsThrough(t *testing.T) {
 }
 
 func TestValidatePublicKey(t *testing.T) {
-	key, err := private.GenerateKey(brainpool.P256r1(), rand.Reader)
+	key, err := brainpool.GenerateKey(brainpool.P256r1(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,33 +161,6 @@ func TestValidatePublicKey(t *testing.T) {
 	} {
 		if brainpool.ValidatePublicKey(pub) == nil {
 			t.Errorf("%s: accepted", name)
-		}
-	}
-}
-
-// RFC 5639 §4.1 gives each curve its OID; the curves are single values, which
-// callers compare.
-func TestCurveFromOID(t *testing.T) {
-	for name, test := range map[string]struct {
-		oid  asn1.ObjectIdentifier
-		want elliptic.Curve
-	}{
-		"brainpoolP256r1": {asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 7}, brainpool.P256r1()},
-		"brainpoolP384r1": {asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 11}, brainpool.P384r1()},
-		"brainpoolP512r1": {asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 13}, brainpool.P512r1()},
-	} {
-		got, ok := brainpool.CurveFromOID(test.oid)
-		if !ok || got != test.want || got.Params().Name != name {
-			t.Errorf("%s: got %v, %v", name, got, ok)
-		}
-	}
-	for name, oid := range map[string]asn1.ObjectIdentifier{
-		"a twisted curve": {1, 3, 36, 3, 3, 2, 8, 1, 1, 8},
-		"P-256":           {1, 2, 840, 10045, 3, 1, 7},
-		"none":            nil,
-	} {
-		if curve, ok := brainpool.CurveFromOID(oid); ok || curve != nil {
-			t.Errorf("%s: got %v, %v", name, curve, ok)
 		}
 	}
 }

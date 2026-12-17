@@ -36,7 +36,7 @@ import (
 	"io"
 	"slices"
 
-	"github.com/gematik/zero-lab/go/brainpool/private"
+	"github.com/gematik/zero-lab/go/brainpool"
 )
 
 // JWEBuilder collects the protected header and plaintext of a compact JWE
@@ -84,7 +84,7 @@ func (b *JWEBuilder) EncryptECDHES(recipient any) ([]byte, error) {
 		return nil, errors.New("unsupported key type")
 	}
 
-	ephemeralKey, err := private.GenerateKey(recipientKey.Curve, rand.Reader)
+	ephemeralKey, err := brainpool.GenerateKey(recipientKey.Curve, rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("generating ephemeral key: %w", err)
 	}
@@ -138,7 +138,7 @@ func deriveECDHES(algorithm string, apuData, apvData []byte, privateKey *ecdsa.P
 	suppPubInfo := make([]byte, 4)
 	binary.BigEndian.PutUint32(suppPubInfo, uint32(keySize)*8)
 
-	sharedSecret, err := private.ECDH(privateKey, publicKey)
+	sharedSecret, err := brainpool.ECDH(privateKey, publicKey)
 	if err != nil {
 		return nil, err
 	}

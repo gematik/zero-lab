@@ -177,7 +177,7 @@ mod-check: (_each_check "go mod tidy -diff && go mod verify")
     if [ -n "$found" ]; then echo "egress carries: $found"; fail=1; fi
     found=$(cd pep && GOWORK=off go list -m all | grep 'zero-lab/go/' | grep -vE 'zero-lab/go/(pep|dpop)( |$)')
     if [ -n "$found" ]; then echo "pep, which zaddy takes in, carries: $found"; fail=1; fi
-    for dir in brainpool dpop egress hcsl idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
+    for dir in bpx509 brainpool dpop egress hcsl idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
         found=$(cd "$dir" && GOWORK=off go list -deps ./... | grep -E 'yaml')
         if [ -n "$found" ]; then echo "$dir compiles: $found"; fail=1; fi
         if grep -qE 'yaml' "$dir/go.mod"; then echo "$dir/go.mod names yaml"; fail=1; fi
@@ -187,6 +187,10 @@ mod-check: (_each_check "go mod tidy -diff && go mod verify")
     found=$(cd hsm && go list -f '{{{{.ImportPath}}: {{{{join .Imports " "}} {{{{join .TestImports " "}} {{{{join .XTestImports " "}}' ./... | grep -E ' encoding/json( |$)' | cut -d: -f1)
     if [ -n "$found" ]; then echo "go/hsm imports encoding/json v1: $found"; fail=1; fi
     if grep -q '^require' hsm/go.mod; then echo "go/hsm requires a module"; fail=1; fi
+    # go/bpx509 is all a verifier takes for Brainpool certificates: the standard library alone, and
+    # go/brainpool with its code for private keys stays out of go/tipki (TASK-545).
+    if grep -q '^require' bpx509/go.mod; then echo "go/bpx509 requires a module"; fail=1; fi
+    if grep -q 'zero-lab/go/brainpool ' tipki/go.mod tipki/go.sum; then echo "go/tipki names go/brainpool"; fail=1; fi
     # Test federations and fakes are test code: no package a module builds imports one, so none
     # is compiled into an image (servers.md rule 17). Deps is what a package compiles, tests left out.
     # The one exception, the maintainer's (2026-12-11): oidftest's own command, the TEST-ONLY image
@@ -311,7 +315,7 @@ sync REF=`git rev-parse --abbrev-ref HEAD`:
     done
     go work sync
     # It also lifts a yaml module the tests of a dependency use; a base library names none (decision-13).
-    for dir in brainpool dpop egress hcsl idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
+    for dir in bpx509 brainpool dpop egress hcsl idpd hsm kv kv/mariadb kv/postgres nonce oidf oidftest openid otlp pep pkcs12 tipki; do
         ( cd "$dir" && go mod edit -droprequire=go.yaml.in/yaml/v3 -droprequire=gopkg.in/yaml.v3 )
     done
     # go work sync raises versions to what the workspace selects, so tidy again or go.sum

@@ -139,7 +139,7 @@ no identity by itself.
 - `openid.TokenResponse.Claims(&x)` — `openid/openid.go` (used the same way in `pep/proxy/backend_provider.go:151`).
 - `kv.Store` with **atomic `Take` (get+delete)** and atomic `SetMany` — `kv/kv.go:56-60` (documented for
   single-use redeem). `kv.NewMemory()` for single-instance dev.
-- SMC-B p12 load: `pkcs12.Decode` + `private.ParsePKCS8PrivateKey`/`brainpool.ParseCertificate` (pattern in
+- SMC-B p12 load: `pkcs12.Decode` + `brainpool.ParsePKCS8PrivateKey`/`ParseCertificate` (pattern in
   `ti/internal/epa/epa_auth_p12.go:41-62`), or `epa.LoadIdentityP12` (`epa/identity.go:19`) which already
   selects the C.AUT cert.
 - Server/UI: Echo + `middleware.Recover()` + embedded templates/static — pattern from

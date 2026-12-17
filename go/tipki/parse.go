@@ -26,14 +26,14 @@ import (
 	"encoding/pem"
 	"fmt"
 
-	"github.com/gematik/zero-lab/go/brainpool"
+	"github.com/gematik/zero-lab/go/bpx509"
 )
 
-// ParseCertificate parses a single DER-encoded X.509 certificate. It delegates to go/brainpool's
+// ParseCertificate parses a single DER-encoded X.509 certificate. It delegates to go/bpx509's
 // parser, which falls back to the standard library for a key not on a brainpool curve. Any key type
 // the two accept is returned: parsing grants no trust, and what may sign is decided in [ValidatePath].
 func ParseCertificate(der []byte) (*x509.Certificate, error) {
-	cert, err := brainpool.ParseCertificate(der)
+	cert, err := bpx509.ParseCertificate(der)
 	if err != nil {
 		return nil, fmt.Errorf("tipki: parse certificate: %w", err)
 	}

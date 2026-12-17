@@ -30,7 +30,6 @@ import (
 	"testing"
 
 	"github.com/gematik/zero-lab/go/brainpool"
-	"github.com/gematik/zero-lab/go/brainpool/private"
 )
 
 func signedTokenWithAlg(t *testing.T, alg string, key *ecdsa.PrivateKey) []byte {
@@ -39,7 +38,7 @@ func signedTokenWithAlg(t *testing.T, alg string, key *ecdsa.PrivateKey) []byte 
 		Header("alg", alg).
 		Header("typ", "JWT").
 		Claim("sub", "test").
-		Sign(sha256.New(), private.SignFuncPrivateKey(key))
+		Sign(sha256.New(), brainpool.SignFuncPrivateKey(key))
 	if err != nil {
 		t.Fatalf("sign: %v", err)
 	}

@@ -81,9 +81,10 @@ file its row names.
 
 | Module | Layer | What it is | Depends on | Read |
 |---|---|---|---|---|
-| [`go/brainpool`](go/brainpool) | library | Brainpool curves (RFC 5639) and their X.509 certificates for verifiers; private keys, signing and ECDH apart in `private`; `josebp`, JOSE on them | | [README](go/brainpool/README.md) |
+| [`go/bpx509`](go/bpx509) | library | X.509 certificates with keys on brainpoolP256r1, P384r1 and P512r1, which `crypto/x509` refuses, and the curves; public data only, standard library only | | [README](go/bpx509/README.md) |
+| [`go/brainpool`](go/brainpool) | library | Private keys on the Brainpool curves (RFC 5639): parsing, signing, ECDH, constant-time on brainpoolP256r1; the curves and certificates of bpx509 under its own names; `josebp`, JOSE on them | bpx509 | [README](go/brainpool/README.md) |
 | [`go/pkcs12`](go/pkcs12) | library | PKCS#12 encoding and decoding; `legacy` reads BER and the old encryption schemes | | [README](go/pkcs12/README.md) |
-| [`go/tipki`](go/tipki) | library | The TI's PKI in Go: certificate types and profiles, trust bundles read and written (`bundlefile`, `fetch`), OIDs (`oid`), TLS verification under the `ti` profile (`titls`) | brainpool | [README](go/tipki/README.md) |
+| [`go/tipki`](go/tipki) | library | The TI's PKI in Go: certificate types and profiles, trust bundles read and written (`bundlefile`, `fetch`), OIDs (`oid`), TLS verification under the `ti` profile (`titls`) | bpx509 | [README](go/tipki/README.md) |
 | [`go/egress`](go/egress) | library | A server's connections to the internet: the `web` TLS profile and the egress client (https only) | | `doc.go` |
 | [`go/httpguard`](go/httpguard) | library | The request checks every server runs first: path, single parameters, Host; the client's address behind trusted proxies (`Forwarded`, `X-Forwarded-For`, `X-Real-IP`, read from the right) and the proxy's own `Forwarded` element; a rate limit per address or identity counted by all replicas over a store of the caller's; standard library only | | [README](go/httpguard/README.md) |
 | [`go/hcsl`](go/hcsl) | library | gematik's Hash based Certificate Status List (gemF_HCSL 1.0.0), the format alone: the negative list (`hnl1`) made, signed, verified and read (`New`, `Sign`, `Verify`, `Parse`), the delta between two lists (`Delta`, `Apply`), the names of the files; no I/O, no clock, standard library only; neither the positive list nor the CBOR documents | | [README](go/hcsl/README.md), [traceability](go/hcsl/TRACEABILITY.md) |
