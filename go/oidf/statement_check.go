@@ -46,8 +46,9 @@ var informationalName = regexp.MustCompile(`^[ à-üÀ-Üß\w\-.+*/]{1,128}$`)
 var idTokenVersions = []string{"1.0.0", "2.0.0"}
 
 // checkStatement refuses a statement that others could not take for this relying party's entity configuration. Its
-// jwks holds the signing key only (gemSpec_IDP_FD A_23034-02 Tabelle 3: "nur die öffentlichen Schlüssel zu
-// Schlüsseln, mit den das Entity Statement signiert ist"), and its openid_relying_party metadata is as Tabelle 4 and
+// jwks holds the signing key (gemSpec_IDP_FD A_23034-02 Tabelle 3: "nur die öffentlichen Schlüssel zu
+// Schlüsseln, mit den das Entity Statement signiert ist"), beside it only the keys of a change of it
+// (gemSpec_IDP_FedMaster A_28859), and its openid_relying_party metadata is as Tabelle 4 and
 // A_27505 require. The checks run after the hooks, at every signing, so a hook may supply what the configuration leaves
 // out; for New's first signing, which only RelyingPartyConfig.Hooks take part in, such a member has to come from them.
 func (rp *RelyingParty) checkStatement(es *EntityStatement) error {
@@ -61,12 +62,21 @@ func (rp *RelyingParty) checkStatement(es *EntityStatement) error {
 		return err
 	}
 	keys := es.Jwks.Keys.Keys
-	if len(keys) != 1 || keys[0].KeyID != rp.keys.SignKID {
-		return fmt.Errorf("%w: jwks holds another key than the signing key", ErrEntityStatement)
+	if isNil(rp.keys.Sign) {
+		return fmt.Errorf("%w: no signing key", ErrEntityStatement)
 	}
-	public, ok := keys[0].Key.(interface{ Equal(crypto.PublicKey) bool })
-	if !ok || isNil(rp.keys.Sign) || !public.Equal(rp.keys.Sign.Public()) {
-		return fmt.Errorf("%w: jwks holds another key under the signing key's kid", ErrEntityStatement)
+	expected := append([]PublicKey{{Key: rp.keys.Sign.Public(), KID: rp.keys.SignKID}}, rp.keys.SignBeside...)
+	if len(keys) != len(expected) {
+		return fmt.Errorf("%w: jwks holds another key than the signing key and those beside it", ErrEntityStatement)
+	}
+	for i, key := range keys {
+		if key.KeyID != expected[i].KID {
+			return fmt.Errorf("%w: jwks holds another key than the signing key and those beside it", ErrEntityStatement)
+		}
+		public, ok := key.Key.(interface{ Equal(crypto.PublicKey) bool })
+		if !ok || !public.Equal(expected[i].Key) {
+			return fmt.Errorf("%w: jwks holds another key under the kid of one of its own", ErrEntityStatement)
+		}
 	}
 	if es.Metadata == nil || es.Metadata.OpenidRelyingParty == nil {
 		return fmt.Errorf("%w: no openid_relying_party metadata", ErrEntityStatement)

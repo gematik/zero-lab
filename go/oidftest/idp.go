@@ -352,11 +352,11 @@ type registration struct {
 	redirectURIs []string
 	scope        []string
 	encKey       jose.JSONWebKey
-	certificate  []byte
+	certificates [][]byte
 }
 
 // authenticate verifies the statement of the relying party clientID with the keys registered for it, and requires
-// the request's client certificate to be the statement's x5c, byte for byte (self_signed_tls_client_auth, RFC 8705
+// the request's client certificate to be an x5c of the statement, byte for byte (self_signed_tls_client_auth, RFC 8705
 // section 2.2). Its error is the error_description of an invalid_client response.
 func (i *IDP) authenticate(r *http.Request, clientID string) (*registration, error) {
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
@@ -381,7 +381,7 @@ func (i *IDP) authenticate(r *http.Request, clientID string) (*registration, err
 	if err != nil {
 		return nil, err
 	}
-	if !bytes.Equal(r.TLS.PeerCertificates[0].Raw, registered.certificate) {
+	if !slices.ContainsFunc(registered.certificates, func(raw []byte) bool { return bytes.Equal(r.TLS.PeerCertificates[0].Raw, raw) }) {
 		return nil, errors.New("the client certificate is not the x5c of the relying party's statement")
 	}
 	return registered, nil
@@ -411,7 +411,7 @@ func parseRelyingPartyStatement(payload []byte) (*relyingPartyStatement, error) 
 }
 
 // readRegistration reads redirect_uris, scope and the keys of the openid_relying_party metadata: the enc key the ID
-// token is encrypted to (A_23194) and the client certificate (x5c of a sig key, A_23183).
+// token is encrypted to (A_23194) and the client certificates (x5c of a sig key, A_23183).
 func readRegistration(payload []byte, clientID string) (*registration, error) {
 	statement, err := parseRelyingPartyStatement(payload)
 	if err != nil {
@@ -437,11 +437,11 @@ func readRegistration(payload []byte, clientID string) (*registration, error) {
 		switch {
 		case key.Use == "enc" && !foundEnc:
 			registered.encKey, foundEnc = key, true
-		case key.Use == "sig" && len(key.Certificates) > 0 && registered.certificate == nil:
-			registered.certificate = key.Certificates[0].Raw
+		case key.Use == "sig" && len(key.Certificates) > 0:
+			registered.certificates = append(registered.certificates, key.Certificates[0].Raw)
 		}
 	}
-	if !foundEnc || registered.certificate == nil {
+	if !foundEnc || len(registered.certificates) == 0 {
 		return nil, errors.New("the relying party's jwks lacks an enc key or a sig key with x5c")
 	}
 	return registered, nil

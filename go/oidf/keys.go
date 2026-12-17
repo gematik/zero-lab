@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/go-jose/go-jose/v4"
 )
@@ -46,16 +47,46 @@ type Keys struct {
 	// bounds its own operations (an HSM client's timeouts): a Sign that hangs holds up every signing after it.
 	Sign    crypto.Signer
 	SignKID string
+	// SignBeside are the public keys the statement's jwks names beside Sign while the key changes: the next one at
+	// least 24 hours before it signs (gemSpec_IDP_FedMaster A_28859), the last one for as long as another replica may
+	// sign with it. The federation master has to know a key before a statement is signed with it.
+	SignBeside []PublicKey
 	// Decrypt agrees the content key of the ID token, ECDH-ES with A256GCM only (A_23194, A_23195).
 	Decrypt    KeyAgreement
 	DecryptKID string
+	// DecryptBeside are ID token keys that are not published and decrypt all the same, by their kids: the next one
+	// before any replica publishes it, the last one until the exp of the last statement that named it
+	// (gemSpec_IDP_FD A_28209).
+	DecryptBeside []DecryptionKey
 	// Client authenticates the relying party at the IDP by self_signed_tls_client_auth. Its PrivateKey is a
 	// crypto.Signer, and its Leaf is published as x5c (A_23183).
 	Client    tls.Certificate
 	ClientKID string
+	// ClientBeside are the certificates published beside Client's: the next one before it is presented, for as long
+	// as an IDP may keep a statement without it, the last one for as long as another replica may present it. An IDP
+	// takes any certificate registered for the client (RFC 8705 section 2.2).
+	ClientBeside []ClientCertificate
 	// Master is the federation master's signing key as the host read it from [KeyFiles.MasterJWKPath]: the trust
 	// anchor of a master the built-in table does not know. It is public, and nil for a master of the table.
 	Master *Jwk
+}
+
+// PublicKey is a public key under its kid.
+type PublicKey struct {
+	Key crypto.PublicKey
+	KID string
+}
+
+// DecryptionKey is an ID token key under its kid.
+type DecryptionKey struct {
+	Key KeyAgreement
+	KID string
+}
+
+// ClientCertificate is a certificate for self_signed_tls_client_auth under the kid of its key.
+type ClientCertificate struct {
+	Leaf *x509.Certificate
+	KID  string
 }
 
 // KeyAgreement is the ID token key: an elliptic-curve Diffie-Hellman key agreement, which ECDH-ES is. It is
@@ -71,14 +102,65 @@ var ErrKeys = errors.New("keys refused")
 // check refuses keys the relying party cannot use as A_23196 requires, so that a wrong key stops the start instead
 // of the first login (servers.md rule 17).
 func (k Keys) check() error {
-	if k.SignKID == "" || k.DecryptKID == "" || k.ClientKID == "" {
+	kids := []string{k.SignKID, k.DecryptKID, k.ClientKID}
+	for _, key := range k.SignBeside {
+		kids = append(kids, key.KID)
+	}
+	for _, key := range k.DecryptBeside {
+		kids = append(kids, key.KID)
+	}
+	for _, certificate := range k.ClientBeside {
+		kids = append(kids, certificate.KID)
+	}
+	if slices.Contains(kids, "") {
 		return fmt.Errorf("%w: every key needs its kid", ErrKeys)
 	}
 	// A kid selects one key (A_23195): two keys under one kid would leave the IDP to guess.
-	if k.SignKID == k.DecryptKID || k.SignKID == k.ClientKID || k.DecryptKID == k.ClientKID {
+	slices.Sort(kids)
+	if len(slices.Compact(kids)) != 3+len(k.SignBeside)+len(k.DecryptBeside)+len(k.ClientBeside) {
 		return fmt.Errorf("%w: two keys share a kid", ErrKeys)
 	}
-	return k.checkKeys()
+	if err := k.checkKeys(); err != nil {
+		return err
+	}
+	return k.checkBeside()
+}
+
+// checkBeside holds the keys of a change to what the ones in use are held to.
+func (k Keys) checkBeside() error {
+	for _, key := range k.SignBeside {
+		if !isP256(key.Key) {
+			return fmt.Errorf("%w: a key beside the signing key is no P-256 key", ErrKeys)
+		}
+	}
+	for _, key := range k.DecryptBeside {
+		if isNil(key.Key) {
+			return fmt.Errorf("%w: a kid beside the ID token key has no key", ErrKeys)
+		}
+		if _, err := decryptionPublicKey(key.Key); err != nil {
+			return err
+		}
+	}
+	for _, certificate := range k.ClientBeside {
+		if certificate.Leaf == nil || !isP256(certificate.Leaf.PublicKey) {
+			return fmt.Errorf("%w: a certificate beside the client certificate is missing or not of a P-256 key", ErrKeys)
+		}
+	}
+	return nil
+}
+
+// decrypts is the ID token key a kid names, the published one or one beside it (A_23195). A token without kid can
+// only mean the published one.
+func (k Keys) decrypts(kid string) (opaqueDecrypter, bool) {
+	if kid == "" || kid == k.DecryptKID {
+		return opaqueDecrypter{agreement: k.Decrypt, kid: k.DecryptKID}, true
+	}
+	for _, key := range k.DecryptBeside {
+		if key.KID == kid {
+			return opaqueDecrypter{agreement: key.Key, kid: key.KID}, true
+		}
+	}
+	return opaqueDecrypter{}, false
 }
 
 // checkKeys is check without the kids.
@@ -176,7 +258,9 @@ func thumbprint(public crypto.PublicKey) (string, error) {
 }
 
 // publishedKeys are the public keys the entity statement names: the signing key in its jwks, and in the
-// openid_relying_party jwks the ID token key (A_23194) and the client certificate as x5c (A_23183).
+// openid_relying_party jwks the ID token key (A_23194) and the client certificate as x5c (A_23183), each followed by
+// those beside it. The ID token key is the only one to encrypt to: an IDP takes any key of use enc it finds
+// (gemSpec_IDP_Sek A_23193-01), and one that is on its way in or out is not to be chosen.
 func (k Keys) publishedKeys() (statement, relyingParty *jose.JSONWebKeySet, err error) {
 	encryption, err := encryptionPublicKey(k.Decrypt)
 	if err != nil {
@@ -192,5 +276,14 @@ func (k Keys) publishedKeys() (statement, relyingParty *jose.JSONWebKeySet, err 
 			Certificates: []*x509.Certificate{k.Client.Leaf},
 		},
 	}}
+	for _, key := range k.SignBeside {
+		statement.Keys = append(statement.Keys, jose.JSONWebKey{Key: key.Key, KeyID: key.KID, Use: "sig", Algorithm: string(jose.ES256)})
+	}
+	for _, certificate := range k.ClientBeside {
+		relyingParty.Keys = append(relyingParty.Keys, jose.JSONWebKey{
+			Key: certificate.Leaf.PublicKey, KeyID: certificate.KID, Use: "sig", Algorithm: string(jose.ES256),
+			Certificates: []*x509.Certificate{certificate.Leaf},
+		})
+	}
 	return statement, relyingParty, nil
 }
