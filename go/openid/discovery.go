@@ -39,6 +39,7 @@ type DiscoveryDocument struct {
 	JwksURI                          string   `json:"jwks_uri"`
 	UserinfoEndpoint                 string   `json:"userinfo_endpoint"`
 	RevocationEndpoint               string   `json:"revocation_endpoint"`
+	EndSessionEndpoint               string   `json:"end_session_endpoint"` // OpenID Connect RP-Initiated Logout 1.0 §2.1
 	ResponseTypesSupported           []string `json:"response_types_supported"`
 	IDTokenSigningAlgValuesSupported []string `json:"id_token_signing_alg_values_supported"`
 }
@@ -90,6 +91,7 @@ func FetchDiscoveryDocument(ctx context.Context, issuer string, httpClient *http
 		"jwks_uri":               doc.JwksURI,
 		"userinfo_endpoint":      doc.UserinfoEndpoint,
 		"revocation_endpoint":    doc.RevocationEndpoint,
+		"end_session_endpoint":   doc.EndSessionEndpoint,
 	} {
 		if endpoint == "" {
 			continue

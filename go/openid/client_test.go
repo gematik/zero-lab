@@ -50,7 +50,7 @@ func TestOIDCDiscovery_3_RefusesAnythingButHTTPS(t *testing.T) {
 	if _, err := FetchDiscoveryDocument(t.Context(), "http://op.example", http.DefaultClient); err == nil || !strings.Contains(err.Error(), "issuer must be an https URL") {
 		t.Errorf("an http issuer: %v", err)
 	}
-	for _, field := range []string{"authorization_endpoint", "token_endpoint", "jwks_uri", "userinfo_endpoint", "revocation_endpoint"} {
+	for _, field := range []string{"authorization_endpoint", "token_endpoint", "jwks_uri", "userinfo_endpoint", "revocation_endpoint", "end_session_endpoint"} {
 		t.Run(field, func(t *testing.T) {
 			var server *httptest.Server
 			server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
