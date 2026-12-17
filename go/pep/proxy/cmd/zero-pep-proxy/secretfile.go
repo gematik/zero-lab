@@ -50,7 +50,7 @@ func secretFileMode(path string, mode fs.FileMode) error {
 
 // checkSecretPath is [secretFileMode] for the file at path.
 func checkSecretPath(path string) error {
-	info, err := os.Stat(path) //nolint:gosec // the path comes from the operator's environment, not a request
+	info, err := os.Stat(path)
 	if err != nil {
 		return err
 	}

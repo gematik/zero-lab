@@ -24,6 +24,8 @@ package proxy
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"slices"
 )
 
 // Provider is a selectable identity provider for the sign-in chooser.
@@ -31,7 +33,7 @@ type Provider struct {
 	Issuer  string `json:"iss"`
 	Name    string `json:"name"`
 	LogoURI string `json:"logo_uri,omitempty"`
-	Type    string `json:"type"` // "oidc" | "oidf" | "idpd"
+	Type    Kind   `json:"type"`
 }
 
 // LoginStart is the result of beginning a login. Mode "redirect" means the browser navigates to AuthURL;
@@ -42,9 +44,7 @@ type LoginStart struct {
 	Provider *Provider
 }
 
-// Backend is the auth backend the /oauth2/* handlers drive. Two implementations: providerBackend (drives
-// openid.Client providers directly and issues a local session) and pdpBackend (an OAuth client of the PDP,
-// added later). Keeping the handlers behind this interface keeps them backend-agnostic.
+// Backend is what the /oauth2/* handlers log users in with.
 type Backend interface {
 	// Providers lists the IdPs for the chooser.
 	Providers(ctx context.Context) ([]Provider, error)
@@ -53,24 +53,17 @@ type Backend interface {
 	// provider), or "" to show the chooser.
 	DefaultIssuer() string
 
+	// Kind returns the kind of the provider that issuer names in the configuration, or "" when no configured
+	// provider can have that issuer. It is asked on every request and calls nobody.
+	Kind(issuer string) Kind
+
 	// StartLogin builds the authorization request for idpIss ("" = the default/single provider), mutating
 	// sess (IDPIss, State, Nonce, CodeVerifier, CodeChallengeMethod) before it is persisted.
-	StartLogin(ctx context.Context, sess *Session, idpIss, scope string) (LoginStart, error)
+	StartLogin(ctx context.Context, sess *Session, idpIss string) (LoginStart, error)
 
-	// Complete handles the redirect_uri callback: exchanges code (using sess.State/CodeVerifier/IDPIss) and
-	// fills sess.Identity (and, for the PDP backend, the tokens).
+	// Complete handles the redirect_uri callback: it exchanges code (using sess.State/CodeVerifier/IDPIss) and
+	// fills sess.Identity with the claims of the verified ID token. It keeps no token.
 	Complete(ctx context.Context, sess *Session, code string) error
-
-	// FreshAccessToken returns a non-expired upstream access token (refreshing + persisting as needed), or
-	// "" when the backend keeps no forwardable token (e.g. direct providers). The DPoP injection key, when
-	// the backend uses DPoP, is per-session state (Session.DPoPKeyJWK), not a backend-wide key.
-	FreshAccessToken(ctx context.Context, sess *Session) (string, error)
-}
-
-// scopeLister is a backend whose logins take their scope from the login start. It lists the scopes it was
-// configured with; the server refuses a start that asks for another.
-type scopeLister interface {
-	loginScopes() []string
 }
 
 // proxyRoute is an extra HTTP route a backend asks the server to mount outside /oauth2/* (e.g. the OIDF
@@ -85,8 +78,38 @@ type routeProvider interface {
 	proxyRoutes() []proxyRoute
 }
 
-// dpopForwarder is optionally implemented by a Backend that can attach a DPoP-bound access token to an
-// upstream request (the PDP backend). Gateway routes with inject: dpop require it.
-type dpopForwarder interface {
-	injectDPoP(out *http.Request, sess *Session, token string) error
+// providerSignOut is optionally implemented by a Backend whose providers may end their own session: it returns the
+// URL the browser visits for that at the provider issuer names, or "" when that provider announces none.
+type providerSignOut interface {
+	signOutURL(issuer string) string
+}
+
+// registeredOAuthErrors are the error codes of an authorization response (RFC 6749 Section 4.1.2.1, OpenID
+// Connect Core 3.1.2.6).
+var registeredOAuthErrors = []string{
+	"invalid_request", "unauthorized_client", "access_denied", "unsupported_response_type", "invalid_scope",
+	"server_error", "temporarily_unavailable",
+	"interaction_required", "login_required", "account_selection_required", "consent_required",
+	"invalid_request_uri", "invalid_request_object", "request_not_supported", "request_uri_not_supported",
+	"registration_not_supported",
+}
+
+// oauthErrorCode returns code when it is a registered one, and says that it is not otherwise: the value is the
+// peer's and stays out of logs (servers.md rule 14).
+func oauthErrorCode(code string) string {
+	if slices.Contains(registeredOAuthErrors, code) {
+		return code
+	}
+	return "an unregistered error code"
+}
+
+// IsLocalHTTP reports whether rawURL is plain http on this machine by name or loopback address, the one place where
+// requiring TLS would only stop development. It takes no other form of those names.
+func IsLocalHTTP(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Scheme != "http" || parsed.User != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	return host == "localhost" || host == "127.0.0.1"
 }

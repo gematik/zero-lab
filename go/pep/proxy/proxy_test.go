@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -38,13 +39,25 @@ import (
 	"time"
 )
 
+const testIssuer = "https://idp.example"
+
+// anyone admits every login of the fake backend.
+var anyone = Access{"anyone": {{Kind: KindOIDC, Issuer: testIssuer, Any: true}}}
+
 type fakeBackend struct{ identity map[string]any }
+
+func (f *fakeBackend) Kind(issuer string) Kind {
+	if issuer == testIssuer {
+		return KindOIDC
+	}
+	return ""
+}
 
 func (f *fakeBackend) Providers(_ context.Context) ([]Provider, error) {
 	return []Provider{{Issuer: "https://idp.example", Name: "Test IdP", Type: "oidc"}}, nil
 }
 func (f *fakeBackend) DefaultIssuer() string { return "https://idp.example" }
-func (f *fakeBackend) StartLogin(_ context.Context, sess *Session, _, _ string) (LoginStart, error) {
+func (f *fakeBackend) StartLogin(_ context.Context, sess *Session, _ string) (LoginStart, error) {
 	sess.IDPIss = "https://idp.example"
 	sess.State = "test-state"
 	sess.CodeVerifier = "verifier"
@@ -52,12 +65,9 @@ func (f *fakeBackend) StartLogin(_ context.Context, sess *Session, _, _ string) 
 }
 
 func (f *fakeBackend) Complete(_ context.Context, sess *Session, _ string) error {
-	sess.Identity = f.identity
+	sess.Identity = map[string]any{"iss": testIssuer}
+	maps.Copy(sess.Identity, f.identity)
 	return nil
-}
-
-func (f *fakeBackend) FreshAccessToken(_ context.Context, _ *Session) (string, error) {
-	return "", nil
 }
 
 func newTestServer(t *testing.T) *Server {
@@ -68,7 +78,7 @@ func newTestServer(t *testing.T) *Server {
 func newLoggingTestServer(t *testing.T, log *slog.Logger) *Server {
 	t.Helper()
 	cfg := testConfig(&fakeBackend{identity: map[string]any{
-		"sub": "user-1", "email": "u@example.com", "groups": []any{"admin", "dev"},
+		"sub": "user-1", "email": "u@example.com", "email_verified": true, "groups": []any{"admin", "dev"},
 	}})
 	cfg.Logger = log
 	s, err := New(cfg)
@@ -87,7 +97,7 @@ func (f *failingBackend) Providers(context.Context) ([]Provider, error) {
 	return nil, errors.New(backendInternals)
 }
 
-func (f *failingBackend) StartLogin(context.Context, *Session, string, string) (LoginStart, error) {
+func (f *failingBackend) StartLogin(context.Context, *Session, string) (LoginStart, error) {
 	return LoginStart{}, errors.New(backendInternals)
 }
 
@@ -162,7 +172,7 @@ func TestForwardAuth_Unauthenticated(t *testing.T) {
 func TestForwardAuth_Authenticated(t *testing.T) {
 	s := newTestServer(t)
 	sess := s.sessions.create()
-	sess.Identity = map[string]any{"sub": "user-1", "email": "u@example.com", "groups": []any{"admin", "dev"}}
+	sess.Identity = map[string]any{"iss": testIssuer, "sub": "user-1", "email": "u@example.com", "email_verified": true, "groups": []any{"admin", "dev"}}
 	if err := s.sessions.save(t.Context(), sess); err != nil {
 		t.Fatal(err)
 	}
@@ -183,8 +193,8 @@ func TestForwardAuth_Authenticated(t *testing.T) {
 	if got := rec.Header().Get("X-Auth-Request-Groups"); got != "admin,dev" {
 		t.Errorf("X-Auth-Request-Groups = %q, want admin,dev", got)
 	}
-	if rec.Header().Get("X-Auth-Request-Identity") == "" {
-		t.Error("X-Auth-Request-Identity not set")
+	if rec.Header().Get("X-Auth-Request-Identity") != "" {
+		t.Error("X-Auth-Request-Identity is set although nobody asked for it")
 	}
 }
 
@@ -221,7 +231,7 @@ func TestStart_RedirectsAndBindsCookie(t *testing.T) {
 func TestSignOut_ClearsSession(t *testing.T) {
 	s := newTestServer(t)
 	sess := s.sessions.create()
-	sess.Identity = map[string]any{"sub": "x"}
+	sess.Identity = map[string]any{"iss": testIssuer, "sub": "x"}
 	_ = s.sessions.save(t.Context(), sess)
 
 	req := httptest.NewRequest(http.MethodPost, "/oauth2/sign_out", nil)
@@ -247,7 +257,7 @@ func TestSignOut_EndsTheSessionWhenTheBrowserGoesAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	sess := s.sessions.create()
-	sess.Identity = map[string]any{"sub": "x"}
+	sess.Identity = map[string]any{"iss": testIssuer, "sub": "x"}
 	if err := s.sessions.save(t.Context(), sess); err != nil {
 		t.Fatal(err)
 	}
@@ -512,8 +522,8 @@ type modeBackend struct {
 	redeemed int
 }
 
-func (b *modeBackend) StartLogin(ctx context.Context, sess *Session, idpIss, scope string) (LoginStart, error) {
-	start, err := b.fakeBackend.StartLogin(ctx, sess, idpIss, scope)
+func (b *modeBackend) StartLogin(ctx context.Context, sess *Session, idpIss string) (LoginStart, error) {
+	start, err := b.fakeBackend.StartLogin(ctx, sess, idpIss)
 	start.Mode = b.mode
 	return start, err
 }
@@ -876,7 +886,7 @@ func signedIn(t *testing.T) (*Server, *Session, *http.Cookie) {
 	t.Helper()
 	s := newTestServer(t)
 	sess := s.sessions.create()
-	sess.Identity = map[string]any{"sub": "x"}
+	sess.Identity = map[string]any{"iss": testIssuer, "sub": "x"}
 	if err := s.sessions.save(t.Context(), sess); err != nil {
 		t.Fatal(err)
 	}

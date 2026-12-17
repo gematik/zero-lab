@@ -1,5 +1,45 @@
 # Release Notes
 
+# Release go/pep/proxy v0.9.0
+
+zero-pep-proxy is a login gateway for the TI and OpenID Connect, and that alone (TASK-536).
+
+### breaking
+- **Access rules are required.** `access.yaml` (`PEP_ACCESS_PATH`) says who may enter, by profession, Telematik-ID,
+  group, mail domain and more; without it the server does not start. Until now everybody who could log in was
+  admitted. A deployment that wants that says so with `any: true` for a provider. The rules hold for the sessions that
+  exist, from the first request on.
+- `/oauth2/auth` answers 403 to a user no rule admits. An edge that sends a browser to the login on 403 makes a loop:
+  send it there on 401 only, as the Caddyfile of the repository now does. The endpoint takes the parameter `access` and
+  denies a request with any other.
+- The PDP backend is gone, and with it the tokens an application was handed: `PEP_BACKEND`, `PEP_AS_ISSUER`,
+  `PEP_CLIENT_ID`, `PEP_CLIENT_SIGNING_KEY_PATH`, `PEP_REDIRECT_URI`, `PEP_SCOPES`, `PEP_API_UPSTREAM` and
+  `inject: dpop` stop the start, and so does `scope` in a route.
+- `X-Auth-Request-User` is always `sub`; a plain provider's `preferred_username` has a header of its own.
+  `X-Auth-Request-Email` is set only for an address the provider sends with `email_verified: true`.
+- `X-Auth-Request-Identity` goes out only with `PEP_IDENTITY_HEADERS=identity` or `headers: [identity]` on a route,
+  since it holds the KVNR of an insured person.
+- A template directory needs `denied.html`.
+- go/kv/postgres v0.18.0: the schema has a new step. Run `zero-pep-proxy migrate` before the rollout.
+
+### added
+- The same identity from the IDP-Dienst, the OpenID Federation and plain providers: `X-Auth-Request-Profession` and
+  `X-Auth-Request-Organization`, and `X-Auth-Request-TI-ID` where it is asked for. A plain provider cannot claim a
+  profession.
+- `/livez` and `/readyz`, on the listener or on one of their own (`PEP_HEALTH_LISTEN_URL`). An application behind the
+  gateway cannot have these two paths.
+- `-config-test` checks the configuration without starting.
+- The signed-out page offers the sign-out at a plain provider that has one.
+
+### changed
+- A session keeps no token of the provider. Sessions of v0.8.0 go on, and replicas of both versions run side by side.
+
+# Release go/openid v0.56.0
+
+### added
+- `DiscoveryDocument.EndSessionEndpoint`, and `EndSessionURL` on the client of a provider (OpenID Connect RP-Initiated
+  Logout 1.0). A discovery document whose `end_session_endpoint` is no https URL is refused, as for its other endpoints.
+
 # End of go/pdp
 
 - go/pdp and its image `zero-pdp` were removed from the repository (TASK-535). The last version is `go/pdp/v0.24.0`;

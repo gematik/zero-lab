@@ -32,41 +32,38 @@ import (
 	"testing"
 )
 
-// scopedBackend is a backend with two listed providers and configured scopes, as the PDP backend is. It
+// listingBackend is a backend with two listed providers. It
 // records what a login start handed it.
-type scopedBackend struct {
+type listingBackend struct {
 	fakeBackend
-	scopes        []string
-	started       int
-	idpIss, scope string
-	redeemed      int
+	started  int
+	idpIss   string
+	redeemed int
 }
 
-func (b *scopedBackend) Providers(context.Context) ([]Provider, error) {
+func (b *listingBackend) Providers(context.Context) ([]Provider, error) {
 	return []Provider{
 		{Issuer: "https://idp.example", Name: "One", Type: "oidc"},
 		{Issuer: "https://other-idp.example", Name: "Two", Type: "oidc"},
 	}, nil
 }
 
-func (b *scopedBackend) DefaultIssuer() string { return "" }
+func (b *listingBackend) DefaultIssuer() string { return "" }
 
-func (b *scopedBackend) loginScopes() []string { return b.scopes }
-
-func (b *scopedBackend) StartLogin(ctx context.Context, sess *Session, idpIss, scope string) (LoginStart, error) {
+func (b *listingBackend) StartLogin(ctx context.Context, sess *Session, idpIss string) (LoginStart, error) {
 	b.started++
-	b.idpIss, b.scope = idpIss, scope
-	return b.fakeBackend.StartLogin(ctx, sess, idpIss, scope)
+	b.idpIss = idpIss
+	return b.fakeBackend.StartLogin(ctx, sess, idpIss)
 }
 
-func (b *scopedBackend) Complete(ctx context.Context, sess *Session, code string) error {
+func (b *listingBackend) Complete(ctx context.Context, sess *Session, code string) error {
 	b.redeemed++
 	return b.fakeBackend.Complete(ctx, sess, code)
 }
 
-func scopedServer(tb testing.TB) (*Server, *scopedBackend) {
+func listingServer(tb testing.TB) (*Server, *listingBackend) {
 	tb.Helper()
-	backend := &scopedBackend{identity: map[string]any{"sub": "u"}, scopes: []string{"openid", "protected"}}
+	backend := &listingBackend{identity: map[string]any{"sub": "u"}}
 	s, err := New(testConfig(backend))
 	if err != nil {
 		tb.Fatal(err)
@@ -87,11 +84,10 @@ func get(s *Server, target, rawQuery string, cookies ...*http.Cookie) *httptest.
 }
 
 // Server rule 28, parameters: /oauth2/start and /oauth2/sign_in declare their parameters. One that occurs
-// twice, one they do not know, an rd outside its grammar, an idp_iss the chooser does not list and a scope the
-// backend was not configured with are refused with 400. Nothing is started, no cookie is set, and the answer is
+// twice, one they do not know, an rd outside its grammar and an idp_iss the chooser does not list are refused with 400. Nothing is started, no cookie is set, and the answer is
 // the same whatever was sent.
 func TestServerRule28_TheLoginEndpointsRefuseWhatTheyDoNotDeclare(t *testing.T) {
-	s, backend := scopedServer(t)
+	s, backend := listingServer(t)
 	reference := get(s, "/oauth2/start", "unknown=1")
 	if reference.Code != http.StatusBadRequest {
 		t.Fatalf("reference = %d", reference.Code)
@@ -99,7 +95,6 @@ func TestServerRule28_TheLoginEndpointsRefuseWhatTheyDoNotDeclare(t *testing.T) 
 	for name, c := range map[string]struct{ target, query string }{
 		"start: rd twice":                     {"/oauth2/start", "rd=/a&rd=/b"},
 		"start: idp_iss twice":                {"/oauth2/start", "idp_iss=https://idp.example&idp_iss=https://other-idp.example"},
-		"start: scope twice":                  {"/oauth2/start", "idp_iss=https://idp.example&scope=openid&scope=protected"},
 		"start: an unknown parameter":         {"/oauth2/start", "idp_iss=https://idp.example&prompt=none"},
 		"start: a name in another case":       {"/oauth2/start", "IDP_ISS=https://idp.example"},
 		"start: a query that does not decode": {"/oauth2/start", "rd=%zz"},
@@ -110,9 +105,7 @@ func TestServerRule28_TheLoginEndpointsRefuseWhatTheyDoNotDeclare(t *testing.T) 
 		"start: rd that is not UTF-8":         {"/oauth2/start", "rd=%2F%FF"},
 		"start: an issuer not listed":         {"/oauth2/start", "idp_iss=https://evil.example"},
 		"start: an issuer in another case":    {"/oauth2/start", "idp_iss=https://IDP.example"},
-		"start: a scope not configured":       {"/oauth2/start", "idp_iss=https://idp.example&scope=admin"},
-		"start: one scope not configured":     {"/oauth2/start", "idp_iss=https://idp.example&scope=openid+admin"},
-		"start: two spaces between scopes":    {"/oauth2/start", "idp_iss=https://idp.example&scope=openid++protected"},
+		"start: a scope":                      {"/oauth2/start", "idp_iss=https://idp.example&scope=openid"},
 		"sign_in: rd twice":                   {"/oauth2/sign_in", "rd=/a&rd=/b"},
 		"sign_in: an unknown parameter":       {"/oauth2/sign_in", "idp_iss=https://idp.example"},
 		"sign_in: rd to another host":         {"/oauth2/sign_in", "rd=https://evil.example"},
@@ -139,12 +132,12 @@ func TestServerRule28_TheLoginEndpointsRefuseWhatTheyDoNotDeclare(t *testing.T) 
 	if rec := get(s, "/oauth2/start", "rd=/app"); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/oauth2/sign_in?rd=%2Fapp" {
 		t.Errorf("start without issuer = %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	rec := get(s, "/oauth2/start", "rd=/app%3Fidp_iss%3Dhttps://evil.example%26scope%3Dadmin&idp_iss=https://other-idp.example&scope=protected+openid")
+	rec := get(s, "/oauth2/start", "rd=/app%3Fidp_iss%3Dhttps://evil.example%26scope%3Dadmin&idp_iss=https://other-idp.example")
 	if rec.Code != http.StatusFound || backend.started != 1 {
 		t.Fatalf("start = %d, started %d", rec.Code, backend.started)
 	}
-	if backend.idpIss != "https://other-idp.example" || backend.scope != "protected openid" {
-		t.Errorf("the backend got issuer %q and scope %q", backend.idpIss, backend.scope)
+	if backend.idpIss != "https://other-idp.example" {
+		t.Errorf("the backend got issuer %q", backend.idpIss)
 	}
 	sess, err := s.sessions.takeByState(t.Context(), "test-state")
 	if err != nil {
@@ -152,18 +145,6 @@ func TestServerRule28_TheLoginEndpointsRefuseWhatTheyDoNotDeclare(t *testing.T) 
 	}
 	if sess.ReturnTo != "/app?idp_iss=https://evil.example&scope=admin" {
 		t.Errorf("return-to = %q: an encoded rd keeps its own query to itself", sess.ReturnTo)
-	}
-}
-
-// A backend that takes no scope from the request has none configured, so a login start that asks for one is
-// refused.
-func TestServerRule28_AScopeIsRefusedWhereTheBackendTakesNone(t *testing.T) {
-	s := newTestServer(t)
-	if rec := get(s, "/oauth2/start", "idp_iss=https://idp.example&scope=openid"); rec.Code != http.StatusBadRequest {
-		t.Errorf("status %d", rec.Code)
-	}
-	if rec := get(s, "/oauth2/start", "idp_iss=https://idp.example"); rec.Code != http.StatusFound {
-		t.Errorf("without scope: status %d", rec.Code)
 	}
 }
 
@@ -177,7 +158,7 @@ func TestRFC6749_3_1_TheCallbackRefusesARepeatedParameterAndIgnoresAnUnknownOne(
 		"an unknown one twice":         "state=test-state&code=c&x=1&x=2",
 		"a query that does not decode": "state=test-state&code=%zz",
 	} {
-		s, backend := scopedServer(t)
+		s, backend := listingServer(t)
 		cookie := startLogin(t, s)
 		if rec := get(s, "/oauth2/callback", query, cookie); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d", name, rec.Code)
@@ -233,8 +214,8 @@ func assertReturnTo(t *testing.T, rd string) {
 }
 
 // FuzzLoginStart sends arbitrary queries to /oauth2/start. A refusal is the same answer whatever was sent, so it
-// holds nothing of the input, and it starts no login. A login that is started got an issuer the chooser lists,
-// scopes the backend was configured with, and a return-to of the application.
+// holds nothing of the input, and it starts no login. A login that is started got an issuer the chooser lists and
+// a return-to of the application.
 func FuzzLoginStart(f *testing.F) {
 	for _, seed := range []string{
 		"idp_iss=https://idp.example", "idp_iss=https://idp.example&rd=/app&scope=openid+protected",
@@ -245,7 +226,7 @@ func FuzzLoginStart(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
-	s, backend := scopedServer(f)
+	s, backend := listingServer(f)
 	refused := get(s, "/oauth2/start", "unknown=1").Body.String()
 	providers, _ := backend.Providers(f.Context())
 	f.Fuzz(func(t *testing.T, rawQuery string) {
@@ -270,13 +251,6 @@ func FuzzLoginStart(f *testing.F) {
 			}
 			if !slices.ContainsFunc(providers, func(p Provider) bool { return p.Issuer == backend.idpIss }) {
 				t.Fatalf("a login was started at an issuer that is not listed")
-			}
-			if backend.scope != "" {
-				for token := range strings.SplitSeq(backend.scope, " ") {
-					if !slices.Contains(backend.scopes, token) {
-						t.Fatalf("a login was started with a scope that is not configured")
-					}
-				}
 			}
 			sess, err := s.sessions.takeByState(t.Context(), "test-state")
 			if err != nil {

@@ -62,7 +62,7 @@ func sealedSessions(t *testing.T) (kvSessions, kv.Store) {
 // Server rule 5: the store sees ciphertext only, and records cannot be swapped into another context.
 func TestServerRule5_SessionStoreEncryptsAtRest(t *testing.T) {
 	m, raw := sealedSessions(t)
-	sess := &proxy.Session{ID: "session-a", Identity: map[string]any{"sub": "u1"}, RefreshToken: "rt-super-secret"}
+	sess := &proxy.Session{ID: "session-a", Identity: map[string]any{"sub": "subject-in-clear"}}
 	if err := m.Save(t.Context(), sess, time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestServerRule5_SessionStoreEncryptsAtRest(t *testing.T) {
 	if !found {
 		t.Fatal("record not stored")
 	}
-	if bytes.Contains(stored, []byte("rt-super-secret")) {
+	if bytes.Contains(stored, []byte("subject-in-clear")) {
 		t.Fatal("kv record contains plaintext (not encrypted at rest)")
 	}
 
@@ -79,7 +79,7 @@ func TestServerRule5_SessionStoreEncryptsAtRest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load round-trip: %v", err)
 	}
-	if got.RefreshToken != "rt-super-secret" || got.Identity["sub"] != "u1" {
+	if got.Identity["sub"] != "subject-in-clear" {
 		t.Errorf("round-trip lost data: %+v", got)
 	}
 
@@ -231,14 +231,14 @@ func TestSessionRecordWrittenBeforeV2StillOpens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry, ok := got.GetTokens("https://as.example")
-	if got.Identity["acr"] != "x&y" || got.RefreshToken != "rt" || string(got.DPoPKeyJWK) != `{"kty":"EC"}` || !ok || entry.AccessToken != "a" {
+	if got.Identity["acr"] != "x&y" || got.ReturnTo != "/r" {
 		t.Fatalf("session = %+v", got)
 	}
 }
 
-// A record written now holds the members and values v1 wrote, so a replica not yet upgraded opens it.
-func TestSessionRecordIsWrittenAsBeforeV2(t *testing.T) {
+// A record written now holds members and values v1 wrote, so a replica not yet upgraded opens it, and none of the
+// tokens, which nothing uses since v0.9.0.
+func TestSessionRecordIsWrittenAsBeforeV2WithoutTheTokens(t *testing.T) {
 	s, err := decodeSession([]byte(sessionRecordBeforeV2))
 	if err != nil {
 		t.Fatal(err)
@@ -258,8 +258,11 @@ func TestSessionRecordIsWrittenAsBeforeV2(t *testing.T) {
 	if err := json.Unmarshal([]byte(sessionRecordBeforeV2), &want); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"access_token", "refresh_token", "access_token_expires_at", "tokens", "dpop_key_jwk"} {
+		delete(want, name)
+	}
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("record = %s\nwant     %s", record, sessionRecordBeforeV2)
+		t.Fatalf("record = %s\nwant     %v", record, want)
 	}
 }
 

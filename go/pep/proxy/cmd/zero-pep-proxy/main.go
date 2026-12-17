@@ -64,11 +64,19 @@
 //	                         server apply it itself (servers.md rule 22). The database has a synchronous standby
 //	                         (rule 13); PEP_DATABASE_NO_SYNC_STANDBY_ACCEPTED=true accepts one without.
 //
-// Usage: zero-pep-proxy [-w workdir]
+//	PEP_ACCESS_PATH          access rules, who may enter (default ./access.yaml); required, see access.example.yaml
+//	PEP_IDENTITY_HEADERS     extra identity headers for the application: ti_id, identity (default none)
+//	PEP_HEALTH_LISTEN_URL    a listener of its own for /livez and /readyz, http://address:port; without it the
+//	                         listener of PEP_LISTEN_URL answers them
+//
+// Usage: zero-pep-proxy [-w workdir] [-config-test]
 //
 //	-w chdir's to workdir. openid-providers.yaml is found there (or set
 //	PEP_OPENID_PROVIDERS_PATH); the OIDF config's own relative key paths always resolve against the providers
 //	file's directory, not -w. ${VAR} placeholders in the providers file expand from the environment.
+//
+//	-config-test checks the configuration as the start does and exits: the files, the keys, the access rules, the
+//	routes and the providers, which it asks for their metadata. It opens neither the listener nor the database.
 //
 // Configure providers via openid-providers.yaml, or PEP_OIDC_ISSUER / PEP_OIDF_RP_CONFIG_PATH / PEP_IDPD_CLIENT_ID.
 package main
@@ -155,7 +163,7 @@ const sessionStorePurpose = "pep/session"
 // reapEvery is how often expired rows leave the store.
 const reapEvery = 10 * time.Minute
 
-// outboundHTTPTimeout bounds each request to the PDP or an OpenID provider.
+// outboundHTTPTimeout bounds each request to an OpenID provider.
 const outboundHTTPTimeout = 30 * time.Second
 
 // checkInsecureCookie refuses PEP_INSECURE_COOKIE outside local development (server rule 17): a cookie without Secure
@@ -201,8 +209,9 @@ func storeKeys(dsn, keyPath string) (*kv.Keyring, error) {
 
 // openStore returns the session store. Postgres when PEP_DATABASE_URL is set — durable across restarts and shared
 // across replicas (required for production / horizontal scale). Otherwise an in-memory store for dev/tests,
-// where sessions are lost on restart and not shared. Sealed whenever a key file is given.
-func openStore() kv.Store {
+// where sessions are lost on restart and not shared. Sealed whenever a key file is given. With configTest the
+// settings of the database are checked and the store stays in memory.
+func openStore(configTest bool) kv.Store {
 	dsn, err := databaseURL(os.Getenv)
 	if err != nil {
 		log.Fatal(err)
@@ -219,6 +228,9 @@ func openStore() kv.Store {
 		db, err := databaseOf(dsn, os.Getenv, readOperatorFile)
 		if err != nil {
 			log.Fatalf("open postgres kv store: %v", err)
+		}
+		if configTest {
+			return kv.NewMemory()
 		}
 		// The schema is applied by a migration job (zero-pep-proxy migrate) unless the operator lets the
 		// server do it (servers.md rule 22).
@@ -274,12 +286,17 @@ func openRevocations(store kv.Store, ttl time.Duration) proxy.Revocations {
 
 func main() {
 	workdir := flag.String("w", "", "working directory: chdir here")
+	configTest := flag.Bool("config-test", false, "check the configuration and exit, without listening or opening the database")
 	flag.Parse()
 	if flag.Arg(0) == "migrate" {
 		if err := migrateCommand(context.Background(), flag.Args()[1:], os.Getenv, os.Stdout); err != nil {
 			log.Fatalf("migrate: %v", err)
 		}
 		return
+	}
+
+	if err := refuseRetired(os.Getenv); err != nil {
+		log.Fatal(err)
 	}
 
 	// Resolve an explicitly-set PEP_OPENID_PROVIDERS_PATH against the invocation directory now, before -w
@@ -342,8 +359,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("outbound TLS: %v", err)
 	}
-	// An upstream behind the gateway and the PDP are peers the deployment configured, which may be plain http; an
-	// https one gets the web profile too.
+	// An upstream behind the gateway is a peer the deployment configured, which may be plain http; an https one
+	// gets the web profile too.
 	upstreamTransport, err := egress.NewTransport(egressOptions)
 	if err != nil {
 		log.Fatalf("upstream TLS: %v", err)
@@ -352,34 +369,27 @@ func main() {
 	// One store for the sessions, the revocations and oidf's federation documents. The documents are public
 	// signed data, but they go through the same sealed store: splitting it would need a second backing store and
 	// key handling for no gain, and oidf verifies them again on every read.
-	store := openStore()
+	store := openStore(*configTest)
 	documents := newKVDocuments(store)
 
-	// Backend selection: PEP_BACKEND=pdp makes pep a confidential client of the PDP (DPoP-bound tokens + the
-	// gated /api proxy); otherwise pep drives the configured OIDC/OIDF/idpd providers directly.
-	var backend proxy.Backend
-	if os.Getenv("PEP_BACKEND") == "pdp" {
-		backend = pdpBackendFromEnv(publicURL, &http.Client{Transport: upstreamTransport, Timeout: outboundHTTPTimeout})
+	// Providers run in parallel. When the providers file exists it is the source; otherwise a single
+	// provider of each type comes from the PEP_OIDC_* / PEP_OIDF_RP_CONFIG_PATH / PEP_IDPD_* env vars.
+	var set *providers.Set
+	if _, statErr := os.Stat(providersPath); statErr == nil { //nolint:gosec // the path comes from PEP_OPENID_PROVIDERS_PATH or the fixed default in the working directory, not a request
+		var err error
+		if set, err = loadProviders(providersPath, publicURL, webClient, documents); err != nil {
+			log.Fatalf("load providers from %s: %v", providersPath, err) //nolint:gosec // start-up log of a path from the operator's environment, no request data
+		}
+		slog.Info("providers loaded", "path", providersPath)
+	} else if providersExplicit {
+		log.Fatalf("PEP_OPENID_PROVIDERS_PATH %q does not exist: %v", providersPath, statErr) //nolint:gosec // %q escapes a value from the operator's environment; start-up log, no request data
 	} else {
-		// Providers run in parallel. When the providers file exists it is the source; otherwise a single
-		// provider of each type comes from the PEP_OIDC_* / PEP_OIDF_RP_CONFIG_PATH / PEP_IDPD_* env vars.
-		var set *providers.Set
-		if _, statErr := os.Stat(providersPath); statErr == nil { //nolint:gosec // the path comes from PEP_OPENID_PROVIDERS_PATH or the fixed default in the working directory, not a request
-			var err error
-			if set, err = loadProviders(providersPath, publicURL, webClient, documents); err != nil {
-				log.Fatalf("load providers from %s: %v", providersPath, err) //nolint:gosec // start-up log of a path from the operator's environment, no request data
-			}
-			slog.Info("providers loaded", "path", providersPath)
-		} else if providersExplicit {
-			log.Fatalf("PEP_OPENID_PROVIDERS_PATH %q does not exist: %v", providersPath, statErr) //nolint:gosec // %q escapes a value from the operator's environment; start-up log, no request data
-		} else {
-			set = providersFromEnv(publicURL, webClient, documents)
-		}
-		if set.Empty() {
-			log.Fatal("configure providers via openid-providers.yaml (PEP_OPENID_PROVIDERS_PATH), or PEP_OIDC_ISSUER / PEP_OIDF_RP_CONFIG_PATH / PEP_IDPD_CLIENT_ID")
-		}
-		backend = proxy.NewProviderBackend(set)
+		set = providersFromEnv(publicURL, webClient, documents)
 	}
+	if set.Empty() {
+		log.Fatal("configure providers via openid-providers.yaml (PEP_OPENID_PROVIDERS_PATH), or PEP_OIDC_ISSUER / PEP_OIDF_RP_CONFIG_PATH / PEP_IDPD_CLIENT_ID")
+	}
+	backend := proxy.NewProviderBackend(set)
 
 	var snapshotTTL time.Duration
 	if v := os.Getenv("PEP_SESSION_TTL"); v != "" {
@@ -392,14 +402,29 @@ func main() {
 
 	routes, err := proxy.RoutesFromConfig(proxy.RouteSources{
 		RoutesPath:     os.Getenv("PEP_ROUTES_PATH"),
-		APIUpstream:    os.Getenv("PEP_API_UPSTREAM"),
 		WebappUpstream: os.Getenv("PEP_WEBAPP_UPSTREAM"),
 	})
 	if err != nil {
 		log.Fatalf("gateway routes: %v", err)
 	}
 
-	revocations := openRevocations(store, snapshotTTL)
+	access, err := loadAccess(env(accessPathEnv, "access.yaml"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	extraHeaders, err := identityHeaders(os.Getenv(identityHeadersEnv))
+	if err != nil {
+		log.Fatal(err)
+	}
+	healthListener, err := healthListenFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	var revocations proxy.Revocations = proxy.NewMemoryRevocations(nil)
+	if !*configTest {
+		revocations = openRevocations(store, snapshotTTL)
+	}
 	server, err := proxy.New(proxy.Config{
 		Backend:                 backend,
 		Sessions:                newKVSessions(store),
@@ -411,6 +436,8 @@ func main() {
 		SnapshotPreviousKeyPath: os.Getenv("PEP_SESSION_PREVIOUS_KEY_PATH"),
 		SnapshotTTL:             snapshotTTL,
 		Routes:                  routes,
+		Access:                  access,
+		ExtraHeaders:            extraHeaders,
 		Hosts:                   hosts,
 		// The transport alone, as a client's timeout would cut off long uploads and downloads.
 		UpstreamTransport: upstreamTransport,
@@ -420,7 +447,20 @@ func main() {
 		log.Fatalf("create proxy: %v", err)
 	}
 
-	srv := newHTTPServer(server.Handler())
+	if *configTest {
+		fmt.Println("the configuration is valid")
+		return
+	}
+
+	health := newHealth(store, slog.Default())
+	handler := server.Handler()
+	if healthListener == "" {
+		if listener.mutual {
+			slog.Warn("a probe without a client certificate reaches neither /livez nor /readyz: give them a listener of their own (" + healthListenURLEnv + ")")
+		}
+		handler = health.before(handler)
+	}
+	srv := newHTTPServer(handler)
 	ln, err := listen(listener)
 	if err != nil {
 		log.Fatalf("listen on %s: %v", listener.address, err)
@@ -435,6 +475,22 @@ func main() {
 		log.Fatalf("follow revocations: %v", err)
 	}
 	go kv.Reap(ctx, store, reapEvery)
+	go health.watch(ctx)
+	if healthListener != "" {
+		healthLn, err := net.Listen("tcp", healthListener)
+		if err != nil {
+			stop()
+			log.Fatalf("listen on %s: %v", healthListener, err)
+		}
+		slog.Info("health endpoints on a listener of their own", "addr", healthListener)
+		healthSrv := newHTTPServer(health)
+		// It answers until the process ends, so that the probes of a server that drains see it alive and not ready.
+		go func() {
+			if err := healthSrv.Serve(healthLn); err != nil {
+				slog.Error("the health endpoints stopped", "error", err)
+			}
+		}()
+	}
 	err = serve(ctx, srv, ln)
 	stop()
 	if err != nil {

@@ -35,7 +35,7 @@ import (
 // TemplateDir is configured (os.DirFS), so a deployment can replace the UI from outside without rebuilding.
 // requiredTemplates are the pages the server renders.
 var requiredTemplates = []string{
-	"authenticator.html", "complete.html", "error.html", "qr.html", "sign_in.html", "sign_out.html", "signed_out.html",
+	"authenticator.html", "complete.html", "denied.html", "error.html", "qr.html", "sign_in.html", "sign_out.html", "signed_out.html",
 }
 
 type renderer struct {

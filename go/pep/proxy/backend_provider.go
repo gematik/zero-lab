@@ -26,38 +26,51 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 	"uuid"
 
 	"github.com/gematik/zero-lab/go/openid"
 	"github.com/gematik/zero-lab/go/openid/providers"
 )
 
-// providerBackend drives openid.Client providers (standard OIDC; OIDF and idpd also implement openid.Client)
-// directly and issues a local session — pep acts as the authorization server itself, no upstream PDP.
+// providerBackend drives openid.Client providers (standard OIDC; OIDF and idpd also implement openid.Client) and
+// issues a local session.
 //
 // Static providers (plain OIDC, idpd) are pre-constructed in byIssuer/order. An optional OIDF relying
 // party resolves federation issuers dynamically (rp.NewClient(issuer)) and contributes its federation IdP
 // list to the chooser; it also serves its entity statement at /.well-known/openid-federation.
 type providerBackend struct {
 	set *providers.Set
-	now func() time.Time
 }
 
-func (b *providerBackend) setClock(now func() time.Time) { b.now = now }
-
-// clock is the time token expiries are recorded at.
-func (b *providerBackend) clock() time.Time {
-	if b.now != nil {
-		return b.now()
-	}
-	return time.Now()
-}
-
-// NewProviderBackend returns the Backend that drives the providers of set directly and keeps their tokens
-// in the local session.
+// NewProviderBackend returns the Backend that logs users in at the providers of set.
 func NewProviderBackend(set *providers.Set) Backend {
 	return &providerBackend{set: set}
+}
+
+// Kind implements [Backend]. An issuer that no static provider has can only be an IDP of the federation.
+func (b *providerBackend) Kind(issuer string) Kind {
+	if issuer == "" {
+		return ""
+	}
+	for _, provider := range b.set.Configured() {
+		if provider.Issuer == issuer {
+			return Kind(provider.Type)
+		}
+	}
+	if b.set.Federation() != nil {
+		return KindOIDF
+	}
+	return ""
+}
+
+// signOutURL implements providerSignOut for the providers whose client knows of an end-session endpoint.
+func (b *providerBackend) signOutURL(issuer string) string {
+	for _, provider := range b.set.Configured() {
+		if client, ok := provider.Client.(interface{ EndSessionURL() string }); ok && provider.Issuer == issuer {
+			return client.EndSessionURL()
+		}
+	}
+	return ""
 }
 
 func (b *providerBackend) get(ctx context.Context, issuer string) (providers.Provider, error) {
@@ -68,7 +81,7 @@ func (b *providerBackend) get(ctx context.Context, issuer string) (providers.Pro
 }
 
 func providerOf(info providers.Info) Provider {
-	return Provider{Issuer: info.Issuer, Name: info.Name, LogoURI: info.LogoURI, Type: info.Type}
+	return Provider{Issuer: info.Issuer, Name: info.Name, LogoURI: info.LogoURI, Type: Kind(info.Type)}
 }
 
 func (b *providerBackend) DefaultIssuer() string {
@@ -91,7 +104,7 @@ func (b *providerBackend) Providers(ctx context.Context) ([]Provider, error) {
 	return out, nil
 }
 
-func (b *providerBackend) StartLogin(ctx context.Context, sess *Session, idpIss, _ string) (LoginStart, error) {
+func (b *providerBackend) StartLogin(ctx context.Context, sess *Session, idpIss string) (LoginStart, error) {
 	provider, err := b.get(ctx, idpIss)
 	if err != nil {
 		return LoginStart{}, err
@@ -112,7 +125,7 @@ func (b *providerBackend) StartLogin(ctx context.Context, sess *Session, idpIss,
 	switch {
 	case strings.HasPrefix(authURL, "authenticator://"):
 		mode = "authenticator"
-	case provider.Type == "oidf":
+	case provider.Type == string(KindOIDF):
 		mode = "decoupled"
 	}
 	p := providerOf(provider.Info)
@@ -133,17 +146,7 @@ func (b *providerBackend) Complete(ctx context.Context, sess *Session, code stri
 		return fmt.Errorf("decode id_token claims: %w", err)
 	}
 	sess.Identity = claims
-	sess.AccessToken = tr.AccessToken
-	sess.RefreshToken = tr.RefreshToken
-	if tr.ExpiresIn > 0 {
-		sess.AccessTokenExpiresAt = b.clock().Add(time.Duration(tr.ExpiresIn) * time.Second)
-	}
 	return nil
-}
-
-// FreshAccessToken returns the stored token; direct providers are not refreshed in S1/S2.
-func (b *providerBackend) FreshAccessToken(_ context.Context, sess *Session) (string, error) {
-	return sess.AccessToken, nil
 }
 
 // entityStatementServer is a federation's relying party, which has an entity statement to serve.

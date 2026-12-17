@@ -178,6 +178,23 @@ func (c *client) verifyIDToken(ctx context.Context, login Login, response *Token
 	return nil
 }
 
+// EndSessionURL returns the URL a browser visits to end the user's session at the provider (OpenID Connect
+// RP-Initiated Logout 1.0 section 2), or "" when the provider announces none. It names the client and no ID token, so
+// the provider asks the user.
+func (c *client) EndSessionURL() string {
+	if c.discoveryDocument.EndSessionEndpoint == "" {
+		return ""
+	}
+	endpoint, err := url.Parse(c.discoveryDocument.EndSessionEndpoint)
+	if err != nil {
+		return ""
+	}
+	query := endpoint.Query()
+	query.Set("client_id", c.cfg.ClientID)
+	endpoint.RawQuery = query.Encode()
+	return endpoint.String()
+}
+
 func (c *client) Issuer() string {
 	return c.discoveryDocument.Issuer
 }

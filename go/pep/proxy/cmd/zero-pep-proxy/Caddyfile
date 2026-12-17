@@ -1,7 +1,8 @@
 # Local Caddy for the zero-pep-proxy forward_auth demo / e2e.
 #   /oauth2/*       → the pep proxy (login, callback, sign_out, and the /oauth2/auth subrequest)
-#   everything else → forward_auth to /oauth2/auth; on 401/403 redirect the browser to
-#                     /oauth2/start?rd=<original-uri>, otherwise reverse_proxy to the upstream app.
+#   everything else → forward_auth to /oauth2/auth; on 401 redirect the browser to
+#                     /oauth2/start?rd=<original-uri>, on 403 show the refusal, otherwise reverse_proxy to the
+#                     upstream app.
 {
 	auto_https off
 }
@@ -23,12 +24,13 @@
 	route {
 		forward_auth {$PEP_UPSTREAM:127.0.0.1:4180} {
 			uri /oauth2/auth
-			copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Groups X-Auth-Request-Identity
+			copy_headers X-Auth-Request-User X-Auth-Request-Email X-Auth-Request-Groups X-Auth-Request-Preferred-Username X-Auth-Request-Profession X-Auth-Request-Organization X-Auth-Request-TI-ID X-Auth-Request-Identity
 
-			# On 401/403 the proxy denies; send the browser to the login start with a return-to. The URI is
+			# On 401 nobody is signed in; send the browser to the login start with a return-to. On 403 the user is
+			# signed in and may not enter: the proxy's answer goes to the browser, as a login would lead back here. The URI is
 			# encoded for the query: left as it is, its own query would add parameters to /oauth2/start.
-			@error status 401 403
-			handle_response @error {
+			@signin status 401
+			handle_response @signin {
 				redir * /oauth2/start?rd={http.request.uri_escaped} 302
 			}
 		}

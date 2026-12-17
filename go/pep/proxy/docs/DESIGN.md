@@ -1,17 +1,16 @@
 # pep/proxy — design & references
 
-`pep/proxy` is an oauth2-proxy-style authentication gateway: it runs the OAuth/OIDC login, keeps the tokens
-server-side, and gates upstream traffic (forward_auth or reverse-proxy). This note records the design of the
-**session + decoupled-login + polling** machinery and the standards / best practices it follows.
+`pep/proxy` is a login gateway after the model of oauth2-proxy: it logs users in at the IDP-Dienst, at the IDPs of the
+TI's OpenID Federation and at plain OpenID providers, decides who may enter, and gates an application behind an edge
+(forward_auth) or as its reverse proxy. This note records the design of the session, the login and the access rules,
+and the standards they follow.
 
-## 1. Token-mediating backend (the "BFF" pattern)
+## 1. Server-side session, no tokens
 
-The browser never holds tokens. `/oauth2/start` creates a **server-side session** (in `kv`) and binds the
-browser to it with an opaque, `HttpOnly` cookie holding only the session id; access/refresh tokens and the
-identity live server-side. This is the **Token-Mediating Backend** profile of:
-
-- **OAuth 2.0 for Browser-Based Applications** — `draft-ietf-oauth-browser-based-apps` (IETF OAuth BCP). The
-  BFF keeps tokens out of JavaScript and mediates them on the backend.
+`/oauth2/start` creates a **server-side session** (in `kv`) and binds the browser to it with an opaque, `HttpOnly`
+cookie holding only a random token. The session keeps the claims of the verified ID token. The access and refresh
+tokens of the provider are dropped once the ID token is verified: the application is handed the identity and never a
+token, so nothing would use them.
 
 The session cookie follows standard cookie hardening:
 
@@ -32,8 +31,39 @@ session, bare `401` otherwise. This is the **external/subrequest authorization**
 
 - nginx `ngx_http_auth_request_module` and **Caddy `forward_auth`** — a reverse proxy calls an auth endpoint
   per request and forwards/denies based on its status.
-- The `X-Auth-Request-User` / `-Email` / `-Groups` (+ our `X-Auth-Request-Identity`) header names follow the
-  **oauth2-proxy** convention so pep is drop-in compatible with existing Caddy/nginx snippets.
+- The `X-Auth-Request-User`, `-Email`, `-Groups` and `-Preferred-Username` header names follow the **oauth2-proxy**
+  convention, so existing Caddy and nginx snippets work; `-Profession` and `-Organization` are the TI's.
+
+### One identity from three kinds of login
+
+Each kind of provider names the same things differently, and only some of them may say them:
+
+| Identity | IDP-Dienst (A_20524-07) | Federation (A_22989-02) | Plain OpenID provider |
+| --- | --- | --- | --- |
+| subject | `sub` | `sub` | `sub` |
+| TI identifier | `idNummer` | `urn:telematik:claims:id` | none |
+| profession | `professionOID` | `urn:telematik:claims:profession` | none |
+| organization (IK) | `organizationIK` | `urn:telematik:claims:organization` | none |
+| address, groups, user name | none | none | `email` with `email_verified: true`, `groups`, `preferred_username` |
+
+The kind comes from the configuration, by the issuer of the verified ID token, and never from the claims: a plain
+provider that sends `professionOID` gives nobody a profession. An issuer that is not configured by itself is an IDP of
+the federation when one is configured, and nobody's otherwise. So a session of a plain provider that was removed from
+the configuration beside a federation is read as one of the federation until it ends.
+
+The TI identifier may be a KVNR, and the full claims hold it. Both go to the application only where the deployment or
+the route asks for them (servers.md rule 20).
+
+### Who may enter
+
+A provider may have an account for everybody, so a login proves who somebody is and not that they may enter. The access
+rules say that, and the server does not start without one. They are asked when the login completes, where nobody whom no
+rule admits gets a session, and again at every request, so a changed rule holds for the sessions that exist. An edge
+that names a list of rules that does not exist, or sends a parameter `/oauth2/auth` does not know, gets 403: it meant to
+restrict.
+
+zaddy's `session_cookie` reads the same snapshot and does not know the rules. It admits whoever got a session, so a
+route of zaddy that needs a narrower rule has to state it itself.
 
 ## 3. Decoupled (cross-device) login + polling
 
@@ -72,7 +102,7 @@ and `state` (RFC 6749 §10.12 / RFC 9700) binds the out-of-band completion to it
 `/oauth2/start` records the login's mode on the session (`login_mode`), and the callback applies its rule
 before it redeems the code:
 
-- **redirect** (plain OIDC, and the PDP backend for providers that are not OIDF): the callback must carry the
+- **redirect** (plain OIDC): the callback must carry the
   cookie of the session its `state` names (RFC 9700 §2.1.1). Without it, the session and its `state` are
   removed and the code is never redeemed, so a victim lured to an authorization URL another browser started
   cannot sign that browser in. A session stored without a mode gets this rule.
@@ -109,8 +139,8 @@ be that provider.
 
 ### Security properties
 
-- `/oauth2/poll` only ever returns `{authenticated, return_to}` to the **cookie holder** — never tokens or
-  identity claims; identity is exposed only via `/oauth2/userinfo` (claims, no raw tokens) to the
+- `/oauth2/poll` only ever returns `{authenticated, return_to}` to the **cookie holder** — never
+  identity claims; identity is exposed only via `/oauth2/userinfo` (claims) to the
   authenticated session.
 - `return_to` is validated as a local path (open-redirect guard) at `/oauth2/start`.
 - `state` is single-use per login session and high-entropy; PKCE (`S256`) binds the code exchange.
@@ -138,7 +168,6 @@ locally on `/oauth2/auth`, no `kv`) plus an in-memory **revoked-session set** sy
 
 ## References
 
-- IETF `draft-ietf-oauth-browser-based-apps` — OAuth 2.0 for Browser-Based Applications (Token-Mediating Backend)
 - RFC 6749 — OAuth 2.0 (auth-code flow, `state` §10.12)
 - RFC 7636 — PKCE
 - RFC 8628 — OAuth 2.0 Device Authorization Grant (QR + polling)

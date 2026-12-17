@@ -5,8 +5,8 @@ the store, without holding the encryption key.
 
 ## Threat model
 
-The session record holds the crown jewels: refresh tokens, the per-session DPoP private key, and the
-identity claims. The kv store (Redis / Postgres) is a separate trust domain from the pep process.
+The session record holds the identity claims, the KVNR of an insured person among them, and the secrets of a login in
+progress. The kv store (Redis / Postgres) is a separate trust domain from the pep process.
 
 | Adversary | Capability |
 | --- | --- |
@@ -20,12 +20,12 @@ Everything below defends **T-storage**. T-host is out of reach of on-host keys a
 
 | # | Risk (what the rogue admin does) | Mitigation | Status |
 | --- | --- | --- | --- |
-| 1 | **Disclosure** — read tokens / DPoP key / identity from a dump | AES-256-GCM on every value in the kv store; keys from a `*_PATH` file, never in the kv | ✅ |
+| 1 | **Disclosure** — read the identities from a dump | AES-256-GCM on every value in the kv store; keys from a `*_PATH` file, never in the kv | ✅ |
 | 2 | **Forgery** — craft a record for a chosen identity / scope | Authenticated encryption (GCM tag): cannot produce a valid record without the key. A plaintext record does not open either | ✅ |
 | 3 | **Substitution** — copy session A's record onto session B's key | The associated data binds version, key ID, purpose and **the kv key**: a record opens only under its own key. Plus a post-decrypt `record.ID == id` assertion | ✅ |
 | 4 | **Session switching** — set your own cookie to a victim's id learned from the kv keys | The cookie carries a random **token**; the kv key is `SHA-256(token)`. The kv holds only hashes — not usable cookies | ✅ |
 | 5 | **Tamper / corruption** | A record that does not open surfaces as the distinct `kv.ErrIntegrity`, logged at error level (alertable), and the user gets an invalid session, not a server error | ✅ |
-| 6 | **Rollback / replay** — restore a stale-but-valid record (pre-logout / pre-refresh) | Partial: durable revocation set (logout survives a record rollback) + refresh-token rotation + short access-token TTL | ⚠️ residual |
+| 6 | **Rollback / replay** — restore a stale-but-valid record (pre-logout) | Partial: durable revocation set (logout survives a record rollback) | ⚠️ residual |
 | 7 | **Deletion** — drop records (forced logout / DoS) | Not preventable at the kv layer — operational (RBAC, backups, audit) | ⚠️ residual |
 | 8 | **Key exposure** (T-host) — read the key file, decrypt everything | Envelope encryption with a KMS/HSM-held KEK; key never on the host | 🔜 seam ready |
 
@@ -96,7 +96,7 @@ record no longer opens.
 ## Residual risks (next tier)
 
 - **#6 Rollback** — GCM does not prevent restoring an older *valid* ciphertext under the same key. Mitigated, not
-  closed, by the durable revocation set + refresh-token rotation + short token TTLs. Full prevention needs an external
+  closed, by the durable revocation set. Full prevention needs an external
   monotonic anchor (versioned/append-only store) the admin cannot also roll back.
 - **#7 Deletion / availability** — a write-capable admin can always delete; this is an operational control
   (least-privilege on the kv, audited access, backups), not a crypto one.

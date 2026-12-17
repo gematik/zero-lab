@@ -22,8 +22,6 @@
 package proxy
 
 import (
-	"bytes"
-	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
@@ -39,38 +37,17 @@ import (
 	"time"
 )
 
-// dpopTestBackend is a Backend that yields a token and forwards DPoP via the real pdpBackend minting.
-type dpopTestBackend struct {
-	fakeBackend
-	pdp *pdpBackend
-}
-
-func (d *dpopTestBackend) FreshAccessToken(_ context.Context, _ *Session) (string, error) {
-	return "test-token", nil
-}
-
-func (d *dpopTestBackend) injectDPoP(out *http.Request, sess *Session, token string) error {
-	return d.pdp.injectDPoP(out, sess, token)
-}
-
 func staticSession(sess *Session) func(*http.Request) (*Session, bool) {
 	return func(*http.Request) (*Session, bool) { return sess, sess != nil }
 }
 
-func TestTheUpstreamShortcutsMakeTheTwoCommonRoutes(t *testing.T) {
-	got, err := RoutesFromConfig(RouteSources{APIUpstream: "http://rs:8080", WebappUpstream: "http://app:8080"})
+func TestTheUpstreamShortcutMakesTheCommonRoute(t *testing.T) {
+	got, err := RoutesFromConfig(RouteSources{WebappUpstream: "http://app:8080"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 {
-		t.Fatalf("len = %d, want 2 (%+v)", len(got), got)
-	}
-	api, web := got[0], got[1]
-	if api.PathPrefix != "/api" || api.Inject != InjectDPoP || !api.StripPrefix || api.Gate != GateSession {
-		t.Errorf("api route = %+v", api)
-	}
-	if web.PathPrefix != "/" || web.Inject != InjectIdentity || web.Gate != GateSnapshot {
-		t.Errorf("webapp route = %+v", web)
+	if len(got) != 1 || got[0].PathPrefix != "/" || got[0].Inject != InjectIdentity || got[0].Gate != GateSnapshot {
+		t.Errorf("routes = %+v", got)
 	}
 }
 
@@ -101,24 +78,10 @@ func TestValidateRoutesRejectsBadInject(t *testing.T) {
 	}
 }
 
-func TestValidateRoutesDPoPRequiresSessionGate(t *testing.T) {
-	if _, err := validateRoutes([]Route{{PathPrefix: "/api", Upstream: "http://rs", Inject: InjectDPoP, Gate: GateSnapshot}}); err == nil {
-		t.Error("dpop route accepted with gate: snapshot")
-	}
-	// dpop defaults to gate: session and is accepted.
-	out, err := validateRoutes([]Route{{PathPrefix: "/api", Upstream: "http://rs", Inject: InjectDPoP}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out[0].Gate != GateSession {
-		t.Errorf("dpop gate defaulted to %q, want session", out[0].Gate)
-	}
-}
-
 func TestLoadRoutesYAML(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "routes.yaml")
-	if err := os.WriteFile(p, []byte("routes:\n  - path_prefix: /api\n    upstream: http://rs:8080\n    inject: dpop\n    gate: session\n    strip_prefix: true\n  - path_prefix: /open\n    upstream: http://x:8080\n    gate: none\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("routes:\n  - path_prefix: /api\n    upstream: http://rs:8080\n    inject: identity\n    gate: session\n    access: [staff]\n    headers: [ti_id]\n    strip_prefix: true\n  - path_prefix: /open\n    upstream: http://x:8080\n    gate: none\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadRoutes(p)
@@ -128,7 +91,7 @@ func TestLoadRoutesYAML(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("len = %d, want 2", len(got))
 	}
-	if got[0].Inject != InjectDPoP || !got[0].StripPrefix || got[0].Gate != GateSession {
+	if got[0].Inject != InjectIdentity || !got[0].StripPrefix || got[0].Gate != GateSession || !slices.Equal(got[0].Access, []string{"staff"}) || !slices.Equal(got[0].Headers, []ExtraHeader{ExtraTIID}) {
 		t.Errorf("api route = %+v", got[0])
 	}
 	if got[1].Gate != GateNone {
@@ -140,7 +103,7 @@ func TestGatewayLongestPrefixMatch(t *testing.T) {
 	gw, err := newGateway([]Route{
 		{PathPrefix: "/", Upstream: "http://app"},
 		{PathPrefix: "/api", Upstream: "http://rs"},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(nil), backend: &fakeBackend{}})
+	}, testDeps(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +118,7 @@ func TestGatewayLongestPrefixMatch(t *testing.T) {
 func TestGatewayUnauthenticatedBranch(t *testing.T) {
 	gw, err := newGateway([]Route{
 		{PathPrefix: "/", Upstream: "http://app:8080", Inject: InjectIdentity, Gate: GateSession},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(nil), backend: &fakeBackend{}})
+	}, testDeps(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,10 +153,10 @@ func TestGatewayIdentityInjection(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	sess := &Session{Identity: map[string]any{"sub": "u-1", "preferred_username": "alice"}}
+	sess := &Session{Identity: map[string]any{"iss": testIssuer, "sub": "u-1", "preferred_username": "alice"}}
 	gw, err := newGateway([]Route{
 		{PathPrefix: "/app", Upstream: upstream.URL, Inject: InjectIdentity, Gate: GateSession, StripPrefix: true},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(sess), backend: &fakeBackend{}})
+	}, testDeps(sess, ExtraIdentity))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +200,11 @@ func TestRFC9700_4_9_TheGatewayForwardsNoneOfItsOwnCookies(t *testing.T) {
 	own := []string{"__Host-ZERO-PEP-SID", "__Host-ZERO-PEP-SID-SNAP"}
 	gw, err := newGateway([]Route{
 		{PathPrefix: "/", Upstream: upstream.URL, Inject: InjectIdentity, Gate: GateSession},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(&Session{Identity: map[string]any{"sub": "u"}}), backend: &fakeBackend{}, ownCookies: own})
+	}, func() gatewayDeps {
+		deps := testDeps(&Session{Identity: map[string]any{"iss": testIssuer, "sub": "u"}})
+		deps.ownCookies = own
+		return deps
+	}())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,6 +245,7 @@ func TestRFC9700_4_9_TheServersGatewayKnowsBothOfItsCookies(t *testing.T) {
 	defer upstream.Close()
 	s, err := New(Config{
 		Backend:     &fakeBackend{identity: map[string]any{"sub": "u1"}},
+		Access:      anyone,
 		Sessions:    newMemorySessions(),
 		Revocations: NewMemoryRevocations(nil),
 		CookieName:  "TEST-SID",
@@ -302,7 +270,9 @@ func TestTLSV001_AnHTTPSUpstreamGoesThroughTheHostsTransportOnly(t *testing.T) {
 	defer upstream.Close()
 	routes := []Route{{PathPrefix: "/public", Upstream: upstream.URL, Gate: GateNone}}
 	deps := func(transport http.RoundTripper) gatewayDeps {
-		return gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(nil), backend: &fakeBackend{}, transport: transport}
+		d := testDeps(nil)
+		d.transport = transport
+		return d
 	}
 
 	if _, err := newGateway(routes, deps(nil)); err == nil || !strings.Contains(err.Error(), "https upstream") {
@@ -338,7 +308,7 @@ func TestGatewayUnprotectedPassthrough(t *testing.T) {
 
 	gw, err := newGateway([]Route{
 		{PathPrefix: "/public", Upstream: upstream.URL, Gate: GateNone},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(nil), backend: &fakeBackend{}})
+	}, testDeps(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,6 +327,7 @@ func TestServerMountsOAuthBeforeGateway(t *testing.T) {
 
 	s, err := New(Config{
 		Backend:     &fakeBackend{identity: map[string]any{"sub": "u1"}},
+		Access:      anyone,
 		Sessions:    newMemorySessions(),
 		Revocations: NewMemoryRevocations(nil),
 		CookieName:  "TEST-SID",
@@ -380,123 +351,38 @@ func TestServerMountsOAuthBeforeGateway(t *testing.T) {
 	}
 }
 
-func TestGatewayScopeGate(t *testing.T) {
-	reached := false
-	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { reached = true }))
-	defer upstream.Close()
-	routes := []Route{{PathPrefix: "/", Upstream: upstream.URL, Inject: InjectIdentity, Gate: GateSession, Scope: "admin"}}
-
-	allowed := &Session{Identity: map[string]any{"sub": "u1", "scope": "read admin"}}
-	gw, err := newGateway(routes, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(allowed), backend: &fakeBackend{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gw.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/x", nil))
-	if !reached {
-		t.Error("required scope present but upstream not reached")
-	}
-
-	reached = false
-	denied := &Session{Identity: map[string]any{"sub": "u1", "scope": "read"}}
-	gw2, _ := newGateway(routes, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(denied), backend: &fakeBackend{}})
-	rec := httptest.NewRecorder()
-	gw2.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/x", nil))
-	if reached {
-		t.Error("upstream reached without the required scope")
-	}
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("status = %d, want 403", rec.Code)
-	}
-}
-
-func TestGatewayDPoPInjection(t *testing.T) {
-	_, jwkJSON, err := newSessionDPoPKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sess := &Session{Identity: map[string]any{"sub": "u1"}, DPoPKeyJWK: jwkJSON}
-
-	var gotAuth, gotProof string
+// snapshotGatewayFor serves one snapshot route to an upstream that records whether it was reached, through a Server,
+// and returns a snapshot cookie of session sid.
+func snapshotGatewayFor(t *testing.T, sid string, revocations Revocations) (http.Handler, *http.Cookie, *bool) {
+	t.Helper()
+	reached := new(bool)
 	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		gotProof = r.Header.Get("DPoP")
+		*reached = r.Header.Get(headerUser) == "u9"
 	}))
-	defer upstream.Close()
-
-	backend := &dpopTestBackend{pdp: &pdpBackend{signer: sessionKeySigner{}}}
-	gw, err := newGateway([]Route{
-		{PathPrefix: "/api", Upstream: upstream.URL, Inject: InjectDPoP, Gate: GateSession, StripPrefix: true},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(sess), backend: backend})
+	t.Cleanup(upstream.Close)
+	cfg := testConfig(&fakeBackend{})
+	cfg.Revocations = revocations
+	cfg.SnapshotKeyPath = writeKeyFile(t, "key")
+	cfg.Routes = []Route{{PathPrefix: "/", Upstream: upstream.URL, Inject: InjectIdentity, Gate: GateSnapshot}}
+	s, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	gw.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/orders", nil))
-
-	if !strings.HasPrefix(gotAuth, "DPoP ") {
-		t.Errorf("Authorization = %q, want DPoP <token>", gotAuth)
+	value, err := s.snap.mint(sid, map[string]any{"iss": testIssuer, "sub": "u9"})
+	if err != nil {
+		t.Fatal(err)
 	}
-	if gotProof == "" {
-		t.Error("DPoP proof header not set")
-	}
+	return s.Handler(), &http.Cookie{Name: s.snapCookie.Name, Value: value}, reached //nolint:gosec // request cookie in a test: only name and value go on the wire
 }
 
 func TestGatewaySnapshotGate(t *testing.T) {
-	key := bytes.Repeat([]byte{3}, 32)
-	snap := &snapshotter{encKey: key, decKeys: [][]byte{key}, ttl: time.Hour, now: time.Now}
-	cookie, err := snap.mint("sid-1", map[string]any{"sub": "u9"})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var gotIdentity string
-	upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		gotIdentity = r.Header.Get("X-Auth-Request-Identity")
-	}))
-	defer upstream.Close()
-
-	gw, err := newGateway([]Route{
-		{PathPrefix: "/", Upstream: upstream.URL, Inject: InjectIdentity, Gate: GateSnapshot},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(nil), backend: &fakeBackend{}, cookieName: "SID", snapshotKeys: [][]byte{key}, revocations: NewMemoryRevocations(nil)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	gw, cookie, reached := snapshotGatewayFor(t, "sid-1", NewMemoryRevocations(nil))
 	req := httptest.NewRequest(http.MethodGet, "/page", nil)
-	req.AddCookie(&http.Cookie{Name: "SID", Value: cookie}) //nolint:gosec // request cookie in a test: only name and value go on the wire
+	req.AddCookie(cookie)
 	gw.ServeHTTP(httptest.NewRecorder(), req)
-
-	if gotIdentity == "" {
-		t.Fatal("snapshot gate: identity not injected")
+	if !*reached {
+		t.Error("a valid snapshot did not reach the upstream with its user")
 	}
-	raw, _ := base64.RawURLEncoding.DecodeString(gotIdentity)
-	var claims map[string]any
-	if err := json.Unmarshal(raw, &claims); err != nil {
-		t.Fatal(err)
-	}
-	if claims["sub"] != "u9" {
-		t.Errorf("identity = %v", claims)
-	}
-}
-
-// snapshotGatewayFor serves one snapshot route to an upstream that records whether it was reached, and returns a
-// snapshot cookie of session sid.
-func snapshotGatewayFor(t *testing.T, sid string, revocations Revocations) (*Gateway, *http.Cookie, *bool) {
-	t.Helper()
-	key := bytes.Repeat([]byte{3}, 32)
-	snap := &snapshotter{encKey: key, decKeys: [][]byte{key}, ttl: time.Hour, now: time.Now}
-	value, err := snap.mint(sid, map[string]any{"sub": "u9"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	reached := new(bool)
-	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { *reached = true }))
-	t.Cleanup(upstream.Close)
-	gw, err := newGateway([]Route{
-		{PathPrefix: "/", Upstream: upstream.URL, Inject: InjectIdentity, Gate: GateSnapshot},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(nil), backend: &fakeBackend{}, cookieName: "SID", snapshotKeys: [][]byte{key}, revocations: revocations})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return gw, &http.Cookie{Name: "SID", Value: value}, reached //nolint:gosec // request cookie in a test: only name and value go on the wire
 }
 
 // A signed-out or rotated session's snapshot stays valid until it expires; the gateway refuses it at once.
@@ -525,12 +411,11 @@ func TestServerRule16_AGatewayRevocationCheckThatFailsDenies(t *testing.T) {
 	}
 }
 
-// Server rule 17: a snapshot route without revocations is refused at start.
-func TestServerRule17_ASnapshotRouteWithoutRevocationsIsRefused(t *testing.T) {
-	_, err := newGateway([]Route{
-		{PathPrefix: "/", Upstream: "http://rs", Inject: InjectIdentity, Gate: GateSnapshot},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(nil), backend: &fakeBackend{}, cookieName: "SID", snapshotKeys: [][]byte{bytes.Repeat([]byte{3}, 32)}})
-	if err == nil || !strings.Contains(err.Error(), "revocations") {
-		t.Fatalf("err = %v", err)
+// testDeps are the gateway's with sess as the session of every request.
+func testDeps(sess *Session, extra ...ExtraHeader) gatewayDeps {
+	return gatewayDeps{
+		currentSession: staticSession(sess), kind: (&fakeBackend{}).Kind, access: anyone, extraHeaders: extra,
+		denied: func(w http.ResponseWriter) { w.WriteHeader(http.StatusForbidden) },
+		log:    slog.New(slog.DiscardHandler),
 	}
 }

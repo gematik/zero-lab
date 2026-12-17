@@ -1,0 +1,31 @@
+# access.yaml: who may enter. zero-pep-proxy loads it from PEP_ACCESS_PATH (default ./access.yaml) and does not
+# start without it.
+#
+# Each name holds a list of rules, and one matching rule admits. Within a rule every field has to match, and of the
+# values of a field one is enough. A route (access: [practice]) or an edge (/oauth2/auth?access=practice) names the
+# lists it takes; without a name every list counts. The rules are asked at the login and at every request.
+#
+#   kind           idpd (IDP-Dienst), oidf (OpenID Federation) or oidc (a plain provider); required
+#   issuer         the provider; required for oidc, and beside subject
+#   any: true      every login of the kind and issuer, instead of the conditions below
+#   subject        sub
+#   ti_id          idpd, oidf: Telematik-ID or KVNR
+#   profession     idpd, oidf: OID of the role (gemSpec_OID)
+#   organization   idpd, oidf: IK number of the insurer
+#   email, email_domain, group    oidc; an address counts only with email_verified: true
+access:
+  practice:
+    - kind: idpd
+      profession:
+        - 1.2.276.0.76.4.50 # medical practice (SMC-B)
+        - 1.2.276.0.76.4.30 # physician (HBA)
+  insured:
+    - kind: oidf
+      profession: [1.2.276.0.76.4.49]
+  staff:
+    - kind: oidc
+      issuer: https://login.example.org
+      email_domain: [example.org]
+    - kind: oidc
+      issuer: https://login.example.org
+      group: [contractors]
