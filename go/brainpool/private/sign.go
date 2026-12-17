@@ -19,7 +19,7 @@
 // For additional notes and disclaimer from gematik and in case of changes by gematik,
 // find details in the "Readme" file.
 
-package brainpool
+package private
 
 import (
 	"crypto/ecdsa"
@@ -29,6 +29,7 @@ import (
 	"io"
 	"math/big"
 
+	"github.com/gematik/zero-lab/go/brainpool"
 	"github.com/gematik/zero-lab/go/brainpool/internal/bp256"
 )
 
@@ -71,7 +72,7 @@ func ECDH(priv *ecdsa.PrivateKey, pub *ecdsa.PublicKey) ([]byte, error) {
 	if priv == nil || priv.Curve == nil || priv.D == nil {
 		return nil, errors.New("brainpool: nil private key")
 	}
-	if err := ValidatePublicKey(pub); err != nil {
+	if err := brainpool.ValidatePublicKey(pub); err != nil {
 		return nil, err
 	}
 	if pub.Curve.Params().Name != priv.Curve.Params().Name {
@@ -106,6 +107,26 @@ func GenerateKey(curve elliptic.Curve, rng io.Reader) (*ecdsa.PrivateKey, error)
 		return nil, err
 	}
 	return &ecdsa.PrivateKey{Curve: curve, X: x, Y: y, D: d}, nil
+}
+
+// isBrainpoolCurve recognises a curve by the name in its parameters, as the
+// root package's curve table does.
+func isBrainpoolCurve(curve elliptic.Curve) bool {
+	name := curve.Params().Name
+	for _, c := range []elliptic.Curve{brainpool.P256r1(), brainpool.P384r1(), brainpool.P512r1()} {
+		if c.Params().Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// hasConstantTimeCore reports whether curve's secret-scalar operations run in
+// internal/bp256 rather than on the generic big.Int path. Only
+// brainpoolP256r1 has the core: it is the curve gematik issues software-held
+// keys on, the others occur in certificates only.
+func hasConstantTimeCore(curve elliptic.Curve) bool {
+	return curve.Params().Name == brainpool.P256r1().Params().Name
 }
 
 // derivePublicKey returns d·G, in the constant-time core where there is one.

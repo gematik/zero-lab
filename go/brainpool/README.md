@@ -7,6 +7,32 @@ cannot perform for these curves, a self-contained JOSE layer (JWS/JWE/JWK), and 
 **constant-time, formally-verified core for brainpoolP256r1** covering the
 secret-scalar operations (ECDSA signing and ECDH).
 
+## Two packages, two audits
+
+Public data and private keys are in separate packages, so that a program that
+only verifies builds no code that handles a secret:
+
+| Package | Holds | Imports |
+|---------|-------|---------|
+| `brainpool` (root) | the curves, `ParseCertificate`, `ParseCertificatePEM`, `ValidatePublicKey`, `MarshalPKIXPublicKey` | standard library, `golang.org/x/crypto/cryptobyte` |
+| `brainpool/private` | `SignFunc`, `SignFuncPrivateKey`, `ECDH`, `GenerateKey`, `ParsePrivateKeyPEM`, `ParsePKCS8PrivateKey`, `ParseECPrivateKey` | the root, `internal/bp256` |
+| `brainpool/josebp` | JWS, JWE, JWK | both |
+
+What each kind of program builds from this module, in lines of Go without tests
+and without the `doc.go` files:
+
+| Program | Reads | Lines |
+|---------|-------|-------|
+| verifies only (`go/tipki`, and what builds on it) | the root: `curves.go` 253, `x509.go` 235 | 488 |
+| signs, agrees on a key, or reads a private key | the root, and `private`: `keys.go` 133, `sign.go` 167 | 788 |
+| | `internal/bp256`, written by hand | 765 |
+| | `internal/bp256/fiat`, written by hand: `ct.go`, `element.go`, `scalar.go` | 284 |
+| | `internal/bp256/fiat`, generated: `*_fiat64.go`, `*_invert.go` | 3637 |
+
+The root's test `TestAVerifierBuildsNoPrivateKeyCode` fails when the root
+compiles `private` or anything under `internal`; `go/tipki` has the same test
+for its packages.
+
 ## Security posture
 
 The security-critical design follows the principle that **only operations on a
@@ -19,7 +45,8 @@ do not. Accordingly:
 | **ECDH** (brainpoolP256r1) | key *d* | Constant-time core (`internal/bp256`) |
 | Public key from private key (parsing, `GenerateKey`) (brainpoolP256r1) | key *d* | Constant-time core (`internal/bp256`) |
 | ECDSA **verify** | none (public) | Standard library `crypto/ecdsa.Verify` |
-| Certificate / key parsing | none (public) | `crypto/x509` for the certificate body, this package for the Brainpool key (`x509.go`, `keys.go`) |
+| Certificate and public-key parsing | none (public) | `crypto/x509` for the certificate body, the root package for the Brainpool key (`x509.go`) |
+| Private-key parsing (SEC 1, PKCS#8) | key *d* | `private/keys.go`; the public point is recomputed from *d* as in the row above |
 | brainpoolP384r1 / P512r1 sign/verify/ECDH | — | Standard library `crypto/ecdsa` over `elliptic.Curve` |
 
 ### Why a constant-time core for brainpoolP256r1
@@ -156,23 +183,27 @@ OID = 1.3.36.3.3.2.8.1.1.7  (brainpoolP256r1)
 ## Package layout
 
 ```
-brainpool/                 Curves, certificate/key parsing, SignFunc, ECDH, GenerateKey
+brainpool/                 Public data: curves, certificate parsing, public-key validation
+  private/                 Private keys: SignFunc, ECDH, GenerateKey, key parsing
   josebp/                  JOSE: JWS/JWE/JWK over Brainpool
   internal/bp256/          Constant-time brainpoolP256r1 core (Sign, ECDH, PublicKey)
     fiat/                  Generated arithmetic mod p and mod n (Fiat Cryptography)
   testdata/wycheproof/     Vendored Wycheproof vectors
 ```
 
-`doc.go` has the constant-time posture table and a file index.
+The root's `doc.go` has a file index and says what an audit reads; `private/doc.go` has
+the constant-time posture table.
 
 - **Root:** `curves.go` (P256r1/P384r1/P512r1 as an isomorphism onto the twisted t1 curves
   over the deprecated big.Int `crypto/elliptic` path; the `curves` table is the only place
   a curve is identified by name or OID), `x509.go` (`ParseCertificate` swaps the SPKI
   algorithm OID for an unassigned one of the same length so `crypto/x509` parses
   everything and leaves the key nil, then decodes the Brainpool key and restores the
-  `Raw*` slices; `ValidatePublicKey`; `MarshalPKIXPublicKey`), `keys.go` (SEC1/PKCS#8
-  keys, public point recomputed from d), `sign.go` (`SignFunc`, `SignFuncPrivateKey`,
-  `ECDH`, `GenerateKey`: the only callers of `internal/bp256`).
+  `Raw*` slices; `ValidatePublicKey`; `MarshalPKIXPublicKey`). `CurveFromOID` is
+  exported for `private`, which would otherwise repeat the table.
+- **private:** `keys.go` (SEC1/PKCS#8 keys, public point recomputed from d), `sign.go`
+  (`SignFunc`, `SignFuncPrivateKey`, `ECDH`, `GenerateKey`: the only callers of
+  `internal/bp256`; `hasConstantTimeCore` decides which curve has the core).
 - **internal/bp256:** the constant-time brainpoolP256r1 core: `Sign` (RFC 6979, low-s),
   `ECDH`, `PublicKey`, all on fixed-width bytes. `point.go` is RCB complete addition and
   a Montgomery ladder; `scalar.go` and `ecdsa.go` the mod-n arithmetic; `fiat/` the
@@ -187,9 +218,12 @@ The module is active: `go/tipki`'s trust path parses and verifies through it (de
 of 2026-11-02). The repository's rules apply ([docs](../../docs/README.md)); in addition:
 
 - A secret scalar on brainpoolP256r1 never goes through `elliptic.Curve` methods:
-  signing, ECDH and public-key derivation route through `hasConstantTimeCore` to
-  `internal/bp256`. Verification and parsing are public data and use the standard
-  library.
+  signing, ECDH and public-key derivation are in `private` and route through
+  `hasConstantTimeCore` to `internal/bp256`. Verification and certificate parsing are
+  public data, are in the root and use the standard library.
+- The root package takes no private key and imports neither `private` nor `internal/...`;
+  what takes one goes to `private`. `TestAVerifierBuildsNoPrivateKeyCode` holds the root
+  to that.
 - Every key that arrives from outside (certificate, JWK, ECDH peer) passes
   `ValidatePublicKey` before any arithmetic.
 - Exported only if a consumer calls it (in this repository: `idpd`, and `josebp`
@@ -202,6 +236,7 @@ of 2026-11-02). The repository's rules apply ([docs](../../docs/README.md)); in 
 go build ./... && go vet ./... && go test ./...
 go test -tags openssl_cross ./...        # cross-checks against the openssl CLI (skips if absent)
 go test -run x -fuzz FuzzParseCertificate -fuzztime 30s
+(cd private && go test -run x -fuzz FuzzParseECPrivateKey -fuzztime 30s)
 cd .. && just golangci                    # golangci-lint with the workspace configuration
 cd internal/bp256/fiat && go run generate.go -field p   # regenerate; needs the docker image from PROVENANCE.md
 ```

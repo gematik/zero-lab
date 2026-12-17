@@ -19,7 +19,7 @@
 // For additional notes and disclaimer from gematik and in case of changes by gematik,
 // find details in the "Readme" file.
 
-package brainpool
+package private
 
 import (
 	"crypto/ecdsa"
@@ -31,7 +31,12 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+
+	"github.com/gematik/zero-lab/go/brainpool"
 )
+
+// id-ecPublicKey (RFC 5480 §2.1.1), which a PKCS#8 key on a named curve carries.
+var oidECPublicKey = asn1.ObjectIdentifier{1, 2, 840, 10045, 2, 1}
 
 // ParsePrivateKeyPEM parses a PKCS#8 ("PRIVATE KEY") or SEC 1 ("EC PRIVATE
 // KEY") PEM block holding an ECDSA key.
@@ -75,7 +80,7 @@ func ParseECPrivateKey(der []byte) (*ecdsa.PrivateKey, error) {
 	if key.Version != 1 {
 		return nil, fmt.Errorf("brainpool: unknown EC private key version %d", key.Version)
 	}
-	curve, ok := curveFromOID(key.NamedCurve)
+	curve, ok := brainpool.CurveFromOID(key.NamedCurve)
 	if !ok {
 		return x509.ParseECPrivateKey(der)
 	}
@@ -100,7 +105,7 @@ func ParsePKCS8PrivateKey(der []byte) (any, error) {
 	if _, err := asn1.Unmarshal(info.Algorithm.Parameters.FullBytes, &curveOID); err != nil {
 		return nil, fmt.Errorf("brainpool: parse PKCS#8 curve OID: %w", err)
 	}
-	curve, ok := curveFromOID(curveOID)
+	curve, ok := brainpool.CurveFromOID(curveOID)
 	if !ok {
 		return x509.ParsePKCS8PrivateKey(der)
 	}

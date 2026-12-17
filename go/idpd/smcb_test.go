@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/gematik/zero-lab/go/brainpool"
+	"github.com/gematik/zero-lab/go/brainpool/private"
 	"github.com/gematik/zero-lab/go/idpd"
 	"github.com/gematik/zero-lab/go/openid"
 	"github.com/gematik/zero-lab/go/pkcs12"
@@ -266,7 +267,7 @@ func loadSMCBAuthIdentity(path, password string) (*ecdsa.PrivateKey, *x509.Certi
 	// Parse every private key (Brainpool-aware).
 	var keys []*ecdsa.PrivateKey
 	for _, kb := range bags.PrivateKeys {
-		raw, err := brainpool.ParsePKCS8PrivateKey(kb.Raw)
+		raw, err := private.ParsePKCS8PrivateKey(kb.Raw)
 		if err != nil {
 			continue
 		}

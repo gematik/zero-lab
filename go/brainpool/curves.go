@@ -29,22 +29,21 @@ import (
 )
 
 // curves is the one place a Brainpool curve is identified: by the name in
-// its CurveParams, by the OID X.509 uses for it (RFC 5639 §4.1), and by
-// whether its secret-scalar operations have a constant-time implementation.
-// Only brainpoolP256r1 has one — it is the curve gematik issues software-held
-// keys on; the others occur in certificates only.
+// its CurveParams and by the OID X.509 uses for it (RFC 5639 §4.1).
 var curves = []struct {
-	name         string
-	oid          asn1.ObjectIdentifier
-	curve        func() elliptic.Curve
-	constantTime bool
+	name  string
+	oid   asn1.ObjectIdentifier
+	curve func() elliptic.Curve
 }{
-	{"brainpoolP256r1", asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 7}, P256r1, true},
-	{"brainpoolP384r1", asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 11}, P384r1, false},
-	{"brainpoolP512r1", asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 13}, P512r1, false},
+	{"brainpoolP256r1", asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 7}, P256r1},
+	{"brainpoolP384r1", asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 11}, P384r1},
+	{"brainpoolP512r1", asn1.ObjectIdentifier{1, 3, 36, 3, 3, 2, 8, 1, 1, 13}, P512r1},
 }
 
-func curveFromOID(oid asn1.ObjectIdentifier) (elliptic.Curve, bool) {
+// CurveFromOID returns the Brainpool curve that oid names in an X.509
+// AlgorithmIdentifier or in a SEC 1 private key (RFC 5639 §4.1), and false
+// for any other OID.
+func CurveFromOID(oid asn1.ObjectIdentifier) (elliptic.Curve, bool) {
 	for _, c := range curves {
 		if c.oid.Equal(oid) {
 			return c.curve(), true
@@ -65,17 +64,6 @@ func oidForCurve(curve elliptic.Curve) (asn1.ObjectIdentifier, bool) {
 func isBrainpoolCurve(curve elliptic.Curve) bool {
 	_, ok := oidForCurve(curve)
 	return ok
-}
-
-// hasConstantTimeCore reports whether curve's secret-scalar operations run in
-// internal/bp256 rather than on the generic big.Int path.
-func hasConstantTimeCore(curve elliptic.Curve) bool {
-	for _, c := range curves {
-		if c.name == curve.Params().Name {
-			return c.constantTime
-		}
-	}
-	return false
 }
 
 var (

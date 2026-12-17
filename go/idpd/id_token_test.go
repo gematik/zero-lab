@@ -36,6 +36,7 @@ import (
 
 	"github.com/gematik/zero-lab/go/brainpool"
 	"github.com/gematik/zero-lab/go/brainpool/josebp"
+	"github.com/gematik/zero-lab/go/brainpool/private"
 	"github.com/gematik/zero-lab/go/openid"
 )
 
@@ -103,7 +104,7 @@ func TestDecryptTokenRefusesAPlaintextThatIsNoNJWT(t *testing.T) {
 
 func newBrainpoolKey(t *testing.T) *ecdsa.PrivateKey {
 	t.Helper()
-	key, err := brainpool.GenerateKey(brainpool.P256r1(), rand.Reader)
+	key, err := private.GenerateKey(brainpool.P256r1(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func signIDToken(t *testing.T, key *ecdsa.PrivateKey, alg string, claims map[str
 	for name, value := range claims {
 		builder.Claim(name, value)
 	}
-	signed, err := builder.Sign(sha256.New(), brainpool.SignFuncPrivateKey(key))
+	signed, err := builder.Sign(sha256.New(), private.SignFuncPrivateKey(key))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +196,7 @@ func TestCheckIDTokenRefusesAnyAlgorithmButBP256R1(t *testing.T) {
 func TestCheckIDTokenRefusesATokenWithoutAlg(t *testing.T) {
 	key := newBrainpoolKey(t)
 	builder := josebp.NewJWTBuilder().Claim("iss", "i")
-	signed, err := builder.Sign(sha256.New(), brainpool.SignFuncPrivateKey(key))
+	signed, err := builder.Sign(sha256.New(), private.SignFuncPrivateKey(key))
 	if err != nil {
 		t.Fatal(err)
 	}
