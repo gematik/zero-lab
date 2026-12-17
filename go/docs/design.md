@@ -10,9 +10,9 @@ Go keeps servers and relying parties, their libraries and the ePA client
 ([architecture](../../docs/architecture.md#roles-of-the-languages)).
 
 ```text
- commands   cmd/zero-pdp  cmd/zero-pep-proxy  cmd/zero-epa  zero-caddy
+ commands   cmd/zero-pep-proxy  cmd/zero-epa  zero-caddy
               │  flags, env, files, secrets (*_PATH), logger, servers, signals
- servers    pdp/authzserver  pep/proxy  epa/vau                     (http.Handler)
+ servers    pep/proxy  epa/vau                     (http.Handler)
               │
  libraries  oauth  oidf  idpd  dpop  nonce  kv  tipki  egress  brainpool  pkcs12  (no ambient I/O)
  test       oidftest  (a test federation: master and IDP; test code only)
@@ -93,7 +93,7 @@ result codes of a shared specification, as the spec's table lists (`spec/pkcs12`
 - Requirement-named tests: `func TestP12_036…`, or the subtest name
   `t.Run("P12-036 …")`; the implementing code cites the requirement in a comment.
 - Gated tests skip loudly without their variable:
-  `t.Skipf("set ZERO_PDP_E2E_URL to run: <what this proves>")`; the suites are in
+  `t.Skipf("set OIDF_FEDMASTER_URL to run: <what this proves>")`; the suites are in
   [development.md](./development.md#gated-tests).
 
 ## 6. Verification and tooling
@@ -181,8 +181,7 @@ The [server rules](../../docs/design/servers.md), in Go terms:
     `httpguard.AppendForwarded`.
   - Rate limits (rules 2 and 3) counted by `httpguard.Limiter`, per client address or
     identity, over the shared store the server implements on `kv`.
-  - `encoding/json/v2` only; no module imports `encoding/json`, except `go/pdp`, which
-    zeta-pdp-go replaces and which is frozen on v1 (decision-19). Its defaults refuse a
+  - `encoding/json/v2` only; no module imports `encoding/json` (decision-19). Its defaults refuse a
     member named twice and invalid UTF-8, and match names exactly, where v1 keeps the last
     duplicate, replaces bad UTF-8 and folds case. `json.RejectUnknownMembers(true)` where
     the format is ours; someone else's format (OAuth, OIDC, JOSE, gematik APIs) ignores
@@ -233,7 +232,7 @@ The [server rules](../../docs/design/servers.md), in Go terms:
   - Plain http only for self-verifying data: a request whose context carries `egress.SelfVerifying` (OCSP,
     CRLs, the TSL of A_21175). Libraries take the marker as a function (`fetch.WithSelfVerifying`,
     `idpd.WithSelfVerifying`), so neither imports the other.
-  - Peers of the deployment (an upstream behind the gateway, the PDP) take `egress.NewTransport`: the same
+  - Peers of the deployment (an upstream behind the gateway, an authorization server) take `egress.NewTransport`: the same
     verification, no egress rule and no forward proxy.
   - Allowlist, limits and response checks: the hosts come from the configuration and the trust chains
     (oidf's admission by the master's IdP list, tipki/fetch's fixed hosts), redirects are refused where a

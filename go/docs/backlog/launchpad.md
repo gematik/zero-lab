@@ -145,7 +145,7 @@ no identity by itself.
 - Server/UI: Echo + `middleware.Recover()` + embedded templates/static — pattern from
   `epa/cmd/zero-epa/cmd/proxy.go:53` and `epa/portal/portal.go` (`//go:embed`, `template.ParseFS`, `fs.Sub`).
 - Docker: `epa/cmd/zero-epa/Dockerfile` (golang:1.26 → scratch, CGO_ENABLED=0, non-root).
-- Session-store-with-hashed-single-use-secret shape: `pdp/authzserver/session_store_kv.go`.
+- Session-store-with-hashed-single-use-secret shape: `pdp/authzserver/session_store_kv.go`, in the tag `go/pdp/v0.24.0`.
 
 ## New module layout — `launchpad/`
 
@@ -229,7 +229,7 @@ side and makes the Launchpad unable to widen what the card attests to.
 - **Git**: start on a fresh branch off `main` (e.g. `feat/launchpad`) before any changes — do not commit to `main`.
 - `go.work`: add `./launchpad` to `use (...)`.
 - `launchpad/go.mod`: `go 1.26.x`; require sibling `idpd`, `oauth`, `kv` + `echo/v4`, `cobra`, `viper`,
-  `ksuid`, `golang.org/x/oauth2`, `github.com/pkg/browser` (versions matching `pdp/go.mod`). Run `go mod tidy` in the module.
+  `ksuid`, `golang.org/x/oauth2`, `github.com/pkg/browser` (versions matching `epa/go.mod`). Run `go mod tidy` in the module.
 - **`Dockerfile`** (`launchpad/cmd/zero-launchpad/Dockerfile`): copy `epa/cmd/zero-epa/Dockerfile` verbatim,
   swap `epa`→`launchpad` paths and the `-X …/launchpad.Version` ldflag; `CMD ["/app/zero-launchpad","serve"]`.
 - **`Justfile`** (root): add these targets, copied from the `*-epa` recipes:

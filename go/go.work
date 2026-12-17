@@ -19,7 +19,6 @@ use (
 	./oidftest
 	./openid
 	./otlp
-	./pdp
 	./pep
 	./pep/proxy
 	./pkcs12

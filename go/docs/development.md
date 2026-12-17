@@ -43,16 +43,16 @@ $EDITOR brainpool/parser.go
 # Build / test / run — the change is already in effect via go.work
 go build ./...
 (cd brainpool && go test ./...)
-go run ./pdp/cmd/zero-pdp version
+go run ./pep/proxy/cmd/zero-pep-proxy --help
 
 # Build a stamped binary locally (version from the module's git tag)
-go build -o dist/ ./epa/cmd/zero-epa ./pdp/cmd/zero-pdp   # commands into ./dist/
+go build -o dist/ ./epa/cmd/zero-epa ./pep/proxy/cmd/zero-pep-proxy   # commands into ./dist/
 ```
 
 Confirm the workspace is wiring local source:
 
 ```console
-(cd pdp && go list -m -f '{{.Path}} => {{.Dir}}' github.com/gematik/zero-lab/go/brainpool)
+(cd idpd && go list -m -f '{{.Path}} => {{.Dir}}' github.com/gematik/zero-lab/go/brainpool)
 # => …/zero-lab/go/brainpool   (a local directory = go.work resolving it locally)
 ```
 
@@ -63,8 +63,8 @@ has the architecture). Go keeps the servers and relying parties, and the ePA cli
 
 | Status | Modules | Notes |
 | --- | --- | --- |
-| Active | `pdp`, `pep`, `pep/proxy`, `zaddy`, `kv`, `nonce`, `dpop`, `openid`, `oidf`, `idpd`, `epa`, `metsubushi`, `tipki`, `bpx509`, `brainpool`, `pkcs12`, `hcsl` | `pkcs12` is held to the same specification as Rust's `ti-pkcs12` (`spec/pkcs12`); `idpd` serves the servers' relying-party role only; `epa` gets its SMC-B identity, the IDP-Dienst flow and the VAU certificate checks from the Rust `ti` (below) |
-| Archived | `gempki` (`go/gempki/v0.23.1`), `ti` (`go/ti/v0.23.4`), `kon` (`go/kon/v0.21.4`), `asl` (`go/asl/v0.0.2`), `libzero` (`go/libzero/v0.1.0`) | removed from the workspace; the tag keeps each `go get`-able; `ti-pki`, the Rust `ti` and `ti-connector-client` replace the first three |
+| Active | `pep`, `pep/proxy`, `zaddy`, `kv`, `nonce`, `dpop`, `openid`, `oidf`, `idpd`, `epa`, `metsubushi`, `tipki`, `bpx509`, `brainpool`, `pkcs12`, `hcsl` | `pkcs12` is held to the same specification as Rust's `ti-pkcs12` (`spec/pkcs12`); `idpd` serves the servers' relying-party role only; `epa` gets its SMC-B identity, the IDP-Dienst flow and the VAU certificate checks from the Rust `ti` (below) |
+| Archived | `gempki` (`go/gempki/v0.23.1`), `ti` (`go/ti/v0.23.4`), `kon` (`go/kon/v0.21.4`), `asl` (`go/asl/v0.0.2`), `libzero` (`go/libzero/v0.1.0`), `pdp` (`go/pdp/v0.24.0`) | removed from the workspace; the tag keeps each `go get`-able; `ti-pki`, the Rust `ti` and `ti-connector-client` replace the first three, zeta-authserver replaces `pdp` |
 
 ## Known compromises
 
@@ -124,15 +124,13 @@ and the release PR records the runs; the rules are in
 
 | Suite | Run with | Needs | Proves | Required for |
 |---|---|---|---|---|
-| PDP end to end | `just pdp-e2e-serve` then `just pdp-e2e` | `ZERO_PDP_E2E_URL` (and the client variables in `docs/e2e.md`) | the authorization server over HTTP: metadata, JWKS, nonce, entity statement, OAuth error shapes, `client_credentials`, and the flows up to the IdP's pushed authorization request (`docs/e2e.md`) | `pdp`, `bff` |
-| PDP HITL | `just pdp-e2e-hitl URL` | `ZERO_PDP_E2E_URL`, `ZERO_PDP_E2E_HITL=1`, a person | a full login with a real OpenID provider | `pdp` |
 | idpd IDP certificates (HITL) | `just idpd-trust-test` | `IDPD_TRUST_BUNDLE_PATH`, a route to the reference IDP and its OCSP responder | both real IDP certificates pass `idpd-sig` with live OCSP (IDPV-005) | idpd |
 | idpd trust download (HITL) | `just idpd-trust-fetch-test` | a route to gematik's TSL and CRL hosts, the reference IDP and its OCSP responder | the material downloads and verifies, and both real IDP certificates pass with live OCSP (IDPV-007) | idpd |
 | idpd SMC-B | `just idpd-smcb-test` | `IDPD_*`, an SMC-B identity (`IDPD_SMCB_P12`), a route to gematik's hosts; `IDPD_TRUST_BUNDLE_PATH` replaces the download with a bundle from `ti pki trust export` | authentication at the gematik IDP-Dienst with an SMC-B | `idpd` |
 | ePA connect | `just epa-connect-test` | `EPA_*`, the Rust `ti` (`EPA_TI_BIN`), an SMC-B identity, a route to gematik's TSL hosts | VAU, authorization, record status and consent at both providers, over TLS verified under the `ti` profile | `epa` |
 | ePA entitlement | `just epa-entitle-test` | as ePA connect, plus `VSDM_HMAC_KEY` / `VSDM_HMAC_KID` | entitlement with a VSDM proof | `epa` |
 | OpenID Federation | `just oidf-test` | `OIDF_FEDMASTER_URL` | entity statements and trust chains against a live federation master | `oidf`, `pep` |
-| kv on Postgres | `just kv-postgres-test`; against a database of one's own: `TEST_DATABASE_URL=… go test ./kv/postgres` (a URL with `sslmode=disable` stands for the acceptance of plaintext), and `TEST_DATABASE_TLS_URL`, `TEST_DATABASE_TLS_DIR` for one with TLS | a Postgres database whose role may create databases and roles (the tests of the schema make their own) | the contract of a backend (`kv/kvtest`); the schema steps: applied once by many migrators, a database of before the steps adopted, `Open` with a role that may not change the schema, the version check, contract steps only when asked; a sealed store over it; the connection (rule 29): TLS with the certificate's CA and name verified, plaintext only when accepted, a client certificate | `kv`, `kv/postgres`, `pdp`, `pep`, `bff` |
+| kv on Postgres | `just kv-postgres-test`; against a database of one's own: `TEST_DATABASE_URL=… go test ./kv/postgres` (a URL with `sslmode=disable` stands for the acceptance of plaintext), and `TEST_DATABASE_TLS_URL`, `TEST_DATABASE_TLS_DIR` for one with TLS | a Postgres database whose role may create databases and roles (the tests of the schema make their own) | the contract of a backend (`kv/kvtest`); the schema steps: applied once by many migrators, a database of before the steps adopted, `Open` with a role that may not change the schema, the version check, contract steps only when asked; a sealed store over it; the connection (rule 29): TLS with the certificate's CA and name verified, plaintext only when accepted, a client certificate | `kv`, `kv/postgres`, `pep/proxy` |
 | kv on MariaDB | `just kv-mariadb-test`; against a database of one's own: `TEST_MARIADB_DSN` (the address), `TEST_MARIADB_USER`, `TEST_MARIADB_PASSWORD`, `TEST_MARIADB_PLAINTEXT_ACCEPTED=true` for one without TLS, `TEST_MARIADB_TLS_DSN` and `TEST_MARIADB_TLS_DIR` for one with, and `TEST_MARIADB_GALERA_DSNS` for the nodes of a cluster | Docker | the contract of a backend (`kv/kvtest`) and the schema steps against the oldest and the newest maintained LTS release (10.11, 12.3); the same contract with every call through another writing node of a Galera cluster of three; a value written through one node found through another | `kv/mariadb` |
 | kv with several pods | `just kv-e2e-test`; against databases of one's own: the variables of the two rows above, and `go test ./kv/postgres ./kv/mariadb -run Pods` | Docker | what a deployment of several replicas does to one database (the suites of `kv/kvtest` that take pods), on Postgres, MariaDB and through the writing nodes of a Galera cluster: pods as processes that start together on an empty database, with a migration job and without; a migration to the next release while the pods serve, with restarts, mixed releases, the contract step and the refusal after it; sealing in both classes; unsealed records of before; a change of keys by the guide's procedure with a keyring and a keychain; sealed events across it; revocations to followers in other pods, with restarts and beyond the retention; logins of one user through several pods | `kv`, `kv/postgres`, `kv/mariadb` |
 | go/otlp against a collector | `just otlp-collector-test` | Docker | OpenTelemetry's collector (contrib, pinned by digest) receives a span, a log record with its `eventName` and a counter over OTLP/HTTP JSON and writes them to a file the test reads | `otlp` |
@@ -175,12 +173,11 @@ tag. Unchanged modules keep their existing tag.
 the module build info:
 
 ```console
-go install github.com/gematik/zero-lab/go/pdp/cmd/zero-pdp@v0.22.2
-zero-pdp version  # -> "Zero Policy Decision Point v0.22.2"
+go install github.com/gematik/zero-lab/go/epa/cmd/zero-epa@v0.20.3
 ```
 
-The `@` takes the bare semver (`v0.22.2`); Go maps the module's `go/pdp` subdirectory to the
-`go/pdp/v0.22.2` tag automatically.
+The `@` takes the bare semver (`v0.20.3`); Go maps the module's `go/epa` subdirectory to the
+`go/epa/v0.20.3` tag automatically.
 
 If `proxy.golang.org` returns "unknown revision"/404 right after tagging (it negatively
 caches a version that didn't exist yet), fetch directly:
@@ -203,7 +200,7 @@ via `--build-arg VERSION`:
 
 ```console
 just docker-build epa      # spilikin/zero-epa:<git-describe>            (+ :latest)
-just docker-build pdp
+just docker-build pep
 just docker-build caddy    # spilikin/zero-caddy:2.11.9-zero.1 (Caddy version, our revision)
 just docker-push epa       # build + push
 ```

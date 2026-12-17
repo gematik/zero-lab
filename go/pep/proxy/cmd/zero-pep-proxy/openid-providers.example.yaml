@@ -1,6 +1,5 @@
 # openid-providers.yaml — the identity providers, run in parallel. pep loads it from
-# PEP_OPENID_PROVIDERS_PATH (default ./openid-providers.yaml). The same flat format is what pdp references by
-# path, so copy this to openid-providers.yaml and fill it in.
+# PEP_OPENID_PROVIDERS_PATH (default ./openid-providers.yaml). Copy this to openid-providers.yaml and fill it in.
 #
 # Each entry is the provider's own package config type: openid.Config, idpd.ClientConfig,
 # oidf.FileConfig. ${VAR} placeholders expand from the environment / a .env in the workdir.

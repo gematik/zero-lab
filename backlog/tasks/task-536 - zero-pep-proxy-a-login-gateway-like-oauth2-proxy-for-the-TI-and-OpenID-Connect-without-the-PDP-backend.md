@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T13:57:00Z'
+updated_date: '2026-12-17T09:05:00Z'
 labels:
   - go
   - pep
@@ -51,3 +52,9 @@ Before the code, for the maintainer's decision:
 3. Token injection: the dpop routes and the per-session key have no user left without the PDP backend. Proposed: they go too, and a client of a ZETA authorization server is not part of this.
 4. Order: the PDP backend goes first, as TASK-535 waits for it; then the rules; then the documents.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-17 (TASK-535): the PDP backend has no end-to-end setup any more. A mock provider for plain OpenID Connect is in the tag go/pdp/v0.24.0, authzserver/mockidp, should the end-to-end test of criterion 4 want one.
+<!-- SECTION:NOTES:END -->

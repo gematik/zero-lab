@@ -39,7 +39,7 @@ import (
 func TestPostgres_EphemeralContract(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	open := func(t *testing.T) kv.Store {
 		s, err := openKV(context.Background(), dsn, postgres.WithEphemeral())
@@ -174,7 +174,7 @@ func TestPostgres_Task431WhatAWriteCostsInEachClass(t *testing.T) {
 func TestPostgres_SealedFeedContract(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	kvtest.SealedFeed(t, func(t *testing.T) kv.Store {
 		s, err := openKV(context.Background(), dsn)
@@ -190,7 +190,7 @@ func TestPostgres_SealedFeedContract(t *testing.T) {
 func TestPostgres_ResealerContractOverBothTables(t *testing.T) {
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (see pdp/docker-compose.yaml)")
+		t.Skip("TEST_DATABASE_URL not set — skipping Postgres kv test (just kv-postgres-test)")
 	}
 	for class, opts := range map[string][]postgres.Option{"durable": nil, "ephemeral": {postgres.WithEphemeral()}} {
 		t.Run(class, func(t *testing.T) {

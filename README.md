@@ -7,9 +7,8 @@ TSL validation, JOSE with the TI's brainpool profiles, Konnektor, IDP-Dienst and
 FHIR-Directory clients, ePA, and `ti`, the command-line tool on top. Security-critical:
 specified once, proven alike in both languages, verified, not only tested.
 
-The Zero Trust policy components (PDP, PEP) are prototypes that show what the building
-blocks make possible; they are not production software. The development of the PDP
-([`go/pdp`](./go/pdp), `zero-pdp`) is frozen: it gets no features, fixes or releases.
+The Zero Trust policy enforcement components (PEP) are prototypes that show what the building
+blocks make possible; they are not production software.
 
 > **Note:** The work started as part of the DSR PoC: https://dsr.gematik.solutions/.
 
