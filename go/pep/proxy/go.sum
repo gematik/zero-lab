@@ -19,8 +19,8 @@ github.com/gematik/zero-lab/go/oidf v0.55.0 h1:4EPxKNgyde9s/RIkKwXtfFwOm7HxIu9Kt
 github.com/gematik/zero-lab/go/oidf v0.55.0/go.mod h1:HjYt2U+f10fCh/hFjH553t8CkkerOGWq+kxKLohWVNI=
 github.com/gematik/zero-lab/go/oidftest v0.2.1 h1:/5O9oiWGuEpR6yueJ9TsXXmaclhO5U5zmO90+QF1Fqw=
 github.com/gematik/zero-lab/go/oidftest v0.2.1/go.mod h1:jJMVOqIcDmgbkHHKiPjVVrDRS9lFCTmu5VZHd2i1fdc=
-github.com/gematik/zero-lab/go/openid v0.55.1 h1:4p8m19UtfVuT11ZjXsrZQA4fQttuZ+PkWc/ZV+KOEkE=
-github.com/gematik/zero-lab/go/openid v0.55.1/go.mod h1:/sIAqTwaunEa8iOxyOSYXFU5Vrcp+gE3sg0pqrfrM5c=
+github.com/gematik/zero-lab/go/openid v0.56.0 h1:logXz5oeurD5A8MkJdDtxB7HAWD6X1uAxJADxS1Xep8=
+github.com/gematik/zero-lab/go/openid v0.56.0/go.mod h1:/sIAqTwaunEa8iOxyOSYXFU5Vrcp+gE3sg0pqrfrM5c=
 github.com/gematik/zero-lab/go/pep v0.30.1 h1:GrdzuXm8wPIVwmcXGoCIGD8Cvoc3+1Nk9DQjMUHJT/E=
 github.com/gematik/zero-lab/go/pep v0.30.1/go.mod h1:FtOdCOtOTIInA5i5HqCeJAMGQmwknp0ghtEliROhqhg=
 github.com/gematik/zero-lab/go/pkcs12 v1.0.0-rc.6 h1:ho3ky4WVTrhdRsiczmD7D5f+U54073Zc2p0IwzSXU+M=
