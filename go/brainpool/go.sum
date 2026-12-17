@@ -1,2 +1,4 @@
+github.com/gematik/zero-lab/go/bpx509 v1.0.0 h1:Exwff03GBoYF4Ew/u5XEF72XCWVmWjS5JgUMIMN+ows=
+github.com/gematik/zero-lab/go/bpx509 v1.0.0/go.mod h1:N8TK1rkeumzRGohwMLDhiSlFLIc56e8oyYnqzA7Otv0=
 golang.org/x/crypto v0.62.0 h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=
 golang.org/x/crypto v0.62.0/go.mod h1:qywgRrkk8CUzHAezvsBJWGQjrBXHTAgebh8POubonFg=
