@@ -1,9 +1,9 @@
 github.com/gematik/zero-lab/go/egress v0.3.1 h1:p6sZKZGAr3zANx0I8cunwk5JW0FGgUBJ8K2ix/k3CFw=
 github.com/gematik/zero-lab/go/egress v0.3.1/go.mod h1:Xln7/buir/RPKNcbvebrucHf3CrcUKvo0ar1EqnCc6Q=
-github.com/gematik/zero-lab/go/oidf v0.55.0 h1:4EPxKNgyde9s/RIkKwXtfFwOm7HxIu9KtdvUR3AJMcE=
-github.com/gematik/zero-lab/go/oidf v0.55.0/go.mod h1:HjYt2U+f10fCh/hFjH553t8CkkerOGWq+kxKLohWVNI=
-github.com/gematik/zero-lab/go/openid v0.55.1 h1:4p8m19UtfVuT11ZjXsrZQA4fQttuZ+PkWc/ZV+KOEkE=
-github.com/gematik/zero-lab/go/openid v0.55.1/go.mod h1:/sIAqTwaunEa8iOxyOSYXFU5Vrcp+gE3sg0pqrfrM5c=
+github.com/gematik/zero-lab/go/oidf v0.56.0 h1:HthNBCdhtqx+B6+tKNR/oFAzV1RkQLkTR7SoH332ruA=
+github.com/gematik/zero-lab/go/oidf v0.56.0/go.mod h1:8uHo7S2TDk+SHDGvDmKBeJqg0Umw38zCqIPS6yDpaGk=
+github.com/gematik/zero-lab/go/openid v0.56.0 h1:logXz5oeurD5A8MkJdDtxB7HAWD6X1uAxJADxS1Xep8=
+github.com/gematik/zero-lab/go/openid v0.56.0/go.mod h1:/sIAqTwaunEa8iOxyOSYXFU5Vrcp+gE3sg0pqrfrM5c=
 github.com/go-jose/go-jose/v4 v4.1.9 h1:pKfeQkig1NmgK4hJrZYXLEYURXfoJB61Larw0uIW4gY=
 github.com/go-jose/go-jose/v4 v4.1.9/go.mod h1:x4oUasVrzR7071A4TnHLGSPpNOm2a21K9Kf04k1rs08=
 golang.org/x/crypto v0.61.0 h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU=
