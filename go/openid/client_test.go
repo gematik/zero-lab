@@ -43,6 +43,8 @@ type opStub struct {
 	*httptest.Server
 	key     *ecdsa.PrivateKey
 	idToken string
+	// endSession is the path and query of the end_session_endpoint, "" for a provider without one.
+	endSession string
 }
 
 // OpenID Connect Discovery 1.0 section 3: every location in the document is https.
@@ -77,12 +79,16 @@ func newOPStub(t *testing.T) *opStub {
 	publicKey := jose.JSONWebKey{Key: stub.key.Public(), KeyID: "k"}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.MarshalWrite(w, DiscoveryDocument{
+		doc := DiscoveryDocument{
 			Issuer:                stub.URL,
 			AuthorizationEndpoint: stub.URL + "/authorize",
 			TokenEndpoint:         stub.URL + "/token",
 			JwksURI:               stub.URL + "/jwks",
-		})
+		}
+		if stub.endSession != "" {
+			doc.EndSessionEndpoint = stub.URL + stub.endSession
+		}
+		_ = json.MarshalWrite(w, doc)
 	})
 	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.MarshalWrite(w, jose.JSONWebKeySet{Keys: []jose.JSONWebKey{publicKey}})
@@ -221,6 +227,31 @@ func TestRFC7636_4_3_AuthenticationURLCarriesTheS256Challenge(t *testing.T) {
 	}
 	if !strings.Contains(authURL, "code_challenge="+S256Challenge("verifier")) || !strings.Contains(authURL, "code_challenge_method=S256") {
 		t.Errorf("url = %s", authURL)
+	}
+}
+
+func TestRPInitiatedLogout_2_EndSessionURLNamesTheClientAndNoIDToken(t *testing.T) {
+	for _, tc := range []struct{ name, endpoint, want string }{
+		{"a provider without the endpoint", "", ""},
+		{"the client is named", "/logout", "/logout?client_id=client"},
+		{"the endpoint's own query stays", "/logout?tenant=a%26b", "/logout?client_id=client&tenant=a%26b"},
+		{"a client_id in the document does not win", "/logout?client_id=other", "/logout?client_id=client"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := newOPStub(t)
+			stub.endSession = tc.endpoint
+			want := tc.want
+			if want != "" {
+				want = stub.URL + want
+			}
+			client, ok := stub.client(t).(interface{ EndSessionURL() string })
+			if !ok {
+				t.Fatal("the client has no EndSessionURL")
+			}
+			if got := client.EndSessionURL(); got != want {
+				t.Errorf("EndSessionURL() = %q, want %q", got, want)
+			}
+		})
 	}
 }
 
