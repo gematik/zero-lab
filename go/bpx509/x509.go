@@ -91,7 +91,7 @@ func ParseCertificate(der []byte) (*x509.Certificate, error) {
 		return nil, err
 	}
 	if cert.PublicKey, err = parsePoint(curve, key.Point.RightAlign()); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("brainpool: subject public key: %w", err)
 	}
 	cert.PublicKeyAlgorithm = x509.ECDSA
 
@@ -134,7 +134,7 @@ func offsetIn(base, sub []byte) int {
 func parsePoint(curve elliptic.Curve, b []byte) (*ecdsa.PublicKey, error) {
 	size := (curve.Params().BitSize + 7) / 8
 	if len(b) != 1+2*size || b[0] != 4 {
-		return nil, fmt.Errorf("bpx509: public key is not an uncompressed %s point", curve.Params().Name)
+		return nil, fmt.Errorf("not an uncompressed %s point", curve.Params().Name)
 	}
 	pub := &ecdsa.PublicKey{
 		Curve: curve,
@@ -153,14 +153,14 @@ func parsePoint(curve elliptic.Curve, b []byte) (*ecdsa.PublicKey, error) {
 // keys it returns; a key from another source passes here before any use.
 func ValidatePublicKey(pub *ecdsa.PublicKey) error {
 	if pub == nil || pub.Curve == nil || pub.X == nil || pub.Y == nil {
-		return errors.New("bpx509: nil public key")
+		return errors.New("brainpool: nil public key")
 	}
 	name, p := pub.Curve.Params().Name, pub.Curve.Params().P
 	if pub.X.Sign() < 0 || pub.X.Cmp(p) >= 0 || pub.Y.Sign() < 0 || pub.Y.Cmp(p) >= 0 {
-		return fmt.Errorf("bpx509: coordinate out of range for %s", name)
+		return fmt.Errorf("brainpool: coordinate out of range for %s", name)
 	}
 	if !pub.IsOnCurve(pub.X, pub.Y) {
-		return fmt.Errorf("bpx509: point is not on %s", name)
+		return fmt.Errorf("brainpool: point is not on %s", name)
 	}
 	return nil
 }

@@ -1,6 +1,6 @@
 # Release Notes
 
-# Release go/bpx509 v0.1.0
+# Release go/bpx509 v1.0.0
 
 ### added
 - X.509 certificates with a key on brainpoolP256r1, P384r1 or P512r1, which `crypto/x509` refuses, and the three
@@ -14,8 +14,8 @@
   of `brainpool/private` by `brainpool`, and `private.` by `brainpool.`. `CurveFromOID` is gone. v1.5.0 is retracted.
 
 ### changed
-- Against v1.4.2: the API is the same. The curves and the certificate parser come from go/bpx509, whose errors begin
-  with `bpx509:` in place of `brainpool:`.
+- Against v1.4.2: the API is the same. The curves and the certificate parser come from go/bpx509, with the same
+  error texts.
 
 # Release go/tipki v0.38.3
 

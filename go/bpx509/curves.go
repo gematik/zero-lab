@@ -113,7 +113,7 @@ func newCurve(bits int, name string, d domain) *curve {
 func fromHex(s string) *big.Int {
 	i, ok := new(big.Int).SetString(s, 16)
 	if !ok {
-		panic("bpx509: malformed curve constant")
+		panic("brainpool: malformed curve constant")
 	}
 	return i
 }
