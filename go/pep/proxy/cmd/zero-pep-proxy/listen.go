@@ -53,6 +53,8 @@ type listenSpec struct {
 	tls     *tls.Config
 	// mode is what the start reports (servers.md rule 7): the scheme, and for plaintext who protects it.
 	mode string
+	// mutual says that the listener admits nobody without a client certificate.
+	mutual bool
 }
 
 // listenFromEnv reads the listener from the environment as servers.md rule 29 has it: the URL is the mode; http://
@@ -109,7 +111,7 @@ func listenFromEnv(getenv func(string) string, now time.Time) (listenSpec, error
 		if err != nil {
 			return listenSpec{}, err
 		}
-		spec.tls, spec.mode = config, mode
+		spec.tls, spec.mode, spec.mutual = config, mode, config.ClientAuth == tls.RequireAndVerifyClientCert
 	default:
 		return listenSpec{}, fmt.Errorf("%s takes http or https: %s", listenURLEnv, listenURLExamples)
 	}

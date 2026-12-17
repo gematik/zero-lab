@@ -19,8 +19,7 @@ Constraints that shape the solution:
   revocation lists) must converge across replicas; a per-replica in-memory cache alone is not coherent.
 - **Instant revocation is a hard requirement** — logout / forced lockout must take effect immediately and
   fleet-wide (healthcare / zero-trust). A short TTL alone (eventual expiry) is not acceptable.
-- Keep the **token-mediating BFF** property: IdP access/refresh tokens stay server-side in `kv`; they are
-  never placed in the browser.
+- IdP access and refresh tokens are never placed in the browser; since v0.9.0 they are not kept at all.
 
 This is the well-known **"cookie caching" / hybrid session** pattern: keep the infrequent auth flow
 server-side and revocable, make the hot per-request check verify a short-lived locally-signed credential.
@@ -42,7 +41,7 @@ is the whole session.
 Two cookies (cookie-caching style — the opaque id stays canonical; the snapshot is the local-verify cache):
 
 - **Session cookie** (existing): opaque session id, `HttpOnly`, `__Host-`+`Secure` in prod, `SameSite=Lax`.
-  Resolves the server-side session in `kv` (tokens, identity, the revocation point). Drives the auth flow
+  Resolves the server-side session in `kv` (identity, the revocation point). Drives the auth flow
   and the fast-path fallback. Unchanged.
 - **Snapshot cookie** (new): a compact **JWE** (`dir` + `A256GCM` — authenticated encryption with the shared
   key below) carrying only what `/oauth2/auth` needs to answer locally — the same data it already emits as
@@ -145,13 +144,13 @@ revocations for three reconcile intervals answers "cannot tell" for a sid it doe
 
 ### 6. Interactions
 
-- Token-mediating BFF preserved: tokens stay in `kv`; the snapshot carries only identity claims.
+- The snapshot carries only identity claims.
 - **No sliding idle on the snapshot path.** Because forward_auth can't refresh the cookie, the snapshot must
   cover the whole session, so the `kv` session TTL and the snapshot `exp` are both set to the session's
   **absolute lifetime** (default 8h); instant revocation (Revocations) is the only early termination. When no
   key is configured, the current sliding-idle + per-request `kv` behavior is unchanged. Reverse-proxy mode
   (S5) — pep in the request path, refreshing the cookie per response — can restore a true sliding idle.
-- The `kv` session must outlive any valid snapshot (it holds the refresh token the auth flow needs), which is
+- The `kv` session must outlive any valid snapshot, which is
   why its TTL is tied to the snapshot `exp`, not the old 1h idle.
 - Single-use `state` (existing) is unaffected — it lives entirely in the auth flow.
 
@@ -175,7 +174,7 @@ ingress-specific cookie hacks. pep's existing endpoint + header contract already
 
 Sessions must survive pep restarts and replica replacement. Nothing session-critical lives only in process:
 
-- **Source of truth = persistent shared `kv`.** Sessions (tokens, identity, TTLs) live in Postgres, not in
+- **Source of truth = persistent shared `kv`.** Sessions (identity, TTLs) live in Postgres, not in
   memory, so a restart loses no session. **Prerequisite:** the cmd must wire a persistent `kv` — today it
   uses `kv.NewMemory()`, which is dev-only and survives neither restarts nor scale-out. (This is required for
   *any* multi-replica / restart-surviving deployment, independent of this design.)
@@ -229,8 +228,7 @@ worst case is the usual `kv` fallback + re-mint, never a forced re-login.
 
 ## Rollout (stages, each HITL-gated)
 
-0. **Prerequisite — persistent shared `kv`.** Wire the cmd to a Postgres `kv` (the bff/pdp `openStore()`
-   pattern: persistent when `PEP_DATABASE_URL` is set, in-memory only for dev/tests) so sessions survive restarts
+0. **Prerequisite — persistent shared `kv`.** Wire the cmd to a Postgres `kv` (persistent when `PEP_DATABASE_URL` is set, in-memory only for dev/tests) so sessions survive restarts
    and replicas. Required regardless of the rest of this design. ✅ done.
 1. Snapshot cookie + `/oauth2/auth` fast path with fallback; in-mem bus; key file (`PEP_SESSION_KEY_PATH`) +
    rotation. Single instance. (No key file → fast path off, current per-request `kv` behavior.) ✅ done.

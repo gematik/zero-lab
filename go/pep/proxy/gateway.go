@@ -23,7 +23,6 @@ package proxy
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -31,59 +30,52 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/gematik/zero-lab/go/httpguard"
-	"github.com/gematik/zero-lab/go/pep"
 )
 
-// gatewayDeps are what the gateway needs from the Server: session resolution, the backend (token + DPoP
-// injection), and the snapshot cookie name + keys for the stateless gate.
+// gatewayDeps are what the gateway needs from the Server.
 type gatewayDeps struct {
-	currentSession func(*http.Request) (*Session, bool)
-	backend        Backend
-	cookieName     string
-	snapshotKeys   [][]byte
+	// currentSession and snapshotIdentity resolve a request's user for the two gates; snapshotIdentity is nil when
+	// the snapshot is off.
+	currentSession   func(*http.Request) (*Session, bool)
+	snapshotIdentity func(*http.Request) (map[string]any, bool)
+	// kind is the kind of the provider an issuer has in the configuration.
+	kind   func(issuer string) Kind
+	access Access
+	// denied answers a browser that is signed in and that no rule admits.
+	denied func(http.ResponseWriter)
+	// extraHeaders are the extra identity headers of a route that names none itself.
+	extraHeaders []ExtraHeader
 	// ownCookies are the names of the cookies this server sets; none of them is forwarded to an upstream.
 	ownCookies []string
-	// revocations end a snapshot before its expiry; a snapshot route needs them.
-	revocations Revocations
-	// now is the time requests are judged at; nil means the system clock.
-	now func() time.Time
 	// transport reaches the upstreams; nil is only allowed when none is https.
 	transport http.RoundTripper
-	// log receives the gateway's events and is the enforcers' logger; nil logs nothing.
+	// log receives the gateway's events.
 	log *slog.Logger
 }
 
-// Gateway gates and reverse-proxies the configured routes. Gating runs as a pep.Enforcer chain (the gate,
-// optionally AllOf with EnforcerScope) over a gatewayContext; the inject is the terminal next. Mounted on the
-// Server mux after /oauth2/*, active only when routes are configured.
+// Gateway gates and reverse-proxies the configured routes: it resolves the user, asks the access rules and hands the
+// identity to the upstream. Mounted on the Server mux after /oauth2/*, active only when routes are configured.
 type Gateway struct {
 	deps   gatewayDeps
 	routes []Route
 }
 
 func newGateway(routes []Route, deps gatewayDeps) (*Gateway, error) {
-	if deps.now == nil {
-		deps.now = time.Now
-	}
 	validated, err := validateRoutes(routes)
 	if err != nil {
-		return nil, err
-	}
-	if err := requireDPoPCapability(deps.backend, validated); err != nil {
 		return nil, err
 	}
 	for _, rt := range validated {
 		if rt.upstream.Scheme == "https" && deps.transport == nil {
 			return nil, fmt.Errorf("route %q: https upstream without an upstream transport: its TLS would be verified by no profile", rt.PathPrefix)
 		}
-		if rt.Gate == GateSnapshot && len(deps.snapshotKeys) == 0 {
+		if rt.Gate == GateSnapshot && deps.snapshotIdentity == nil {
 			return nil, fmt.Errorf("route %q uses gate: snapshot, but the snapshot fast path is not configured (set the session key)", rt.PathPrefix)
 		}
-		if rt.Gate == GateSnapshot && deps.revocations == nil {
-			return nil, fmt.Errorf("route %q uses gate: snapshot without revocations: a signed-out session would pass until its snapshot expires", rt.PathPrefix)
+		if name := deps.access.unknown(rt.Access); name != "" {
+			return nil, fmt.Errorf("route %q names the access rules %q, which do not exist", rt.PathPrefix, name)
 		}
 	}
 	g := &Gateway{deps: deps, routes: validated}
@@ -120,64 +112,36 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rt.proxy.ServeHTTP(w, r)
 		return
 	}
-	gctx := newGatewayContext(w, r, g.deps.now, g.deps.log, g.deps.revocations)
-	served := false
-	g.policyFor(rt).Apply(gctx, func(pep.Context) {
-		served = true
-		g.injectAndProxy(rt, gctx)
-	})
-	if gctx.state.denied {
-		g.handleDenied(w, r, gctx.state.denyErr)
+	claims, ok := g.claims(rt, r)
+	if !ok {
+		g.handleUnauthenticated(w, r)
 		return
 	}
-	if !served {
-		g.handleUnauthenticated(w, r)
-	}
-}
-
-// policyFor builds the route's enforcer: the gate (snapshot or stored session), optionally wrapped in
-// AllOf with an EnforcerScope.
-func (g *Gateway) policyFor(rt *Route) pep.Enforcer {
-	var gate pep.Enforcer
-	switch rt.Gate {
-	case GateSnapshot:
-		gate = &snapshotGate{cookieName: g.deps.cookieName, keys: g.deps.snapshotKeys, revocations: g.deps.revocations}
-	default: // GateSession
-		gate = &statefulGate{currentSession: g.deps.currentSession}
-	}
-	if rt.Scope == "" {
-		return gate
-	}
-	allOf := &pep.EnforcerAllOf{TypeVal: pep.EnforcerTypeAllOf}
-	allOf.Append(gate)
-	allOf.Append(&pep.EnforcerScope{TypeVal: pep.EnforcerTypeScope, Scope: rt.Scope})
-	return allOf
-}
-
-// injectAndProxy is the policy's terminal next: build the injection from the resolved identity/session and
-// reverse-proxy the upstream.
-func (g *Gateway) injectAndProxy(rt *Route, gctx *gatewayContext) {
-	inj := &injection{mode: rt.Inject, sess: gctx.state.session}
-	_ = gctx.UnmarshalClaims(&inj.identity)
-	if rt.Inject == InjectDPoP {
-		token, err := g.deps.backend.FreshAccessToken(gctx.r.Context(), gctx.state.session)
-		if err != nil || token == "" {
-			g.deps.log.Warn("gateway upstream token unavailable", "route", rt.PathPrefix, "error", err)
-			g.handleUnauthenticated(gctx.w, gctx.r)
+	kind := g.deps.kind(text(claims, "iss"))
+	if !g.deps.access.admits(readIdentity(kind, claims), rt.Access) {
+		if wantsHTML(r) {
+			g.deps.denied(w)
 			return
 		}
-		inj.token = token
-	}
-	r2 := gctx.r.WithContext(withInjection(gctx.r.Context(), inj))
-	rt.proxy.ServeHTTP(gctx.w, r2)
-}
-
-func (g *Gateway) handleDenied(w http.ResponseWriter, r *http.Request, err pep.Error) {
-	if err.HTTPStatus == http.StatusUnauthorized {
-		g.handleUnauthenticated(w, r)
+		respondGatewayJSON(w, http.StatusForbidden, "access_denied", "no access rule admits this user")
 		return
 	}
-	respondGatewayJSON(w, err.HTTPStatus, err.Code, err.Description)
+	if rt.Inject == InjectIdentity {
+		r = r.WithContext(context.WithValue(r.Context(), injectionCtxKey{}, &injection{kind: kind, claims: claims}))
+	}
+	rt.proxy.ServeHTTP(w, r)
+}
+
+// claims resolves the user of r by the gate of rt.
+func (g *Gateway) claims(rt *Route, r *http.Request) (map[string]any, bool) {
+	if rt.Gate == GateSnapshot {
+		return g.deps.snapshotIdentity(r)
+	}
+	sess, ok := g.deps.currentSession(r)
+	if !ok || !sess.Authenticated() {
+		return nil, false
+	}
+	return sess.Identity, true
 }
 
 func (g *Gateway) newProxy(rt *Route) *httputil.ReverseProxy {
@@ -203,25 +167,18 @@ func (g *Gateway) newProxy(rt *Route) *httputil.ReverseProxy {
 
 			// Never let a client forge identity or authorization to the upstream.
 			pr.Out.Header.Del("Authorization")
-			pr.Out.Header.Del(headerUser)
-			pr.Out.Header.Del(headerEmail)
-			pr.Out.Header.Del(headerGroups)
-			pr.Out.Header.Del(headerIdentity)
-			// The session cookie and the snapshot are the credential of a session that holds DPoP-bound tokens
-			// and their key. An upstream gets the identity or a token for itself, never what would let it act
-			// as the browser towards this server (RFC 9700 Section 4.9, Section 4.13).
+			removeIdentityHeaders(pr.Out.Header)
+			// The session cookie and the snapshot are the user's credential towards this server. An upstream
+			// gets the identity, never what would let it act as the browser (RFC 9700 Section 4.9).
 			withoutCookies(pr.Out.Header, g.deps.ownCookies)
 
-			inj := injectionFrom(pr.In.Context())
-			if inj == nil {
-				return
-			}
-			switch inj.mode {
-			case InjectIdentity:
-				setIdentityHeaders(pr.Out.Header, inj.identity)
-			case InjectDPoP:
-				if err := g.injectDPoP(pr.Out, inj.sess, inj.token); err != nil {
-					g.deps.log.Error("gateway DPoP injection", "route", rt.PathPrefix, "error", err)
+			if inj, ok := pr.In.Context().Value(injectionCtxKey{}).(*injection); ok {
+				extra := rt.Headers
+				if extra == nil {
+					extra = g.deps.extraHeaders
+				}
+				if err := setIdentityHeaders(pr.Out.Header, inj.kind, inj.claims, extra); err != nil {
+					g.deps.log.Error("gateway identity headers", "route", rt.PathPrefix, "error", err)
 				}
 			}
 		},
@@ -259,43 +216,10 @@ func respondGatewayJSON(w http.ResponseWriter, status int, code, desc string) {
 
 type injectionCtxKey struct{}
 
+// injection is the user a route hands to its upstream.
 type injection struct {
-	mode     InjectMode
-	identity map[string]any
-	sess     *Session
-	token    string
-}
-
-func withInjection(ctx context.Context, inj *injection) context.Context {
-	return context.WithValue(ctx, injectionCtxKey{}, inj)
-}
-
-func injectionFrom(ctx context.Context) *injection {
-	inj, _ := ctx.Value(injectionCtxKey{}).(*injection)
-	return inj
-}
-
-// injectDPoP delegates to the backend when it can forward DPoP-bound tokens. dpop routes are rejected at
-// construction (requireDPoPCapability) when the backend can't, so the assertion should always hold here.
-func (g *Gateway) injectDPoP(out *http.Request, sess *Session, token string) error {
-	fwd, ok := g.deps.backend.(dpopForwarder)
-	if !ok {
-		return errors.New("backend does not support DPoP injection")
-	}
-	return fwd.injectDPoP(out, sess, token)
-}
-
-// requireDPoPCapability rejects dpop routes when the backend cannot forward DPoP-bound tokens (only the PDP
-// backend can), turning a runtime surprise into a startup error.
-func requireDPoPCapability(backend Backend, routes []Route) error {
-	for _, rt := range routes {
-		if rt.Inject == InjectDPoP {
-			if _, ok := backend.(dpopForwarder); !ok {
-				return fmt.Errorf("route %q uses inject: dpop, but the backend cannot forward DPoP tokens (needs the PDP backend)", rt.PathPrefix)
-			}
-		}
-	}
-	return nil
+	kind   Kind
+	claims map[string]any
 }
 
 // withoutCookies removes the cookies with one of names from the Cookie fields of h and leaves every other

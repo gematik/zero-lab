@@ -125,6 +125,7 @@ func TestMemoryRevocations_HoldUntilTheirTime(t *testing.T) {
 func TestForwardAuth_SnapshotFastPath(t *testing.T) {
 	s, err := New(Config{
 		Backend:         &fakeBackend{},
+		Access:          anyone,
 		Sessions:        newMemorySessions(),
 		Revocations:     NewMemoryRevocations(nil),
 		CookieName:      "TEST-SID",
@@ -133,7 +134,7 @@ func TestForwardAuth_SnapshotFastPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tok, err := s.snap.mint("sid-x", map[string]any{"sub": "user-1", "email": "u@example.com"})
+	tok, err := s.snap.mint("sid-x", map[string]any{"iss": testIssuer, "sub": "user-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

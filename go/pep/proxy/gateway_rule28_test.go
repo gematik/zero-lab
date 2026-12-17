@@ -22,7 +22,6 @@
 package proxy
 
 import (
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -46,7 +45,11 @@ func rule28Gateway(t testing.TB, upstream *forwarded) *Gateway {
 	gw, err := newGateway([]Route{
 		{PathPrefix: "/pub", Upstream: "http://open.internal/base", Gate: GateNone, StripPrefix: true},
 		{PathPrefix: "/private", Upstream: "http://gated.internal/base", Gate: GateSession},
-	}, gatewayDeps{log: slog.New(slog.DiscardHandler), currentSession: staticSession(nil), backend: &fakeBackend{}, transport: upstream})
+	}, func() gatewayDeps {
+		deps := testDeps(nil)
+		deps.transport = upstream
+		return deps
+	}())
 	if err != nil {
 		t.Fatal(err)
 	}

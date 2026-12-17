@@ -25,6 +25,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -91,14 +92,25 @@ func (k kvSessions) Load(ctx context.Context, id string) (*proxy.Session, error)
 	return decodeSession(data)
 }
 
+// storedSession is a session record with the members a release before v0.9.0 wrote beside it: the tokens of the login,
+// which nothing uses any more. They are read so that such a session goes on, and never written.
+type storedSession struct {
+	proxy.Session
+	AccessToken          jsontext.Value `json:"access_token,omitempty"`
+	RefreshToken         jsontext.Value `json:"refresh_token,omitempty"`
+	AccessTokenExpiresAt jsontext.Value `json:"access_token_expires_at,omitempty"`
+	Tokens               jsontext.Value `json:"tokens,omitempty"`
+	DPoPKeyJWK           jsontext.Value `json:"dpop_key_jwk,omitempty"`
+}
+
 // decodeSession reads a session record. Only zero-pep-proxy writes it, so a member it does not name is refused with
 // the rest of what server rule 28 refuses; a replica older than the record's writer treats the session as absent.
 func decodeSession(data []byte) (*proxy.Session, error) {
-	var s proxy.Session
+	var s storedSession
 	if err := json.Unmarshal(data, &s, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("unmarshal session: %w", err)
 	}
-	return &s, nil
+	return &s.Session, nil
 }
 
 // TakeSessionID implements proxy.SessionStore with the store's atomic Take.

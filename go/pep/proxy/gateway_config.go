@@ -37,16 +37,17 @@ import (
 // InjectMode selects what a protected route forwards upstream to identify/authorize the user.
 type InjectMode string
 
-// The inject modes: nothing, the identity headers, or the session's DPoP-bound token with a fresh proof.
+// The inject modes: nothing, or the identity headers.
 const (
 	InjectNone     InjectMode = ""
 	InjectIdentity InjectMode = "identity"
-	InjectDPoP     InjectMode = "dpop"
 )
 
-// Gate selects how a route resolves the session: none (passthrough), snapshot (stateless cookie, identity
-// only — the default protected gate), or session (stateful kv lookup — the full session, required for dpop
-// because the DPoP key never enters the cookie).
+// injectDPoP is the mode that went with the PDP backend; a routes file that still has it is told so.
+const injectDPoP InjectMode = "dpop"
+
+// Gate selects how a route resolves the session: none (passthrough), snapshot (the encrypted cookie alone), or
+// session (the stored session, which needs no snapshot key).
 type Gate string
 
 // The gates, as described on Gate.
@@ -56,40 +57,29 @@ const (
 	GateSession  Gate = "session"
 )
 
-// Route maps a path prefix to an upstream. Gate selects session resolution; Scope (optional) adds a
-// pep.EnforcerScope check; Inject selects what is forwarded; StripPrefix removes PathPrefix before proxying.
+// Route maps a path prefix to an upstream. Gate selects session resolution; Access names the lists of rules of
+// which one has to admit the user, none standing for all; Inject selects what is forwarded, and Headers the extra
+// identity headers the upstream gets; StripPrefix removes PathPrefix before proxying.
 type Route struct {
-	PathPrefix  string     `yaml:"path_prefix"`
-	Upstream    string     `yaml:"upstream"`
-	Gate        Gate       `yaml:"gate"`
-	Scope       string     `yaml:"scope"`
-	Inject      InjectMode `yaml:"inject"`
-	StripPrefix bool       `yaml:"strip_prefix"`
+	PathPrefix  string        `yaml:"path_prefix"`
+	Upstream    string        `yaml:"upstream"`
+	Gate        Gate          `yaml:"gate"`
+	Access      []string      `yaml:"access"`
+	Inject      InjectMode    `yaml:"inject"`
+	Headers     []ExtraHeader `yaml:"headers"`
+	StripPrefix bool          `yaml:"strip_prefix"`
 
 	upstream *url.URL
 	proxy    *httputil.ReverseProxy
 }
 
-// RouteSources names where the gateway routes come from; zero-pep-proxy fills it from PEP_ROUTES_PATH,
-// PEP_API_UPSTREAM and PEP_WEBAPP_UPSTREAM.
+// RouteSources names where the gateway routes come from; zero-pep-proxy fills it from PEP_ROUTES_PATH and
+// PEP_WEBAPP_UPSTREAM.
 type RouteSources struct {
-	// RoutesPath is a YAML routes file; when set it is authoritative and the upstreams are ignored.
+	// RoutesPath is a YAML routes file; when set it is authoritative and WebappUpstream is ignored.
 	RoutesPath string
-	// APIUpstream makes the /api route: DPoP injected, stateful gate, prefix stripped.
-	APIUpstream string
 	// WebappUpstream makes the / route: identity injected, snapshot gate.
 	WebappUpstream string
-}
-
-func shortcutRoutes(apiUpstream, webappUpstream string) []Route {
-	var routes []Route
-	if apiUpstream != "" {
-		routes = append(routes, Route{PathPrefix: "/api", Upstream: apiUpstream, Inject: InjectDPoP, Gate: GateSession, StripPrefix: true})
-	}
-	if webappUpstream != "" {
-		routes = append(routes, Route{PathPrefix: "/", Upstream: webappUpstream, Inject: InjectIdentity, Gate: GateSnapshot})
-	}
-	return routes
 }
 
 // RoutesFromConfig returns the gateway routes of src. Empty = forward_auth-only (no gateway).
@@ -97,7 +87,10 @@ func RoutesFromConfig(src RouteSources) ([]Route, error) {
 	if src.RoutesPath != "" {
 		return loadRoutes(src.RoutesPath)
 	}
-	return shortcutRoutes(src.APIUpstream, src.WebappUpstream), nil
+	if src.WebappUpstream != "" {
+		return []Route{{PathPrefix: "/", Upstream: src.WebappUpstream, Inject: InjectIdentity, Gate: GateSnapshot}}, nil
+	}
+	return nil, nil
 }
 
 type routesFile struct {
@@ -118,8 +111,8 @@ func loadRoutes(path string) ([]Route, error) {
 	return f.Routes, nil
 }
 
-// validateRoutes defaults the gate from inject, checks the enums and the dpop⇒session rule, rejects
-// empty/duplicate prefixes and bad upstreams, and returns the routes sorted longest-prefix-first.
+// validateRoutes defaults the gate from inject, checks the enums, rejects empty/duplicate prefixes, bad upstreams and
+// an open route that asks for a user, and returns the routes sorted longest-prefix-first.
 func validateRoutes(routes []Route) ([]Route, error) {
 	seen := map[string]bool{}
 	out := make([]Route, len(routes))
@@ -143,18 +136,17 @@ func validateRoutes(routes []Route) ([]Route, error) {
 		rt.upstream = u
 
 		switch rt.Inject {
-		case InjectNone, InjectIdentity, InjectDPoP:
+		case InjectNone, InjectIdentity:
+		case injectDPoP:
+			return nil, fmt.Errorf("route %q: inject: dpop went with the PDP backend; zero-pep-proxy hands no tokens to an application any more", rt.PathPrefix)
 		default:
 			return nil, fmt.Errorf("route %q: invalid inject %q", rt.PathPrefix, rt.Inject)
 		}
 		if rt.Gate == "" {
-			switch rt.Inject {
-			case InjectDPoP:
-				rt.Gate = GateSession
-			case InjectIdentity:
+			// A route that says who may enter is not open, whatever it injects.
+			rt.Gate = GateNone
+			if rt.Inject == InjectIdentity || len(rt.Access) > 0 {
 				rt.Gate = GateSnapshot
-			default:
-				rt.Gate = GateNone
 			}
 		}
 		switch rt.Gate {
@@ -162,9 +154,14 @@ func validateRoutes(routes []Route) ([]Route, error) {
 		default:
 			return nil, fmt.Errorf("route %q: invalid gate %q", rt.PathPrefix, rt.Gate)
 		}
-		// The DPoP key + token live only in the kv, so dpop injection needs the stateful gate.
-		if rt.Inject == InjectDPoP && rt.Gate != GateSession {
-			return nil, fmt.Errorf("route %q: inject: dpop requires gate: session (the snapshot cookie can't carry the DPoP key)", rt.PathPrefix)
+		if rt.Gate == GateNone && (len(rt.Access) > 0 || rt.Inject != InjectNone) {
+			return nil, fmt.Errorf("route %q: gate: none asks nobody to sign in, so it has no access rules and no identity", rt.PathPrefix)
+		}
+		if err := CheckExtraHeaders(rt.Headers); err != nil {
+			return nil, fmt.Errorf("route %q: %w", rt.PathPrefix, err)
+		}
+		if len(rt.Headers) > 0 && rt.Inject != InjectIdentity {
+			return nil, fmt.Errorf("route %q: headers needs inject: identity", rt.PathPrefix)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {

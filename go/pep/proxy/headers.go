@@ -24,75 +24,94 @@ package proxy
 import (
 	"encoding/base64"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
+// The identity headers an application reads. The first four are oauth2-proxy's.
 const (
-	headerUser     = "X-Auth-Request-User"
-	headerEmail    = "X-Auth-Request-Email"
-	headerGroups   = "X-Auth-Request-Groups"
-	headerIdentity = "X-Auth-Request-Identity"
+	headerUser              = "X-Auth-Request-User"
+	headerEmail             = "X-Auth-Request-Email"
+	headerGroups            = "X-Auth-Request-Groups"
+	headerPreferredUsername = "X-Auth-Request-Preferred-Username"
+	headerProfession        = "X-Auth-Request-Profession"
+	headerOrganization      = "X-Auth-Request-Organization"
+	headerTIID              = "X-Auth-Request-TI-ID"
+	headerIdentity          = "X-Auth-Request-Identity"
 )
 
-// setIdentityHeaders writes the oauth2-proxy identity headers from the session identity claims, after
-// clearing any client-supplied copies (anti-spoofing). X-Auth-Request-Identity carries the full claims as
-// base64url(JSON) for upstreams that want everything.
-func setIdentityHeaders(h http.Header, identity map[string]any) {
-	h.Del(headerUser)
-	h.Del(headerEmail)
-	h.Del(headerGroups)
-	h.Del(headerIdentity)
-	if len(identity) == 0 {
-		return
-	}
-	if v := claimString(identity, "preferred_username", "sub"); v != "" {
-		h.Set(headerUser, v)
-	}
-	if v := claimString(identity, "email"); v != "" {
-		h.Set(headerEmail, v)
-	}
-	if v := claimCSV(identity, "groups"); v != "" {
-		h.Set(headerGroups, v)
-	}
-	if enc := encodeIdentity(identity); enc != "" {
-		h.Set(headerIdentity, enc)
-	}
+var identityHeaders = []string{
+	headerUser, headerEmail, headerGroups, headerPreferredUsername, headerProfession, headerOrganization, headerTIID,
+	headerIdentity,
 }
 
-func claimString(m map[string]any, keys ...string) string {
-	for _, k := range keys {
-		if s, ok := m[k].(string); ok && s != "" {
-			return s
+// ExtraHeader names an identity header an application gets only when it is asked for, since it may carry the KVNR of
+// an insured person (servers.md rule 20).
+type ExtraHeader string
+
+// The extra headers.
+const (
+	// ExtraTIID is X-Auth-Request-TI-ID, the Telematik-ID or the KVNR.
+	ExtraTIID ExtraHeader = "ti_id"
+	// ExtraIdentity is X-Auth-Request-Identity, every claim of the ID token as base64url of a JSON object.
+	ExtraIdentity ExtraHeader = "identity"
+)
+
+// CheckExtraHeaders returns an error unless each of extra is one of the extra headers.
+func CheckExtraHeaders(extra []ExtraHeader) error {
+	for _, name := range extra {
+		if name != ExtraTIID && name != ExtraIdentity {
+			return fmt.Errorf("unknown identity header %q: %s or %s", name, ExtraTIID, ExtraIdentity)
 		}
 	}
-	return ""
+	return nil
 }
 
-func claimCSV(m map[string]any, key string) string {
-	switch v := m[key].(type) {
-	case string:
-		return v
-	case []any:
-		parts := make([]string, 0, len(v))
-		for _, e := range v {
-			if s, ok := e.(string); ok {
-				parts = append(parts, s)
-			}
+// removeIdentityHeaders drops what a client sent under the names an application trusts.
+func removeIdentityHeaders(h http.Header) {
+	for _, name := range identityHeaders {
+		h.Del(name)
+	}
+}
+
+// setIdentityHeaders replaces the identity headers of h by those of the claims of a login at a provider of kind.
+func setIdentityHeaders(h http.Header, kind Kind, claims map[string]any, extra []ExtraHeader) error {
+	removeIdentityHeaders(h)
+	id := readIdentity(kind, claims)
+	values := map[string]string{
+		headerUser:              id.Subject,
+		headerEmail:             id.Email,
+		headerPreferredUsername: id.PreferredUsername,
+		headerProfession:        id.Profession,
+		headerOrganization:      id.Organization,
+	}
+	// The groups travel as a comma-separated list. One with a comma in its name would arrive as two, the second
+	// perhaps one that the user is not in.
+	values[headerGroups] = strings.Join(slices.DeleteFunc(slices.Clone(id.Groups), func(g string) bool {
+		return strings.Contains(g, ",")
+	}), ",")
+	if slices.Contains(extra, ExtraTIID) {
+		values[headerTIID] = id.TIID
+	}
+	if slices.Contains(extra, ExtraIdentity) {
+		encoded, err := json.Marshal(claims, json.Deterministic(true))
+		if err != nil {
+			return errors.New("the claims of the session do not encode")
 		}
-		return strings.Join(parts, ",")
+		values[headerIdentity] = base64.RawURLEncoding.EncodeToString(encoded)
 	}
-	return ""
+	for name, value := range values {
+		if value != "" && !hasControl(value) {
+			h.Set(name, value)
+		}
+	}
+	return nil
 }
 
-// encodeIdentity renders the identity claims as base64url(JSON). Returns "" when empty.
-func encodeIdentity(identity map[string]any) string {
-	if len(identity) == 0 {
-		return ""
-	}
-	b, err := json.Marshal(identity, json.Deterministic(true))
-	if err != nil {
-		return ""
-	}
-	return base64.RawURLEncoding.EncodeToString(b)
+// hasControl reports whether s holds a control character, which no header value may (RFC 9110 Section 5.5).
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }

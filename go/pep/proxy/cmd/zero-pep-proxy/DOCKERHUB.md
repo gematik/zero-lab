@@ -1,10 +1,10 @@
 # zero-pep-proxy
 
-An oauth2-proxy-style authentication gateway for the [gematik Zero Trust Lab](https://github.com/gematik/zero-lab).
-It runs the login (direct OIDC, gematik OpenID Federation / OIDF, or the gematik IDP-Dienst / idpd), keeps
-tokens server-side (token-mediating BFF — tokens never reach the browser), and gates upstream traffic via the
-standard `/oauth2/*` + `/oauth2/auth` forward_auth contract — behind Caddy, ingress-nginx (`auth-url`), or
-Traefik ForwardAuth.
+A login gateway for web applications, after the model of oauth2-proxy, for the Telematikinfrastruktur and plain OpenID
+Connect. It logs users in at the gematik IDP-Dienst, at the IDPs of the TI's OpenID Federation or at an OpenID provider,
+decides by rules who may enter (profession, Telematik-ID, group, mail domain), and hands the application the same
+identity headers from each. It stands behind Caddy, ingress-nginx (`auth-url`) or Traefik ForwardAuth, or in front of the
+application alone.
 
 `scratch` image, non-root (uid 65532), structured logs. Optional encrypted session-snapshot fast path:
 `/oauth2/auth` validates locally with no DB read per request, with instant fleet-wide revocation over Postgres
@@ -16,10 +16,22 @@ Simplest — in-memory sessions, one OIDC provider, no database:
 
 ```sh
 docker run -p 4180:4180 \
+  -e PEP_LISTEN_URL=http://0.0.0.0:4180 -e PEP_LISTEN_PLAINTEXT_ACCEPTED=true \
   -e PEP_PUBLIC_URL=https://your.host \
   -e PEP_OIDC_ISSUER=https://accounts.google.com \
   -e PEP_OIDC_CLIENT_ID=... -e PEP_OIDC_CLIENT_SECRET=... \
+  -v ./access.yaml:/etc/zero-pep-proxy/access.yaml:ro \
   spilikin/zero-pep-proxy:latest
+```
+
+`access.yaml` says who may enter, and there is no start without it:
+
+```yaml
+access:
+  staff:
+    - kind: oidc
+      issuer: https://accounts.google.com
+      email_domain: [example.org]
 ```
 
 For several providers, mount the configuration at `/etc/zero-pep-proxy`, the working directory, with
@@ -40,6 +52,9 @@ Full reference: [CONFIG.md](https://github.com/gematik/zero-lab/blob/main/go/pep
 | PEP_OIDC_ISSUER (+ _CLIENT_ID/_CLIENT_SECRET) | one OIDC provider | — |
 | PEP_OIDF_RP_CONFIG_PATH | a gematik OIDF relying party | — |
 | PEP_IDPD_CLIENT_ID | a gematik IDP-Dienst client | — |
+| PEP_ACCESS_PATH | who may enter (a YAML file) | ./access.yaml, required |
+| PEP_IDENTITY_HEADERS | more identity headers for the application: `ti_id`, `identity` | none |
+| PEP_HEALTH_LISTEN_URL | a listener of its own for `/livez` and `/readyz` | the listener of PEP_LISTEN_URL |
 | PEP_OPENID_PROVIDERS_PATH | several providers (a YAML file) | ./openid-providers.yaml |
 | PEP_DATABASE_URL | durable, shared sessions (Postgres): the address alone, `postgres://host:port/database`; needs PEP_SESSION_STORE_KEY_PATH | in-memory |
 | PEP_DATABASE_USER | the database user | required with PEP_DATABASE_URL |

@@ -58,6 +58,12 @@
       if (done) return;
       try {
         var r = await fetch(pollURL, { headers: { "X-Requested-With": "fetch" } });
+        if (r.status === 403) {
+          done = true;
+          indicator.hidden = true;
+          statusEl.textContent = "The sign-in succeeded, but this account has no access to the application.";
+          return;
+        }
         if (r.ok) {
           var data = await r.json();
           if (data.authenticated) {

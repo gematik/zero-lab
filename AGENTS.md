@@ -37,7 +37,8 @@ Every unit of both workspaces has one row below; `just check` fails when one is 
 | ePA für alle: the VAU channel, a client proxy | | `epa` (`zero-epa`) |
 | OpenID Connect login; relying party of the TI's OpenID Federation | | `openid`, `oidf` |
 | DPoP proofs, for clients and servers (RFC 9449) | | `dpop` |
-| Enforce access tokens, DPoP and sessions in front of an HTTP resource | | `pep`, `zaddy` (Caddy), `pep/proxy` |
+| Log users in in front of a web application, and decide who may enter | | `pep/proxy` (`zero-pep-proxy`) |
+| Enforce access tokens, DPoP and sessions in front of an HTTP resource | | `pep`, `zaddy` (Caddy) |
 | Check an HTTP request before a server's logic sees it; the client's address behind proxies, `Forwarded`; rate limits over replicas | | `httpguard` |
 | Outbound connections of a server to the internet | | `egress` |
 | Shared state of a server's replicas: sessions, replay detection, revocations, events between replicas | | `kv` with `kv/postgres` or `kv/mariadb` |
@@ -100,7 +101,7 @@ file its row names.
 | [`go/oidftest`](go/oidftest) | test | A federation master and a sektoral IDP on one test server, imported by tests only; `cmd/oidftest-server`, the TEST-ONLY image `zero-oidftest` that serves it in a test cluster under a host name, for relying parties behind go/egress | oidf, openid; egress in its tests | `oidftest.go`, `cmd/oidftest-server/main.go` |
 | [`go/idpd`](go/idpd) | library | Client of the IDP-Dienst: relying party of its code flow, and the Authenticator that answers its challenge | brainpool, egress, openid, pkcs12, tipki | `client.go` |
 | [`go/pep`](go/pep) | library | Policy enforcement point for HTTP: enforcers on access token, DPoP proof or session cookie, denials as OAuth errors; the ZETA headers from the verified token, the authorization server's keys, RFC 9728's protected-resource metadata | dpop | `pep.go` |
-| [`go/pep/proxy`](go/pep/proxy) | command | `zero-pep-proxy`, an oauth2-proxy-style login gateway that keeps tokens on the server | pep, oidf, idpd, openid, kv, kv/postgres, dpop, egress, httpguard, tipki, brainpool | [design](go/pep/proxy/docs/DESIGN.md) |
+| [`go/pep/proxy`](go/pep/proxy) | command | `zero-pep-proxy`, a login gateway after the model of oauth2-proxy for the TI and OpenID Connect: logins at the IDP-Dienst, the OpenID Federation and plain providers, access rules over profession, Telematik-ID, group or mail domain, identity headers; behind an edge or as the reverse proxy | pep, oidf, idpd, openid, kv, kv/postgres, egress, httpguard | [design](go/pep/proxy/docs/DESIGN.md) |
 | [`go/zaddy`](go/zaddy) | command | `zero-caddy`, a Caddy build with pep as its handlers (`enforce_policy`, `protected_resource_metadata`) and the ZETA PEP headers | pep, dpop, nonce, egress, httpguard | [README](go/zaddy/README.md) |
 | [`go/epa`](go/epa) | command | `zero-epa`, a client of ePA für alle: the VAU channel (`vau`), authorization, a proxy with a developer portal; drives the Rust `ti` for brainpool identities and PKI (`ti`) | brainpool, egress, httpguard, tipki | `authz.go` |
 | [`go/metsubushi`](go/metsubushi) | command | A pod smoke-test endpoint that echoes the request and shows pod information | | [README](go/metsubushi/README.md) |

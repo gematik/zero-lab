@@ -10,7 +10,10 @@
   <main class="card">
     <h1>Signed out</h1>
     <p class="muted">You have been signed out.</p>
-    <a class="btn" href="/oauth2/sign_in">Sign in</a>
+    <div class="actions">
+      <a class="btn" href="/oauth2/sign_in">Sign in</a>
+      {{if .ProviderSignOutURL}}<a class="btn secondary" href="{{.ProviderSignOutURL}}" rel="noreferrer">Sign out at the identity provider too</a>{{end}}
+    </div>
   </main>
 </body>
 </html>

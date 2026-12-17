@@ -126,5 +126,5 @@ func (m *memorySessions) holds(id string) bool {
 
 // testConfig is a Config with in-memory state, for one replica.
 func testConfig(backend Backend) Config {
-	return Config{Backend: backend, Sessions: newMemorySessions(), Revocations: NewMemoryRevocations(nil), CookieName: "TEST-SID"}
+	return Config{Backend: backend, Sessions: newMemorySessions(), Revocations: NewMemoryRevocations(nil), Access: anyone, CookieName: "TEST-SID"}
 }

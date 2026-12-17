@@ -54,48 +54,22 @@ type Session struct {
 	// (unexported ⇒ not marshaled); the store's key is its hash. Empty on sessions loaded from the store.
 	token string
 
-	ID                   string         `json:"id"`
-	IDPIss               string         `json:"idp_iss,omitempty"`
-	State                string         `json:"state"`
-	Nonce                string         `json:"nonce"`
-	CodeVerifier         string         `json:"code_verifier"`
-	CodeChallengeMethod  string         `json:"code_challenge_method"`
-	AccessToken          string         `json:"access_token,omitempty"`
-	RefreshToken         string         `json:"refresh_token,omitempty"`
-	AccessTokenExpiresAt time.Time      `json:"access_token_expires_at"`
-	Identity             map[string]any `json:"identity,omitempty"`
-	ReturnTo             string         `json:"return_to,omitempty"`
-	CreatedAt            time.Time      `json:"created_at"`
+	ID                  string         `json:"id"`
+	IDPIss              string         `json:"idp_iss,omitempty"`
+	State               string         `json:"state"`
+	Nonce               string         `json:"nonce"`
+	CodeVerifier        string         `json:"code_verifier"`
+	CodeChallengeMethod string         `json:"code_challenge_method"`
+	Identity            map[string]any `json:"identity,omitempty"`
+	ReturnTo            string         `json:"return_to,omitempty"`
+	CreatedAt           time.Time      `json:"created_at"`
 	// LoginMode is LoginStart.Mode of the login this session began, which decides who may complete it at the
 	// callback (crossDevice). Empty, as on a session stored before it was recorded, is the redirect rule.
 	LoginMode string `json:"login_mode,omitempty"`
 
-	// PDP backend: tokens keyed by AS issuer (one entry in S4) and the per-session DPoP private key (JWK
-	// JSON). The provider backend leaves both zero. DPoPKeyJWK holds the private key in S4; the T3 stage
-	// (see docs/pdp-backend.md §10) moves it to the browser, leaving only the public half here.
-	Tokens     map[string]*TokenEntry `json:"tokens,omitempty"`
-	DPoPKeyJWK []byte                 `json:"dpop_key_jwk,omitempty"`
-}
-
-// TokenEntry is the PDP-issued token set for one authorization server.
-type TokenEntry struct {
-	AccessToken  string    `json:"access_token"`
-	RefreshToken string    `json:"refresh_token,omitempty"`
-	ExpiresAt    time.Time `json:"expires_at"`
-}
-
-// SetTokens stores the token set for an authorization server on the session.
-func (s *Session) SetTokens(asIssuer string, e *TokenEntry) {
-	if s.Tokens == nil {
-		s.Tokens = map[string]*TokenEntry{}
-	}
-	s.Tokens[asIssuer] = e
-}
-
-// GetTokens returns the token set for an authorization server, if present.
-func (s *Session) GetTokens(asIssuer string) (*TokenEntry, bool) {
-	e, ok := s.Tokens[asIssuer]
-	return e, ok
+	// Denied is a login that succeeded and that no access rule admits. It keeps no identity; the browser waiting for
+	// a login on another device learns of it here.
+	Denied bool `json:"denied,omitzero"`
 }
 
 // Authenticated reports whether the login completed (identity captured).

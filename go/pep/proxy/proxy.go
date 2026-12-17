@@ -19,11 +19,10 @@
 // For additional notes and disclaimer from gematik and in case of changes by gematik,
 // find details in the "Readme" file.
 
-// Package proxy is an oauth2-proxy-style authentication gateway: it runs the login (against direct OIDC/
-// OIDF/idpd providers or — later — a PDP), keeps the tokens server-side, and exposes the oauth2-proxy
-// endpoint contract (/oauth2/{auth,start,sign_in,callback,sign_out,…}) so it works behind Caddy in
-// forward_auth mode and as a standalone gateway. It is a token-mediating backend for frontend
-// (draft-ietf-oauth-browser-based-apps); backlog doc-4 holds the history.
+// Package proxy is an oauth2-proxy-style authentication gateway: it logs users in at the
+// IDP-Dienst, at the IDPs of the TI's OpenID Federation and at plain OpenID providers, decides by rules who may
+// enter, and exposes the oauth2-proxy endpoint contract (/oauth2/{auth,start,sign_in,callback,sign_out,…}), so it
+// works behind Caddy in forward_auth mode and as a standalone gateway. Backlog doc-4 holds the history.
 package proxy
 
 import (
@@ -47,7 +46,7 @@ import (
 
 // Config configures the proxy server.
 type Config struct {
-	Backend        Backend       // the auth backend (providerBackend today; pdpBackend later)
+	Backend        Backend       // where users log in
 	SessionTTL     time.Duration // sliding session TTL (0 = 1h); ignored when the snapshot fast path is on
 	CookieName     string        // session cookie name (default ZERO-PEP-SID)
 	InsecureCookie bool          // drop the __Host- prefix + Secure for http dev; default is secure
@@ -65,6 +64,13 @@ type Config struct {
 	Sessions    SessionStore
 	Revocations Revocations
 
+	// Access is who may enter. New refuses to start without a rule: a provider may have accounts for everybody.
+	Access Access
+
+	// ExtraHeaders are the extra identity headers an application gets from /oauth2/auth, and from a route that
+	// names none itself.
+	ExtraHeaders []ExtraHeader
+
 	// Hosts are the names this server answers for: the Host of a request, or :authority under HTTP/2, has to
 	// be one of them, byte for byte and with its port, or the request is answered 421 before anything else
 	// looks at it (server rule 28, headers). Empty checks nothing; a host that listens on a network sets it.
@@ -81,17 +87,11 @@ type Config struct {
 	// same pod or network, has no TLS to verify and goes through Go's default transport when this is nil.
 	UpstreamTransport http.RoundTripper
 
-	// Clock is the time sessions, snapshots, revocations and tokens are judged at; nil means the system
-	// clock.
+	// Clock is the time sessions, snapshots and revocations are judged at; nil means the system clock.
 	Clock func() time.Time
 
 	// Logger receives the proxy's operational events; nil logs nothing.
 	Logger *slog.Logger
-}
-
-// clockSetter is a Backend that keeps the server's clock for the token expiries it records.
-type clockSetter interface {
-	setClock(now func() time.Time)
 }
 
 // DefaultSnapshotTTL is the snapshot lifetime, and — when the fast path is on — the session lifetime: the
@@ -110,6 +110,8 @@ type Server struct {
 	snapTTL     time.Duration
 	revocations Revocations
 	gateway     *Gateway // nil in forward_auth-only mode (no Routes)
+	access      Access
+	extra       []ExtraHeader
 	hosts       []string
 	now         func() time.Time
 	log         *slog.Logger
@@ -123,6 +125,12 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfg.Sessions == nil || cfg.Revocations == nil {
 		return nil, errors.New("proxy: Sessions and Revocations are required: the host supplies the state replicas share")
+	}
+	if err := cfg.Access.Validate(); err != nil {
+		return nil, err
+	}
+	if err := CheckExtraHeaders(cfg.ExtraHeaders); err != nil {
+		return nil, err
 	}
 	if cfg.CookieName == "" {
 		cfg.CookieName = "ZERO-PEP-SID"
@@ -144,9 +152,6 @@ func New(cfg Config) (*Server, error) {
 	if now == nil {
 		now = time.Now
 	}
-	if b, ok := cfg.Backend.(clockSetter); ok {
-		b.setClock(now)
-	}
 	snap, err := newSnapshotter(cfg.SnapshotKeyPath, cfg.SnapshotPreviousKeyPath, snapTTL)
 	if err != nil {
 		return nil, err
@@ -165,13 +170,14 @@ func New(cfg Config) (*Server, error) {
 		snap:        snap,
 		snapTTL:     snapTTL,
 		revocations: cfg.Revocations,
+		access:      cfg.Access,
+		extra:       cfg.ExtraHeaders,
 		hosts:       slices.Clone(cfg.Hosts),
 		now:         now,
 		log:         log,
 	}
 	if snap != nil {
-		// The snapshot covers the whole session, so the stored session must live as long (it holds the refresh
-		// token) and there is no sliding idle: pin both the idle and absolute TTLs to the snapshot lifetime.
+		// The snapshot covers the whole session, so the stored session must live as long, and there is no sliding idle: pin both the idle and absolute TTLs to the snapshot lifetime.
 		sessions.ttl = snapTTL
 		sessions.maxLifetime = snapTTL
 		s.snapCookie = newCookieTemplate(cfg.CookieName+"-SNAP", cfg.InsecureCookie)
@@ -181,10 +187,12 @@ func New(cfg Config) (*Server, error) {
 	if len(cfg.Routes) > 0 {
 		// Both names, whether or not the snapshot is in use: a browser can still hold one from before.
 		ownCookies := []string{s.cookie.Name, newCookieTemplate(cfg.CookieName+"-SNAP", cfg.InsecureCookie).Name}
-		deps := gatewayDeps{currentSession: s.currentSession, backend: s.backend, now: now, transport: cfg.UpstreamTransport, revocations: s.revocations, log: log, ownCookies: ownCookies}
+		deps := gatewayDeps{
+			currentSession: s.currentSession, kind: s.backend.Kind, access: s.access, denied: s.renderDenied,
+			extraHeaders: s.extra, ownCookies: ownCookies, transport: cfg.UpstreamTransport, log: log,
+		}
 		if snap != nil {
-			deps.cookieName = s.snapCookie.Name // the snapshot gate validates the -SNAP cookie
-			deps.snapshotKeys = snap.decKeys
+			deps.snapshotIdentity = s.snapshotIdentity
 		}
 		gw, err := newGateway(cfg.Routes, deps)
 		if err != nil {
@@ -246,6 +254,11 @@ type errorData struct {
 	ReturnTo    string
 }
 
+// signedOutData offers the sign-out at the provider, where the user stays signed in otherwise.
+type signedOutData struct {
+	ProviderSignOutURL string
+}
+
 type qrData struct {
 	ProviderName string
 	AuthURL      string
@@ -254,40 +267,91 @@ type qrData struct {
 	ReturnTo     string
 }
 
-// handleAuth is the forward_auth subrequest: 202 + identity headers when authenticated, bare 401 otherwise
-// (Caddy's handle_response then redirects to /oauth2/start?rd=).
+// handleAuth is the forward_auth subrequest: 202 + identity headers for a user an access rule admits, 401 without a
+// session (Caddy's handle_response then redirects to /oauth2/start?rd=), and 403 for a user no rule admits, with a
+// page for a browser. access names the lists of rules to ask, separated by commas; without it any list admits.
 func (s *Server) handleAuth(w http.ResponseWriter, r *http.Request) {
-	// Fast path: validate the encrypted snapshot locally — no store — for the whole session lifetime. Revoked
-	// sessions are rejected immediately via Revocations.
+	q, err := parameters(r, "access")
+	if err != nil {
+		// What this endpoint does not know may be a restriction another proxy has (oauth2-proxy's
+		// allowed_groups), so ignoring it would admit whom the edge means to keep out.
+		s.log.Error("forward_auth request with parameters this endpoint does not take, denying")
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	var names []string
+	if q.Has("access") {
+		names = strings.Split(q.Get("access"), ",")
+		if s.access.unknown(names) != "" {
+			s.log.Error("forward_auth request names access rules that do not exist, denying")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+	}
+	claims, ok := s.requestClaims(r)
+	if !ok {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	kind := s.backend.Kind(text(claims, "iss"))
+	if !s.access.admits(readIdentity(kind, claims), names) {
+		if wantsHTML(r) {
+			s.renderDenied(w)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if err := setIdentityHeaders(w.Header(), kind, claims, s.extra); err != nil {
+		s.log.Error("forward_auth identity headers", "error", err)
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// requestClaims resolves the user of r: from the snapshot, without a look at the store, for as long as the session
+// lasts, and otherwise from the stored session. The subrequest cannot mint the snapshot anew (forward_auth), so the
+// responses a browser gets itself do, those of the callback and the poll.
+func (s *Server) requestClaims(r *http.Request) (map[string]any, bool) {
 	if s.snap != nil {
 		if c, err := r.Cookie(s.snapCookie.Name); err == nil {
 			if claims, ok := s.snap.open(c.Value); ok {
-				revoked, err := s.revocations.Revoked(r.Context(), claims.SID)
-				if err != nil {
-					s.log.Error("revocation check failed, denying", "session_ref", logRef(claims.SID), "error", err)
-				}
-				if revoked || err != nil {
-					w.WriteHeader(http.StatusUnauthorized)
-					return
-				}
-				setIdentityHeaders(w.Header(), claims.Identity)
-				w.WriteHeader(http.StatusAccepted)
-				return
+				return claims.Identity, s.live(r.Context(), claims.SID)
 			}
 		}
-		// No valid snapshot → fall through to the store path; the /auth subrequest can't re-mint the cookie
-		// (forward_auth), so the snapshot is (re)minted on the browser-direct callback/poll responses.
 	}
 	sess, ok := s.currentSession(r)
 	if !ok || !sess.Authenticated() {
 		_, cookieErr := r.Cookie(s.cookie.Name)
 		s.log.Debug("forward_auth deny", "uri", withoutQuery(r.Header.Get("X-Forwarded-Uri")),
 			"cookie_present", cookieErr == nil, "session_found", ok)
-		w.WriteHeader(http.StatusUnauthorized)
-		return
+		return nil, false
 	}
-	setIdentityHeaders(w.Header(), sess.Identity)
-	w.WriteHeader(http.StatusAccepted)
+	return sess.Identity, true
+}
+
+// snapshotIdentity resolves the user of r from the snapshot alone.
+func (s *Server) snapshotIdentity(r *http.Request) (map[string]any, bool) {
+	c, err := r.Cookie(s.snapCookie.Name)
+	if err != nil {
+		return nil, false
+	}
+	claims, ok := s.snap.open(c.Value)
+	if !ok {
+		return nil, false
+	}
+	return claims.Identity, s.live(r.Context(), claims.SID)
+}
+
+// live reports whether the session sid was not revoked. A snapshot outlives a sign-out by up to its lifetime, so it
+// is never enough on its own; a revocation that cannot be checked denies.
+func (s *Server) live(ctx context.Context, sid string) bool {
+	revoked, err := s.revocations.Revoked(ctx, sid)
+	if err != nil {
+		s.log.Error("revocation check failed, denying", "session_ref", logRef(sid), "error", err)
+	}
+	return !revoked && err == nil
 }
 
 // setSnapshot mints the encrypted snapshot cookie for an authenticated session, on a browser-direct response
@@ -309,7 +373,7 @@ func (s *Server) setSnapshot(w http.ResponseWriter, sess *Session) {
 // all (localStorage) and fuzzy-filters.
 func sortProviders(providers []Provider) {
 	sort.SliceStable(providers, func(i, j int) bool {
-		oi, oj := providers[i].Type == "oidf", providers[j].Type == "oidf"
+		oi, oj := providers[i].Type == KindOIDF, providers[j].Type == KindOIDF
 		if oi != oj {
 			return !oi
 		}
@@ -352,8 +416,8 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 // IdP (Mode "redirect") or renders the decoupled QR (Mode "decoupled", OIDF). With no idp_iss it
 // auto-starts a single configured provider or shows the chooser.
 func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
-	q, err := parameters(r, "rd", "idp_iss", "scope")
-	if err != nil || checkReturnTo(q.Get("rd")) != nil || !s.scopeAllowed(q.Get("scope")) {
+	q, err := parameters(r, "rd", "idp_iss")
+	if err != nil || checkReturnTo(q.Get("rd")) != nil {
 		s.renderInvalidRequest(w)
 		return
 	}
@@ -400,7 +464,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 
 	sess := s.sessions.create()
 	sess.ReturnTo = rd
-	start, err := s.backend.StartLogin(r.Context(), sess, idpIss, q.Get("scope"))
+	start, err := s.backend.StartLogin(r.Context(), sess, idpIss)
 	if err != nil {
 		s.renderFailure(w, "login_failed", loginNotStarted, err, idpIss, rd)
 		return
@@ -440,12 +504,19 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // handlePoll reports decoupled-login progress for the cookie-bound session: 200 once authenticated (with
-// the return-to target), 202 while pending, 401 when there is no session. See DESIGN.md §3 — the cookie
+// the return-to target), 202 while pending, 403 when the login succeeded and no access rule admits
+// the user, 401 when there is no session. See DESIGN.md §3 — the cookie
 // correlates the waiting browser, state correlates the out-of-band callback (cf. RFC 8628 / OIDC CIBA).
 func (s *Server) handlePoll(w http.ResponseWriter, r *http.Request) {
 	sess, ok := s.currentSession(r)
 	if !ok {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"authenticated": false})
+		return
+	}
+	if sess.Denied {
+		s.sessions.remove(r.Context(), sess)
+		expireCookie(w, s.cookie)
+		writeJSON(w, http.StatusForbidden, map[string]any{"authenticated": false, "denied": true})
 		return
 	}
 	if sess.Authenticated() {
@@ -544,6 +615,20 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.renderFailure(w, "exchange_failed", loginNotCompleted, err, idpIss, rd, q.Get("code"), q.Get("state"))
 		return
 	}
+	kind := s.backend.Kind(text(sess.Identity, "iss"))
+	if !s.access.admits(readIdentity(kind, sess.Identity), nil) {
+		s.log.Warn("login refused: no access rule admits the user", "session_ref", logRef(sess.ID), "idp_iss", idpIss)
+		sess.Identity, sess.Denied = nil, true
+		if owns {
+			s.sessions.remove(r.Context(), sess)
+			expireCookie(w, s.cookie)
+		} else if err := s.sessions.save(r.Context(), sess); err != nil {
+			s.renderFailure(w, "server_error", loginNotCompleted, err, idpIss, rd)
+			return
+		}
+		s.renderDenied(w)
+		return
+	}
 	if err := s.sessions.save(r.Context(), sess); err != nil {
 		s.renderFailure(w, "server_error", loginNotCompleted, err, idpIss, rd)
 		return
@@ -614,7 +699,11 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 	// session that still authenticates. The bound keeps a stalled store from holding the handler instead.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), signOutTimeout)
 	defer cancel()
+	var providerURL string
 	if sess, ok := s.currentSession(r.WithContext(ctx)); ok {
+		if b, ok := s.backend.(providerSignOut); ok && sess.Authenticated() {
+			providerURL = b.signOutURL(sess.IDPIss)
+		}
 		_ = s.sessions.deleteByID(ctx, sess.ID)
 		s.revoke(ctx, sess.ID) // instant: any valid snapshot for this sid is rejected on the fast path
 	}
@@ -623,7 +712,7 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request) {
 		expireCookie(w, s.snapCookie)
 	}
 	if !xhr {
-		s.render.render(w, http.StatusOK, "signed_out.html", nil)
+		s.render.render(w, http.StatusOK, "signed_out.html", signedOutData{ProviderSignOutURL: providerURL})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -676,6 +765,11 @@ func (s *Server) renderFailure(w http.ResponseWriter, code, description string, 
 	s.renderError(w, code, description, idpIss, returnTo)
 }
 
+// renderDenied tells a browser that its user is signed in and may not enter. It names no rule.
+func (s *Server) renderDenied(w http.ResponseWriter) {
+	s.render.render(w, http.StatusForbidden, "denied.html", nil)
+}
+
 // renderInvalidRequest answers a request whose parameters are not what the endpoint takes. It names no
 // parameter and no value: both are the peer's (server rule 14).
 func (s *Server) renderInvalidRequest(w http.ResponseWriter) {
@@ -701,27 +795,6 @@ func parameters(r *http.Request, known ...string) (url.Values, error) {
 		}
 	}
 	return values, nil
-}
-
-// scopeAllowed reports whether scope, the scope parameter of a login start, asks only for scopes the backend
-// was configured with. An empty one asks for none and leaves the choice to the backend. Scope tokens are
-// separated by single spaces and are of RFC 6749 Section 3.3's characters; a backend that takes no scope from
-// the request allows none.
-func (s *Server) scopeAllowed(scope string) bool {
-	if scope == "" {
-		return true
-	}
-	lister, ok := s.backend.(scopeLister)
-	if !ok {
-		return false
-	}
-	allowed := lister.loginScopes()
-	for token := range strings.SplitSeq(scope, " ") {
-		if !slices.Contains(allowed, token) {
-			return false
-		}
-	}
-	return true
 }
 
 // maxReturnToBytes bounds rd. It travels in a query and is kept in the session record.

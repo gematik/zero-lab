@@ -1,16 +1,19 @@
 # zero-pep-proxy — configuration
 
-pep is configured from two sources:
+pep is configured from three sources:
 
-- `openid-providers.yaml` holds the identity providers (who can log in).
+- `openid-providers.yaml` holds the identity providers (where users log in).
+- `access.yaml` holds the access rules (who of them may enter).
 - Environment variables hold everything else — the server, the session/persistence secrets, and the
   single-provider shortcuts (how the gateway runs and where its state lives).
 
 The providers file holds only providers; it does not contain `PEP_PUBLIC_URL`, cookies, the session key,
 `PEP_DATABASE_URL`, etc.
 
-Every outbound request, to the providers, the federation, the IDP-Dienst's trust material and the PDP
-(`PEP_BACKEND=pdp`), is verified under the `web` profile of
+`zero-pep-proxy -config-test` checks all of it as the start does, asks the providers for their metadata, and exits with 0 or
+1. It opens neither the listener nor the database.
+
+Every outbound request, to the providers, the federation and the IDP-Dienst's trust material, is verified under the `web` profile of
 [`spec/pki-validation`](../../../../../spec/pki-validation/README.md) against the system's roots (the image's
 `ca-certificates`); there is no setting that turns it off.
 
@@ -35,13 +38,51 @@ oidf:   <oidf.FileConfig>               # one OIDF relying party (brings its fed
   only that environment ([naming and configuration](../../../../../docs/conventions/naming-and-config.md)).
   A federation master in that environment without the key stops the start.
 
-## 2. Environment variables (everything that is not a provider)
+## 2. `access.yaml` — who may enter
+
+Loaded from `PEP_ACCESS_PATH` (default `./access.yaml`). Without it, or with a rule that does not say what it seems to,
+the server does not start.
+
+```yaml
+access:
+  practice:
+    - kind: idpd
+      profession: [1.2.276.0.76.4.50]
+  staff:
+    - kind: oidc
+      issuer: https://login.example.org
+      email_domain: [example.org]
+```
+
+- Each name holds a list of rules. One matching rule admits; within a rule every field has to match, and of the values
+  of a field one is enough.
+- A route (`access: [practice]`) or an edge (`/oauth2/auth?access=practice,staff`) names the lists it takes. Without a
+  name every list counts.
+- The rules are asked at the login and at every request. A changed file takes effect with a restart, for the sessions
+  that exist too.
+
+| Field | For | Meaning |
+| --- | --- | --- |
+| `kind` | all, required | `idpd` (IDP-Dienst), `oidf` (OpenID Federation), `oidc` (a plain provider) |
+| `issuer` | all; required for `oidc` and beside `subject` | the provider |
+| `any: true` | all | every login of the kind and issuer; instead of the conditions below |
+| `subject` | all | `sub` |
+| `ti_id` | `idpd`, `oidf` | Telematik-ID or KVNR |
+| `profession` | `idpd`, `oidf` | OID of the role, from gemSpec_OID |
+| `organization` | `idpd`, `oidf` | IK number of the insurer |
+| `email`, `email_domain` | `oidc` | only an address the provider sends with `email_verified: true`; a domain does not cover its subdomains |
+| `group` | `oidc` | the claim `groups` |
+
+Full example: [`access.example.yaml`](access.example.yaml).
+
+## 3. Environment variables
 
 ### Config selection
 
 | Var / Flag | Purpose | Default |
 | --- | --- | --- |
 | `PEP_OPENID_PROVIDERS_PATH` | the providers file. When set it must exist; the default is optional | `./openid-providers.yaml` |
+| `PEP_ACCESS_PATH` | the access rules | `./access.yaml` |
 | `-w <dir>` | working dir: `chdir` (does **not** move the providers file's base path) | — |
 
 Provider source: the providers file when it exists, else the **single-provider env shortcuts** below (so dev
@@ -60,9 +101,11 @@ needs no file). The file and the shortcuts are mutually exclusive (the file wins
 | `PEP_LISTEN_TLS_CA_PATH`, `PEP_LISTEN_TLS_PEER_NAME` | mutual TLS, both or neither: the CA bundle clients chain to, and the comma-separated identities (DNS names or URIs such as SPIFFE IDs) admitted | — |
 | `PEP_PUBLIC_URL` | public origin the browser reaches pep at (the Caddy/ingress front, not pep directly) | `http://127.0.0.1:4180` |
 | `PEP_HOSTS` | more names requests may be sent to, comma-separated, for a proxy in front that sends another Host; a request for any other name is answered 421 | the host of PEP_PUBLIC_URL |
+| `PEP_HEALTH_LISTEN_URL` | a listener of its own for the probes, `http://address:port`. Unset, `PEP_LISTEN_URL`'s answers them; with mutual TLS there no probe reaches them | — |
+| `PEP_IDENTITY_HEADERS` | identity headers the application gets besides the usual, comma-separated: `ti_id`, `identity` (below) | — |
 | `PEP_COOKIE_NAME` | session cookie name | `ZERO-PEP-SID` |
 | `PEP_INSECURE_COOKIE` | `"true"` drops the `__Host-` prefix + `Secure` for dev; the proxy refuses to start with it unless `PEP_PUBLIC_URL` is `http` on `localhost` or `127.0.0.1`. The cookie is **secure by default** | `false` |
-| `PEP_TEMPLATE_DIR` | replace the embedded UI templates from this directory; it must hold every page (authenticator, complete, error, qr, sign_in, sign_out, signed_out `.html`), or the start fails | embedded |
+| `PEP_TEMPLATE_DIR` | replace the embedded UI templates from this directory; it must hold every page (authenticator, complete, denied, error, qr, sign_in, sign_out, signed_out `.html`), or the start fails | embedded |
 | `DEBUG` | any non-empty value → debug logging | off |
 
 ### Session & persistence (secrets are files, never values)
@@ -92,8 +135,7 @@ Make the store's key file with:
 printf 'k1 %s\n' "$(openssl rand -base64 32)" > store.key
 ```
 
-Expired rows leave the table every 10 minutes. A DPoP proof replay is judged by the verifier in the process that checks
-the proof; zero-pep-proxy checks none, it only signs them.
+Expired rows leave the table every 10 minutes.
 
 ### Single-provider shortcuts (the alternative to the providers file)
 
@@ -115,19 +157,43 @@ providers, use openid-providers.yaml.
 
 ---
 
-## Standalone gateway (reverse-proxy mode)
+## Probes
 
-By default pep runs in forward_auth mode (behind Caddy). Configure routes to make pep **gate and
-reverse-proxy** upstreams itself — an oauth2-proxy-style gateway, no Caddy needed. Gating runs as a
-`pep.Enforcer` chain (`session_cookie` + optional `scope`); each route injects the user identity or a
-DPoP-bound access token. The token needs an authorization server
-(`PEP_BACKEND=pdp`).
+| Path | 200 | 503 |
+| --- | --- | --- |
+| `/livez` | the process answers | — |
+| `/readyz` | the session store answers | it does not, or the server is stopping |
+
+They are answered before the check of the Host and before any route, so an application behind the gateway cannot have
+these two paths. For a liveness probe take `/livez` only: a restart does not bring a database back.
+
+## What the application gets
+
+| Header | Value | From |
+| --- | --- | --- |
+| `X-Auth-Request-User` | `sub` | every login |
+| `X-Auth-Request-Profession` | OID of the role | `idpd`, `oidf` |
+| `X-Auth-Request-Organization` | IK number of the insurer | `idpd`, `oidf` |
+| `X-Auth-Request-Preferred-Username` | `preferred_username` | `oidc` |
+| `X-Auth-Request-Email` | `email`, when the provider verified it | `oidc` |
+| `X-Auth-Request-Groups` | `groups`, comma-separated; a group with a comma in its name is left out | `oidc` |
+| `X-Auth-Request-TI-ID` | Telematik-ID or KVNR | `idpd`, `oidf`, only with `ti_id` |
+| `X-Auth-Request-Identity` | every claim of the ID token, base64url of JSON, a KVNR among them | every login, only with `identity` |
+
+A header whose value is not stated is not set. An edge has to copy the ones the application reads and to remove them all
+from what a client sends.
+
+## The gateway
+
+By default pep answers an edge (Caddy `forward_auth`, nginx `auth_request`) at `/oauth2/auth`: 202 with the headers, 401
+without a session, 403 when no access rule admits. An edge sends a browser to `/oauth2/start?rd=…` on 401 only; on 403 it
+passes the answer on, as a login would lead to the same refusal. With routes, pep is the application's reverse proxy
+itself ([gateway.md](../../docs/gateway.md)).
 
 | Var | Purpose |
 | --- | --- |
 | `PEP_ROUTES_PATH` | path to a routes YAML (authoritative when set) |
-| `PEP_API_UPSTREAM` | shortcut → `{ /api, inject: dpop, gate: session, strip }` |
-| `PEP_WEBAPP_UPSTREAM` | shortcut → `{ /, inject: identity, gate: snapshot }` |
+| `PEP_WEBAPP_UPSTREAM` | shortcut for one route: `/`, `inject: identity`, `gate: snapshot` |
 
 An `https` upstream's certificate is verified under the `web` profile of spec/pki-validation (the
 system's roots plus gematik's key, hash and revocation rules), as every other outbound call of pep.
@@ -137,22 +203,22 @@ A `routes.yaml`:
 
 ```yaml
 routes:
-  - path_prefix: /api          # longest-prefix wins; /oauth2/* always wins
-    upstream: http://resource-server:8080
-    inject: dpop               # Authorization: DPoP <token> + a fresh proof
-    gate: session              # stateful kv lookup (required for dpop)
-    strip_prefix: true         # /api/x → upstream /x
+  - path_prefix: /patients     # longest-prefix wins; /oauth2/* always wins
+    upstream: http://records:8080
+    access: [practice]         # one of these lists has to admit; none named: any list
+    inject: identity
+    headers: [ti_id]           # beside the usual headers; overrides PEP_IDENTITY_HEADERS
+    strip_prefix: true         # /patients/x → upstream /x
+  - path_prefix: /public
+    upstream: http://webapp:8080
+    gate: none                 # open to everybody
   - path_prefix: /
     upstream: http://webapp:8080
-    inject: identity           # X-Auth-Request-* headers (incl. base64url-JSON)
-    gate: snapshot             # stateless session cookie (needs PEP_SESSION_KEY_PATH)
-    scope: protected           # optional: also require this scope claim
+    inject: identity
 ```
 
-- `gate`: `none` (passthrough) · `snapshot` (stateless cookie, default for identity routes) · `session`
-  (stateful kv). `gate: snapshot` requires the snapshot fast path (`PEP_SESSION_KEY_PATH`).
-- `inject`: `none` · `identity` · `dpop`. `dpop` requires `gate: session` **and** the PDP backend (validated
-  at startup).
+- `gate`: `snapshot` (the encrypted cookie; default of a route with `inject` or `access`, needs `PEP_SESSION_KEY_PATH`) ·
+  `session` (the stored session) · `none` (default without both).
 - Unauthenticated requests: browsers (`Accept: text/html`) → `302 /oauth2/sign_in`; APIs → `401` JSON.
 
 ---
