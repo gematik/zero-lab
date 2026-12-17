@@ -1,5 +1,27 @@
 # Release Notes
 
+# Release go/kv v0.15.0
+
+### breaking
+- A `kv.Cursor` is a number and the ID of the event, no longer a number alone: `Number()` and `ID()` read it, the
+  zero value is the place before the first event. Numbers are given again after a failover that lost writes or a
+  restore, and a follower passed over the new events without noticing (TASK-533).
+- `Feed.Follow` returns a `kv.Stream`: `Events()` is the channel of before, `Err()` says why it closed. `Follow`
+  looks at the database before it returns, for at most `FirstLookTimeout`.
+
+### added
+- `ErrCursor`, with the causes `ErrRewound` (the database went back) and `ErrLapsed` (the events after the cursor
+  are past their retention). `docs/hosts.md` says what a host does on them and after a restore.
+- For backends: `Follower`, `Look`, `NewCursor`, `EventID`, `NewEventID`, `EventIDOf`; `kvtest.Rewound`.
+
+# Release go/kv/postgres v0.18.0 and go/kv/mariadb v0.8.0
+
+### breaking
+- go/kv v0.15.0, with the interface above (TASK-533).
+- `Open` needs the new schema steps: 6 on PostgreSQL, 5 and 6 on MariaDB. They add columns that may be NULL to
+  `kv_feed` and `kv_topic` without rewriting them; replicas of the release before go on beside them. Beside events
+  such a replica publishes, a database that went back shows by the numbers alone.
+
 # Release go/kv/mariadb v0.7.1
 
 ### fixed

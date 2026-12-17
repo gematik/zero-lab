@@ -138,3 +138,10 @@ func Pool(dsn string, opts ...Option) (maxConns int32, connectTimeout time.Durat
 	}
 	return cfg.MaxConns, cfg.ConnConfig.ConnectTimeout, nil
 }
+
+// SetFirstLookTimeout sets how long Follow waits for its first look.
+func SetFirstLookTimeout(d time.Duration) (restore func()) {
+	old := firstLookTimeout
+	firstLookTimeout = d
+	return func() { firstLookTimeout = old }
+}

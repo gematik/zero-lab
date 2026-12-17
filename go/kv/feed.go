@@ -27,10 +27,6 @@ import (
 	"time"
 )
 
-// Cursor is a place in a topic: the number of an event. Numbers of one topic count from 1 without a gap, in
-// the order in which the events were committed; 0 is the place before the first.
-type Cursor uint64
-
 // Event is one event of a topic.
 type Event struct {
 	Cursor  Cursor
@@ -47,16 +43,23 @@ type Event struct {
 //
 // An event is kept for the retention its publisher gave it and then gone. Numbers are without a gap, so a
 // follower that gets an event whose number is not the one after its cursor knows that events before it are
-// gone, and reads its state anew from where it is kept.
+// gone, and reads its state anew from where it is kept. It drops nothing it heard before: a gap can hide that
+// the database went back.
+//
+// A database that went back, by a failover that lost writes or a restore, gives numbers again that a follower
+// has seen. Each event names the one before it by its ID, so the follower is told ([ErrRewound]) before it
+// gets an event of the new history, also when that has passed the follower's cursor.
 type Feed interface {
 	// Publish appends event to topic and returns its cursor. It is kept for retention, which must be
 	// positive.
 	Publish(ctx context.Context, topic string, event []byte, retention time.Duration) (Cursor, error)
-	// Follow delivers the events of topic after from, those there are and those to come, until ctx ends,
-	// upon which the channel is closed. An error that ends it before is logged and closes the channel too;
-	// the follower calls Follow again from its cursor.
-	Follow(ctx context.Context, topic string, from Cursor) (<-chan Event, error)
-	// Latest returns the cursor of the last event published to topic, 0 if there was none.
+	// Follow delivers the events of topic after from, those there are and those to come, until ctx ends or an
+	// error does, which the stream's Err then returns. An [ErrCursor], from Follow or from the stream, says
+	// that the topic does not continue from the follower's place; after any other error the follower waits
+	// and calls Follow again from its cursor. Follow looks at the database before it returns, for at most
+	// [FirstLookTimeout].
+	Follow(ctx context.Context, topic string, from Cursor) (Stream, error)
+	// Latest returns the cursor of the last event published to topic, the zero value if there was none.
 	Latest(ctx context.Context, topic string) (Cursor, error)
 }
 

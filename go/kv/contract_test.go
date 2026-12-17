@@ -43,6 +43,21 @@ func TestMemory_FeedContract(t *testing.T) {
 	kvtest.Feed(t, func(*testing.T) kv.Store { return kv.NewMemory() })
 }
 
+func TestMemory_Rule13AFollowerIsToldThatTheDatabaseWentBack(t *testing.T) {
+	s := kv.NewMemory()
+	kvtest.Rewound(t, kvtest.History{
+		Open:          func(*testing.T) kv.Store { return shared{s.(memory)} },
+		Keep:          func(_ *testing.T, topic string) func() { return kv.KeepTopic(s, topic) },
+		PublishBefore: func(_ *testing.T, topic, payload string) { kv.PublishWithoutID(s, topic, payload) },
+		Chain: func(_ *testing.T, topic string) (links []kvtest.Link) {
+			kv.Links(s, topic, func(number uint64, id, previous kv.EventID) {
+				links = append(links, kvtest.Link{Number: number, ID: id, Previous: previous})
+			})
+			return links
+		},
+	})
+}
+
 func TestMemory_TxContract(t *testing.T) {
 	kvtest.Tx(t, func(*testing.T) kv.Store { return kv.NewMemory() })
 }

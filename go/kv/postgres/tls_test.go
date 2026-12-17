@@ -194,7 +194,7 @@ func TestOpen_Rule29TheServersCertificateIsVerifiedForItsCAAndItsName(t *testing
 	// The follower's own connection and the bus are made from the same configuration.
 	follow, cancel := context.WithCancel(ctx)
 	defer cancel()
-	events, err := s.(kv.Feed).Follow(follow, key, 0)
+	events, err := s.(kv.Feed).Follow(follow, key, kv.Cursor{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,9 +203,9 @@ func TestOpen_Rule29TheServersCertificateIsVerifiedForItsCAAndItsName(t *testing
 		t.Fatal(err)
 	}
 	select {
-	case e := <-events:
-		if e.Cursor != 1 {
-			t.Fatalf("number %d", e.Cursor)
+	case e := <-events.Events():
+		if e.Cursor.Number() != 1 {
+			t.Fatalf("number %d", e.Cursor.Number())
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the follower's connection over TLS delivered no event")

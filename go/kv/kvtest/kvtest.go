@@ -403,12 +403,12 @@ func Marker(t *testing.T, open func(t *testing.T, mark func(key string, value []
 const wait = 10 * time.Second
 
 // next takes the next event of a follower, or fails when none comes.
-func next(t *testing.T, events <-chan kv.Event) kv.Event {
+func next(t *testing.T, events kv.Stream) kv.Event {
 	t.Helper()
 	select {
-	case e, ok := <-events:
+	case e, ok := <-events.Events():
 		if !ok {
-			t.Fatal("the follower's channel was closed")
+			t.Fatalf("the follower's stream ended: %v", events.Err())
 		}
 		return e
 	case <-time.After(wait):
@@ -418,12 +418,15 @@ func next(t *testing.T, events <-chan kv.Event) kv.Event {
 }
 
 // none fails when a follower gets an event within a moment.
-func none(t *testing.T, events <-chan kv.Event) {
+func none(t *testing.T, events kv.Stream) {
 	t.Helper()
 	select {
-	case e, ok := <-events:
+	case e, ok := <-events.Events():
 		if ok {
-			t.Fatalf("an event came that should not have: number %d, %q", e.Cursor, e.Payload)
+			t.Fatalf("an event came that should not have: number %d, %q", e.Cursor.Number(), e.Payload)
+		}
+		if err := events.Err(); err != nil {
+			t.Fatalf("the follower's stream ended: %v", err)
 		}
 	case <-time.After(settle):
 	}
@@ -452,39 +455,43 @@ func Feed(t *testing.T, open func(t *testing.T) kv.Store) {
 
 	run("events come in order, numbered from one, and a follower takes up at its cursor", func(t *testing.T, f kv.Feed) {
 		a, b := topic("a"), topic("b")
-		if latest, err := f.Latest(ctx, a); err != nil || latest != 0 {
-			t.Fatalf("a topic without events: latest %d, err %v", latest, err)
+		if latest, err := f.Latest(ctx, a); err != nil || latest.Number() != 0 {
+			t.Fatalf("a topic without events: latest %d, err %v", latest.Number(), err)
 		}
+		var third kv.Cursor
 		for i := 1; i <= 5; i++ {
 			cursor, err := f.Publish(ctx, a, fmt.Append(nil, i), time.Minute)
-			if err != nil || cursor != kv.Cursor(i) {
-				t.Fatalf("event %d: cursor %d, err %v", i, cursor, err)
+			if err != nil || cursor.Number() != uint64(i) {
+				t.Fatalf("event %d: cursor %d, err %v", i, cursor.Number(), err)
+			}
+			if i == 3 {
+				third = cursor
 			}
 		}
-		if cursor, err := f.Publish(ctx, b, []byte("other"), time.Minute); err != nil || cursor != 1 {
-			t.Fatalf("another topic counts for itself: cursor %d, err %v", cursor, err)
+		if cursor, err := f.Publish(ctx, b, []byte("other"), time.Minute); err != nil || cursor.Number() != 1 {
+			t.Fatalf("another topic counts for itself: cursor %d, err %v", cursor.Number(), err)
 		}
-		if latest, err := f.Latest(ctx, a); err != nil || latest != 5 {
-			t.Fatalf("latest %d, err %v", latest, err)
+		if latest, err := f.Latest(ctx, a); err != nil || latest.Number() != 5 {
+			t.Fatalf("latest %d, err %v", latest.Number(), err)
 		}
 		follow, cancel := context.WithCancel(ctx)
 		defer cancel()
-		all, err := f.Follow(follow, a, 0)
+		all, err := f.Follow(follow, a, kv.Cursor{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		for i := 1; i <= 5; i++ {
-			if e := next(t, all); e.Cursor != kv.Cursor(i) || string(e.Payload) != strconv.Itoa(i) || e.At.IsZero() {
-				t.Fatalf("event %d: number %d, %q, at %v", i, e.Cursor, e.Payload, e.At)
+			if e := next(t, all); e.Cursor.Number() != uint64(i) || string(e.Payload) != strconv.Itoa(i) || e.At.IsZero() {
+				t.Fatalf("event %d: number %d, %q, at %v", i, e.Cursor.Number(), e.Payload, e.At)
 			}
 		}
-		rest, err := f.Follow(follow, a, 3)
+		rest, err := f.Follow(follow, a, third)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for i := 4; i <= 5; i++ {
-			if e := next(t, rest); e.Cursor != kv.Cursor(i) {
-				t.Fatalf("after cursor 3: number %d, want %d", e.Cursor, i)
+			if e := next(t, rest); e.Cursor.Number() != uint64(i) {
+				t.Fatalf("after cursor 3: number %d, want %d", e.Cursor.Number(), i)
 			}
 		}
 		none(t, rest)
@@ -493,7 +500,7 @@ func Feed(t *testing.T, open func(t *testing.T) kv.Store) {
 	run("a follower gets what is published after it began, and its channel closes when it ends", func(t *testing.T, f kv.Feed) {
 		a := topic("live")
 		follow, cancel := context.WithCancel(ctx)
-		events, err := f.Follow(follow, a, 0)
+		events, err := f.Follow(follow, a, kv.Cursor{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -501,12 +508,12 @@ func Feed(t *testing.T, open func(t *testing.T) kv.Store) {
 		if _, err := f.Publish(ctx, a, []byte("first"), time.Minute); err != nil {
 			t.Fatal(err)
 		}
-		if e := next(t, events); e.Cursor != 1 || string(e.Payload) != "first" {
-			t.Fatalf("number %d, %q", e.Cursor, e.Payload)
+		if e := next(t, events); e.Cursor.Number() != 1 || string(e.Payload) != "first" {
+			t.Fatalf("number %d, %q", e.Cursor.Number(), e.Payload)
 		}
 		cancel()
 		select {
-		case _, ok := <-events:
+		case _, ok := <-events.Events():
 			if ok {
 				t.Fatal("an event came after the follower ended")
 			}
@@ -520,7 +527,7 @@ func Feed(t *testing.T, open func(t *testing.T) kv.Store) {
 		const each = 10
 		follow, cancel := context.WithCancel(ctx)
 		defer cancel()
-		events, err := f.Follow(follow, a, 0)
+		events, err := f.Follow(follow, a, kv.Cursor{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -540,8 +547,8 @@ func Feed(t *testing.T, open func(t *testing.T) kv.Store) {
 		seen := map[string]bool{}
 		for i := 1; i <= concurrent*each; i++ {
 			e := next(t, events)
-			if e.Cursor != kv.Cursor(i) {
-				t.Fatalf("event %d has the number %d", i, e.Cursor)
+			if e.Cursor.Number() != uint64(i) {
+				t.Fatalf("event %d has the number %d", i, e.Cursor.Number())
 			}
 			seen[string(e.Payload)] = true
 		}
@@ -553,8 +560,8 @@ func Feed(t *testing.T, open func(t *testing.T) kv.Store) {
 		if len(seen) != concurrent*each {
 			t.Fatalf("%d different events came, of %d", len(seen), concurrent*each)
 		}
-		if latest, err := f.Latest(ctx, a); err != nil || latest != concurrent*each {
-			t.Fatalf("latest %d, err %v", latest, err)
+		if latest, err := f.Latest(ctx, a); err != nil || latest.Number() != concurrent*each {
+			t.Fatalf("latest %d, err %v", latest.Number(), err)
 		}
 	})
 
@@ -569,12 +576,12 @@ func Feed(t *testing.T, open func(t *testing.T) kv.Store) {
 		}
 		follow, cancel := context.WithCancel(ctx)
 		defer cancel()
-		events, err := f.Follow(follow, a, 0)
+		events, err := f.Follow(follow, a, kv.Cursor{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if e := next(t, events); e.Cursor != 2 || string(e.Payload) != "long" {
-			t.Fatalf("number %d, %q: the event whose retention is over was expected to be gone", e.Cursor, e.Payload)
+		if e := next(t, events); e.Cursor.Number() != 2 || string(e.Payload) != "long" {
+			t.Fatalf("number %d, %q: the event whose retention is over was expected to be gone", e.Cursor.Number(), e.Payload)
 		}
 	})
 
@@ -645,8 +652,8 @@ func Tx(t *testing.T, open func(t *testing.T) kv.Store) {
 		if got, _, _ := s.Get(ctx, p+"standing"); string(got) != "before" {
 			t.Errorf("a record the failed transaction wrote over holds %q", got)
 		}
-		if latest, err := f.Latest(ctx, a); err != nil || latest != 0 {
-			t.Errorf("the failed transaction's event: latest %d, err %v", latest, err)
+		if latest, err := f.Latest(ctx, a); err != nil || latest.Number() != 0 {
+			t.Errorf("the failed transaction's event: latest %d, err %v", latest.Number(), err)
 		}
 		if err := tr.Tx(ctx, write(nil)); err != nil {
 			t.Fatal(err)
@@ -657,8 +664,8 @@ func Tx(t *testing.T, open func(t *testing.T) kv.Store) {
 		if got, _, _ := s.Get(ctx, p+"standing"); string(got) != "after" {
 			t.Errorf("the record written over holds %q", got)
 		}
-		if latest, err := f.Latest(ctx, a); err != nil || latest != 1 {
-			t.Errorf("the event of the transaction: latest %d, err %v", latest, err)
+		if latest, err := f.Latest(ctx, a); err != nil || latest.Number() != 1 {
+			t.Errorf("the event of the transaction: latest %d, err %v", latest.Number(), err)
 		}
 	})
 
@@ -887,8 +894,8 @@ func Tx(t *testing.T, open func(t *testing.T) kv.Store) {
 					}
 				}
 			}
-			if latest, err := s.(kv.Feed).Latest(ctx, a); err != nil || int(latest) != committed {
-				t.Errorf("%d transactions committed and %d events are there: %v", committed, latest, err)
+			if latest, err := s.(kv.Feed).Latest(ctx, a); err != nil || latest.Number() != uint64(committed) {
+				t.Errorf("%d transactions committed and %d events are there: %v", committed, latest.Number(), err)
 			}
 		})
 	}
@@ -1035,7 +1042,7 @@ func Ephemeral(t *testing.T, open func(t *testing.T) kv.Store) {
 			if _, err := f.Publish(ctx, topic("ephemeral"), []byte("e"), time.Minute); !errors.Is(err, kv.ErrEphemeralEvent) {
 				t.Errorf("Publish: %v", err)
 			}
-			if _, err := f.Follow(ctx, topic("ephemeral"), 0); !errors.Is(err, kv.ErrEphemeralEvent) {
+			if _, err := f.Follow(ctx, topic("ephemeral"), kv.Cursor{}); !errors.Is(err, kv.ErrEphemeralEvent) {
 				t.Errorf("Follow: %v", err)
 			}
 			if _, err := f.Latest(ctx, topic("ephemeral")); !errors.Is(err, kv.ErrEphemeralEvent) {
@@ -1082,11 +1089,11 @@ func SealedFeed(t *testing.T, open func(t *testing.T) kv.Store) {
 			test(t, raw, kv.NewSealedFeed(raw, ring(t, "a"), "kvtest events"))
 		})
 	}
-	follow := func(t *testing.T, f kv.Feed, topic string) <-chan kv.Event {
+	follow := func(t *testing.T, f kv.Feed, topic string) kv.Stream {
 		t.Helper()
 		ctx, cancel := context.WithCancel(ctx)
 		t.Cleanup(cancel)
-		events, err := f.Follow(ctx, topic, 0)
+		events, err := f.Follow(ctx, topic, kv.Cursor{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1096,21 +1103,21 @@ func SealedFeed(t *testing.T, open func(t *testing.T) kv.Store) {
 	run("an event is read as published, and the feed below holds no payload", func(t *testing.T, raw, sealed kv.Feed) {
 		a := topic("sealed")
 		for i := 1; i <= 3; i++ {
-			if cursor, err := sealed.Publish(ctx, a, fmt.Appendf(nil, "%s %d", secret, i), time.Minute); err != nil || cursor != kv.Cursor(i) {
-				t.Fatalf("event %d: cursor %d, err %v", i, cursor, err)
+			if cursor, err := sealed.Publish(ctx, a, fmt.Appendf(nil, "%s %d", secret, i), time.Minute); err != nil || cursor.Number() != uint64(i) {
+				t.Fatalf("event %d: cursor %d, err %v", i, cursor.Number(), err)
 			}
 		}
 		below, opened := follow(t, raw, a), follow(t, sealed, a)
 		for i := 1; i <= 3; i++ {
 			if e := next(t, below); bytes.Contains(e.Payload, []byte("Mustermann")) {
-				t.Fatalf("the feed below holds event %d in the clear", e.Cursor)
+				t.Fatalf("the feed below holds event %d in the clear", e.Cursor.Number())
 			}
-			if e := next(t, opened); e.Cursor != kv.Cursor(i) || string(e.Payload) != fmt.Sprintf("%s %d", secret, i) {
-				t.Fatalf("event %d: number %d, %q", i, e.Cursor, e.Payload)
+			if e := next(t, opened); e.Cursor.Number() != uint64(i) || string(e.Payload) != fmt.Sprintf("%s %d", secret, i) {
+				t.Fatalf("event %d: number %d, %q", i, e.Cursor.Number(), e.Payload)
 			}
 		}
-		if latest, err := sealed.Latest(ctx, a); err != nil || latest != 3 {
-			t.Fatalf("latest %d, err %v", latest, err)
+		if latest, err := sealed.Latest(ctx, a); err != nil || latest.Number() != 3 {
+			t.Fatalf("latest %d, err %v", latest.Number(), err)
 		}
 	})
 
@@ -1133,12 +1140,12 @@ func SealedFeed(t *testing.T, open func(t *testing.T) kv.Store) {
 		}
 		none(t, follow(t, sealed, b))
 		opened := follow(t, sealed, a)
-		if e := next(t, opened); e.Cursor != 1 || string(e.Payload) != secret {
-			t.Fatalf("the event in its place: number %d, %q", e.Cursor, e.Payload)
+		if e := next(t, opened); e.Cursor.Number() != 1 || string(e.Payload) != secret {
+			t.Fatalf("the event in its place: number %d, %q", e.Cursor.Number(), e.Payload)
 		}
 		// Number 2 is the copy: it is left out, and the number that is missing shows it.
-		if e := next(t, opened); e.Cursor != 3 || string(e.Payload) != "after" {
-			t.Fatalf("after the copy: number %d, %q", e.Cursor, e.Payload)
+		if e := next(t, opened); e.Cursor.Number() != 3 || string(e.Payload) != "after" {
+			t.Fatalf("after the copy: number %d, %q", e.Cursor.Number(), e.Payload)
 		}
 	})
 
@@ -1159,8 +1166,8 @@ func SealedFeed(t *testing.T, open func(t *testing.T) kv.Store) {
 			}
 		}
 		opened := follow(t, sealed, a)
-		if e := next(t, opened); e.Cursor != 1 {
-			t.Fatalf("number %d", e.Cursor)
+		if e := next(t, opened); e.Cursor.Number() != 1 {
+			t.Fatalf("number %d", e.Cursor.Number())
 		}
 		none(t, opened)
 	})
@@ -1176,8 +1183,8 @@ func SealedFeed(t *testing.T, open func(t *testing.T) kv.Store) {
 		}
 		opened := follow(t, rotated, a)
 		for i, want := range []string{"old key", "new key"} {
-			if e := next(t, opened); e.Cursor != kv.Cursor(i+1) || string(e.Payload) != want {
-				t.Fatalf("event %d: number %d, %q", i+1, e.Cursor, e.Payload)
+			if e := next(t, opened); e.Cursor.Number() != uint64(i+1) || string(e.Payload) != want {
+				t.Fatalf("event %d: number %d, %q", i+1, e.Cursor.Number(), e.Payload)
 			}
 		}
 	})

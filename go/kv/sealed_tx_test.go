@@ -113,19 +113,19 @@ func TestSealed_Rule5ATransactionSealsTheEventItPublishes(t *testing.T) {
 	}
 	follow, cancel := context.WithCancel(ctx)
 	defer cancel()
-	below, err := raw.(kv.Feed).Follow(follow, "revocations", 0)
+	below, err := raw.(kv.Feed).Follow(follow, "revocations", kv.Cursor{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := <-below; e.Cursor != 1 || bytes.Contains(e.Payload, []byte("who was revoked")) {
-		t.Fatalf("the store below holds event %d in the clear", e.Cursor)
+	if e := <-below.Events(); e.Cursor.Number() != 1 || bytes.Contains(e.Payload, []byte("who was revoked")) {
+		t.Fatalf("the store below holds event %d in the clear", e.Cursor.Number())
 	}
-	opened, err := sealed.(kv.Feed).Follow(follow, "revocations", 0)
+	opened, err := sealed.(kv.Feed).Follow(follow, "revocations", kv.Cursor{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := <-opened; e.Cursor != 1 || string(e.Payload) != "who was revoked" {
-		t.Fatalf("the follower of the sealed store got event %d, %q", e.Cursor, e.Payload)
+	if e := <-opened.Events(); e.Cursor.Number() != 1 || string(e.Payload) != "who was revoked" {
+		t.Fatalf("the follower of the sealed store got event %d, %q", e.Cursor.Number(), e.Payload)
 	}
 }
 

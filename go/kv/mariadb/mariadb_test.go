@@ -453,8 +453,8 @@ func TestOpen_Task429RunsNoDDLAndWorksWithAUserThatMayNotChangeTheSchema(t *test
 	}); err != nil {
 		t.Fatalf("a transaction that reads, writes and publishes: %v", err)
 	}
-	if latest, err := s.(kv.Feed).Latest(ctx, "changes"); err != nil || latest != 1 {
-		t.Fatalf("Latest: %d, err %v", latest, err)
+	if latest, err := s.(kv.Feed).Latest(ctx, "changes"); err != nil || latest.Number() != 1 {
+		t.Fatalf("Latest: %d, err %v", latest.Number(), err)
 	}
 	cache, err := mariadb.Open(ctx, dsn, user, password, plain(mariadb.WithEphemeral())...)
 	if err != nil {

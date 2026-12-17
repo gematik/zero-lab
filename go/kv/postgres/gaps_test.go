@@ -357,8 +357,8 @@ func TestPostgres_CleanupRemovesTheEventsWhoseRetentionIsOver(t *testing.T) {
 	if n, payload := events(); n != 1 || payload != "long" {
 		t.Errorf("after Cleanup the table holds %d events: %s", n, payload)
 	}
-	if latest, err := feed.Latest(ctx, "kept"); err != nil || latest != 2 {
-		t.Errorf("the topic's counter after Cleanup: %d, err %v", latest, err)
+	if latest, err := feed.Latest(ctx, "kept"); err != nil || latest.Number() != 2 {
+		t.Errorf("the topic's counter after Cleanup: %d, err %v", latest.Number(), err)
 	}
 }
 
@@ -375,19 +375,19 @@ func TestPostgres_Task432AnEventWrittenWhileTheFollowerWaitsUntoldArrivesByItsLo
 	defer s.Close()
 	follow, cancel := context.WithCancel(ctx)
 	defer cancel()
-	events, err := s.(kv.Feed).Follow(follow, "untold", 0)
+	events, err := s.(kv.Feed).Follow(follow, "untold", kv.Cursor{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.(kv.Feed).Publish(ctx, "untold", []byte("told"), time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	take := func(number kv.Cursor, payload string) {
+	take := func(number uint64, payload string) {
 		t.Helper()
 		select {
-		case e := <-events:
-			if e.Cursor != number || string(e.Payload) != payload {
-				t.Fatalf("event %d, %q: want %d, %q", e.Cursor, e.Payload, number, payload)
+		case e := <-events.Events():
+			if e.Cursor.Number() != number || string(e.Payload) != payload {
+				t.Fatalf("event %d, %q: want %d, %q", e.Cursor.Number(), e.Payload, number, payload)
 			}
 		case <-time.After(5 * time.Second):
 			t.Fatalf("event %d did not arrive", number)

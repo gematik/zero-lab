@@ -795,7 +795,7 @@ func rotation(t *testing.T, open Open, stages keyStages) {
 
 // follower is a follower of a topic that keeps its cursor, as a host does.
 type follower struct {
-	events <-chan kv.Event
+	events kv.Stream
 	cancel context.CancelFunc
 	cursor kv.Cursor
 }
@@ -817,8 +817,8 @@ func follow(t *testing.T, feed kv.Feed, topic string, from kv.Cursor) *follower 
 func (f *follower) next(t *testing.T) kv.Event {
 	t.Helper()
 	e := next(t, f.events)
-	if e.Cursor != f.cursor+1 {
-		t.Fatalf("after event %d came event %d", f.cursor, e.Cursor)
+	if e.Cursor.Number() != f.cursor.Number()+1 {
+		t.Fatalf("after event %d came event %d", f.cursor.Number(), e.Cursor.Number())
 	}
 	f.cursor = e.Cursor
 	return e
@@ -866,27 +866,27 @@ func SealedEvents(t *testing.T, open Open) {
 	expect := func(t *testing.T, f *follower, sid string) {
 		t.Helper()
 		if e := f.next(t); string(e.Payload) != sid {
-			t.Fatalf("event %d: %q, want %q", e.Cursor, e.Payload, sid)
+			t.Fatalf("event %d: %q, want %q", e.Cursor.Number(), e.Payload, sid)
 		}
 	}
 
-	following := follow(t, program(feedKeys.old), a, 0)
+	following := follow(t, program(feedKeys.old), a, kv.Cursor{})
 	first, second := revoke(feedKeys.old), revoke(feedKeys.old)
 	expect(t, following, first)
 	expect(t, following, second)
 
 	t.Run("the database holds no event in the clear, the follower's keys open no record, and the records' keys no event", func(t *testing.T) {
-		below := follow(t, raws[1].(kv.Feed), a, 0)
+		below := follow(t, raws[1].(kv.Feed), a, kv.Cursor{})
 		for range 2 {
 			if e := below.next(t); bytes.Contains(e.Payload, []byte("Mustermann")) {
-				t.Errorf("the database holds event %d in the clear", e.Cursor)
+				t.Errorf("the database holds event %d in the clear", e.Cursor.Number())
 			}
 		}
 		if err := failsClosed(kv.NewSealed(raws[1], feedKeys.old, records).Get(ctx, p+"revoked:"+first)); err != nil {
 			t.Errorf("a record under the keys of the feed: %v", err)
 		}
-		none(t, follow(t, kv.NewSealedFeed(raws[1].(kv.Feed), recordKeys, feedPurpose), a, 0).events)
-		none(t, follow(t, kv.NewSealed(raws[1], recordKeys, records).(kv.Feed), a, 0).events)
+		none(t, follow(t, kv.NewSealedFeed(raws[1].(kv.Feed), recordKeys, feedPurpose), a, kv.Cursor{}).events)
+		none(t, follow(t, kv.NewSealed(raws[1], recordKeys, records).(kv.Feed), a, kv.Cursor{}).events)
 	})
 
 	t.Run("the follower restarts with each stage's file and takes up at its cursor", func(t *testing.T) {
@@ -902,10 +902,10 @@ func SealedEvents(t *testing.T, open Open) {
 	})
 
 	t.Run("a follower that lost the old key sees the events sealed under it as a gap", func(t *testing.T) {
-		alone := follow(t, program(feedKeys.alone), a, 0)
-		for _, number := range []kv.Cursor{4, 6} {
-			if e := next(t, alone.events); e.Cursor != number {
-				t.Fatalf("event %d came, want %d: 1, 2, 3 and 5 are sealed under the old key", e.Cursor, number)
+		alone := follow(t, program(feedKeys.alone), a, kv.Cursor{})
+		for _, number := range []uint64{4, 6} {
+			if e := next(t, alone.events); e.Cursor.Number() != number {
+				t.Fatalf("event %d came, want %d: 1, 2, 3 and 5 are sealed under the old key", e.Cursor.Number(), number)
 			}
 		}
 		following = follow(whole, program(feedKeys.alone), a, following.stop())
@@ -961,7 +961,7 @@ func Revocations(t *testing.T, open Open) {
 	hears := func(t *testing.T, f *follower, pod kv.Store, sid string) {
 		t.Helper()
 		if e := f.next(t); string(e.Payload) != sid {
-			t.Fatalf("event %d: %q, want %q", e.Cursor, e.Payload, sid)
+			t.Fatalf("event %d: %q, want %q", e.Cursor.Number(), e.Payload, sid)
 		}
 		if _, found, err := pod.Get(ctx, p+"session:"+sid); err != nil || found {
 			t.Errorf("the follower heard of %s while its pod still finds the session: found %v, err %v", sid, found, err)
@@ -970,7 +970,7 @@ func Revocations(t *testing.T, open Open) {
 			t.Errorf("the follower heard of %s while its pod does not find the revocation: found %v, err %v", sid, found, err)
 		}
 	}
-	followers := []*follower{nil, follow(t, pods[1].(kv.Feed), a, 0), follow(t, pods[2].(kv.Feed), a, 0)}
+	followers := []*follower{nil, follow(t, pods[1].(kv.Feed), a, kv.Cursor{}), follow(t, pods[2].(kv.Feed), a, kv.Cursor{})}
 
 	t.Run("a revocation by one pod reaches the followers of the others, in order, after the change it tells of", func(t *testing.T) {
 		for i := range 9 {
@@ -1025,11 +1025,11 @@ func Revocations(t *testing.T, open Open) {
 		kept := revoke(pods[0], time.Minute, nil)
 		back := follow(t, pods[2].(kv.Feed), a, cursor)
 		e := next(t, back.events)
-		if e.Cursor != cursor+3 || string(e.Payload) != kept {
-			t.Fatalf("after event %d came event %d, %q: the two before it were kept for %v", cursor, e.Cursor, e.Payload, expiry)
+		if e.Cursor.Number() != cursor.Number()+3 || string(e.Payload) != kept {
+			t.Fatalf("after event %d came event %d, %q: the two before it were kept for %v", cursor.Number(), e.Cursor.Number(), e.Payload, expiry)
 		}
 		if latest, err := pods[2].(kv.Feed).Latest(ctx, a); err != nil || latest != e.Cursor {
-			t.Errorf("latest %d, err %v", latest, err)
+			t.Errorf("latest %d, err %v", latest.Number(), err)
 		}
 		for _, sid := range gone {
 			if got, found, err := pods[2].Get(ctx, p+"revoked:"+sid); err != nil || !found || string(got) != sid {
@@ -1037,8 +1037,8 @@ func Revocations(t *testing.T, open Open) {
 			}
 		}
 		revoked, err := pods[2].Keys(ctx, p+"revoked:")
-		if err != nil || len(revoked) != int(e.Cursor) {
-			t.Errorf("%d revocations are in the records, of %d that were published: %v", len(revoked), e.Cursor, err)
+		if err != nil || len(revoked) != int(e.Cursor.Number()) {
+			t.Errorf("%d revocations are in the records, of %d that were published: %v", len(revoked), e.Cursor.Number(), err)
 		}
 	})
 }
@@ -1125,7 +1125,7 @@ func Logins(t *testing.T, open Open) {
 		})
 	}
 
-	following := follow(t, pods[1].(kv.Feed), a, 0)
+	following := follow(t, pods[1].(kv.Feed), a, kv.Cursor{})
 	var wg sync.WaitGroup
 	errs := make(chan error, len(users)*len(pods)*perPod)
 	for _, user := range users {
@@ -1151,7 +1151,7 @@ func Logins(t *testing.T, open Open) {
 	for range len(users) * (logins - limit) {
 		e := following.next(t)
 		if revoked[string(e.Payload)] {
-			t.Errorf("event %d revokes %s a second time", e.Cursor, e.Payload)
+			t.Errorf("event %d revokes %s a second time", e.Cursor.Number(), e.Payload)
 		}
 		revoked[string(e.Payload)] = true
 	}

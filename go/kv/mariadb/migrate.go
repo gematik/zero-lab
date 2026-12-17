@@ -49,6 +49,8 @@ var steps = []step{
 	{schema.Step{Version: 2, Name: "the feed: the counter of each topic"}, topicTableSQL},
 	{schema.Step{Version: 3, Name: "the feed: events"}, feedTableSQL},
 	{schema.Step{Version: 4, Name: "the table of ephemeral records"}, cacheTableSQL},
+	{schema.Step{Version: 5, Name: "the feed: the ID of each event and of the one before it"}, feedIDSQL},
+	{schema.Step{Version: 6, Name: "the feed: the ID of each topic's last event"}, topicIDSQL},
 }
 
 // The key is binary: it compares byte by byte, as keys do in memory and in Postgres, and a prefix scan

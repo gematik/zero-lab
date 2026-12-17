@@ -1,10 +1,10 @@
 ---
 id: TASK-533
 title: 'kv: a follower of the feed notices that the database went back'
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-13T11:04:00Z'
-updated_date: '2026-12-13T13:17:00Z'
+updated_date: '2026-12-17T07:16:00Z'
 labels:
   - go
   - kv
@@ -29,13 +29,13 @@ TASK-531 makes the failover rare where its check holds; a restore stays. No host
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A follower whose cursor is of a history the database no longer has is told so by an error of its own, before it gets any later event, also when the new numbers have passed the cursor
-- [ ] #2 A failover or restore that lost nothing the follower has seen does not disturb it
-- [ ] #3 Releases of before and after the schema step publish and follow side by side without a false report
-- [ ] #4 The contract tests of kvtest prove it in memory, on PostgreSQL, MariaDB and Galera
-- [ ] #5 hosts.md says what a host does on that error and after a restore
-- [ ] #6 A running follower reports the break itself, and a database that went back is told apart from events past their retention
-- [ ] #7 An event committed while a follower looks never makes a false report
+- [x] #1 A follower whose cursor is of a history the database no longer has is told so by an error of its own, before it gets any later event, also when the new numbers have passed the cursor
+- [x] #2 A failover or restore that lost nothing the follower has seen does not disturb it
+- [x] #3 Releases of before and after the schema step publish and follow side by side without a false report
+- [x] #4 The contract tests of kvtest prove it in memory, on PostgreSQL, MariaDB and Galera
+- [x] #5 hosts.md says what a host does on that error and after a restore
+- [x] #6 A running follower reports the break itself, and a database that went back is told apart from events past their retention
+- [x] #7 An event committed while a follower looks never makes a false report
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -143,3 +143,25 @@ The first three are ErrRewound, the fourth is ErrLapsed; the fourth is silent to
 2. A lapse is an ErrCursor too, with a cause of its own.
 3. zero-pep-proxy's revocations (kv.Bus, kv/revoked) do not move to the feed here. They have not got this defect: the set reads all stored revocations anew on an interval and drops none before its end (Reconcile in go/kv/revoked/revoked.go).
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16: built as planned, in go/kv/follow.go (the judgement and the stream, one for all backends), memory, postgres and mariadb. Differences from the plan: the first look of Follow also delivers what it found, and on PostgreSQL the follower looks again once its LISTEN stands, so no event falls between; MariaDB needs two steps (5 and 6), since a step there is one statement.
+Passed: kvtest.Rewound in memory, on PostgreSQL 18 and on MariaDB 10.11 and 12.3, with the whole suites of both backends (race detector); just check-changed. Five deliberate faults in the judgement each fail the suite.
+Open: the run through three Galera nodes (criterion 4), just kv-e2e-test, and the contract step for kv_feed.id, which gets its task when the first host takes the feed.
+
+2026-12-16, later: the first run through Galera failed in one test of kvtest.Rewound (276 events for 160). The test's function went on after a lost statement, which MariaDB then ran outside the transaction: a defect of go/kv/mariadb older than this task, now TASK-543. With the function returning the error, the feed suites and Rewound passed three times through three writing nodes.
+
+just kv-e2e-test passed on 2026-12-16 (memory, PostgreSQL, MariaDB, Galera, three times each). Open before the merge: the full just check.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Each event names the one before it, and a cursor is a number and an ID. Follow and a running stream (Stream.Err) return ErrRewound when the database went back and ErrLapsed when the events after the cursor are past their retention, on memory, PostgreSQL (schema step 6) and MariaDB (steps 5 and 6). The interface of kv.Feed breaks; no host uses it yet. hosts.md says what a host does on both errors and after a restore.
+
+Verified on the rebased branch: just kv-postgres-test, just kv-mariadb-test (10.11, 12.3, TLS, three Galera nodes), just kv-e2e-test, and the steps of just check in go/ but for the known go-jose v3 findings in zaddy (TASK-522); api-lint was not run, no contract changed.
+
+Open: the release (kv v0.15.0, then kv/postgres v0.18.0 and kv/mariadb v0.8.0 pinned to it), and the contract step for kv_feed.id, which gets its task when the first host takes the feed.
+<!-- SECTION:FINAL_SUMMARY:END -->
