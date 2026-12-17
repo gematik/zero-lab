@@ -29,7 +29,6 @@ import (
 	"testing"
 
 	"github.com/gematik/zero-lab/go/brainpool"
-	"github.com/gematik/zero-lab/go/brainpool/private"
 )
 
 // RFC 7518 6.2.1.2, 6.2.2.1: x, y and d have the curve's full length, leading zeros included. big.Int drops
@@ -38,7 +37,7 @@ func TestRFC7518JWKCoordinatesHaveTheFullLength(t *testing.T) {
 	const encodedLength = 43 // 32 bytes in unpadded base64url
 	seen := map[string]bool{}
 	for i := 0; i < 20000 && len(seen) < 3; i++ {
-		key, err := private.GenerateKey(brainpool.P256r1(), rand.Reader)
+		key, err := brainpool.GenerateKey(brainpool.P256r1(), rand.Reader)
 		if err != nil {
 			t.Fatal(err)
 		}

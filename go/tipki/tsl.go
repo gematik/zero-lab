@@ -37,7 +37,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/gematik/zero-lab/go/brainpool"
+	"github.com/gematik/zero-lab/go/bpx509"
 	"github.com/gematik/zero-lab/go/tipki/oid"
 )
 
@@ -131,7 +131,7 @@ func ParseDetachedSignature(sig []byte) (*DetachedSignature, error) {
 		return nil, &TSLError{"tsl_cert_extraction_error", "TSLDET-004", err.Error()}
 	}
 	key, ok := signer.PublicKey.(*ecdsa.PublicKey)
-	if !ok || key.Curve != brainpool.P256r1() {
+	if !ok || key.Curve != bpx509.P256r1() {
 		return nil, &TSLError{"tsl_cert_extraction_error", "TSLDET-004", "the signer key is not on brainpoolP256r1"}
 	}
 	return &DetachedSignature{Signer: signer, Signature: value}, nil
@@ -143,7 +143,7 @@ func validSignatureValue(value []byte) bool {
 	if err != nil || len(rest) != 0 {
 		return false
 	}
-	n := brainpool.P256r1().Params().N
+	n := bpx509.P256r1().Params().N
 	inRange := func(v *big.Int) bool { return v.Sign() > 0 && v.Cmp(n) < 0 }
 	return inRange(parsed.R) && inRange(parsed.S)
 }
@@ -340,7 +340,7 @@ func checkTSLSigner(signer, anchor *x509.Certificate, now time.Time) error {
 		return profile("no OCSP URL in AuthorityInfoAccess")
 	}
 	key, ok := signer.PublicKey.(*ecdsa.PublicKey)
-	if !ok || key.Curve != brainpool.P256r1() || !uncompressedPoint(signer) {
+	if !ok || key.Curve != bpx509.P256r1() || !uncompressedPoint(signer) {
 		return profile("the key is not an uncompressed brainpoolP256r1 point")
 	}
 	return nil

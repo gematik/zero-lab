@@ -1,6 +1,7 @@
 go 1.27.3
 
 use (
+	./bpx509
 	./brainpool
 	./dpop
 	./egress

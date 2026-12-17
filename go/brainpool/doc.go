@@ -20,38 +20,34 @@
 // find details in the "Readme" file.
 
 // Package brainpool implements the Brainpool elliptic curves (RFC 5639) as
-// the gematik Telematikinfrastruktur uses them, for public data: the curves
-// themselves, and the certificates and public keys on them that the standard
-// library refuses. Nothing here takes a private key, and the package builds
-// none of the code that does; a test holds it to that.
+// the gematik Telematikinfrastruktur uses them: the curves themselves,
+// certificate and key parsing the standard library refuses for these
+// curves, and the signing and key-agreement entry points behind the josebp
+// JOSE layer.
 //
-// Everything that takes a private key is in package private: signing, ECDH,
-// key generation and the parsing of private keys. Package josebp is the JOSE
-// layer over both.
+// # Constant-time posture
 //
-// # What an audit reads
+// Only operations on a secret scalar need a constant-time implementation,
+// and only brainpoolP256r1 — the curve gematik issues software-held keys
+// on — has one, the formally-verified core in internal/bp256:
 //
-// A program that only verifies builds this package alone: curves.go and
-// x509.go, 488 lines with this file left out. Verification itself is the
-// standard library's crypto/ecdsa.Verify over these curves.
+//	operation                              secret   implementation
+//	ECDSA sign (SignFuncPrivateKey)        k, d     internal/bp256, RFC 6979 nonce, low-s
+//	ECDH                                   d        internal/bp256
+//	public key from private (parse, GenerateKey)  d  internal/bp256
+//	ECDSA verify, certificate/JWK parsing  —        standard library
+//	brainpoolP384r1 / P512r1, everything   —        standard library generic path
 //
-// A program that signs, agrees on a key or reads a private key also builds
-// package private (300 lines beside its doc.go) and the constant-time core:
-// internal/bp256, 765 lines written by hand, and its fields in
-// internal/bp256/fiat, 284 lines by hand around 3637 generated ones.
-//
-// # Arithmetic
-//
-// The curves run on the deprecated big.Int arithmetic of crypto/elliptic,
-// reached through an isomorphism onto the twisted t1 curves. It is not
-// constant-time, which is fine for public data. Package private keeps a
-// brainpoolP256r1 secret away from it.
+// The generic path is the deprecated big.Int arithmetic of crypto/elliptic,
+// reached through an isomorphism onto the twisted t1 curves; it is fine for
+// public data and for the curves that never hold a software key.
 //
 // # Where to look
 //
-//	curves.go   P256r1/P384r1/P512r1, the curve table, the rcurve isomorphism
-//	x509.go     ParseCertificate, ValidatePublicKey, MarshalPKIXPublicKey
-//	private/    private keys: SignFunc, ECDH, GenerateKey, the key parsers
+//	curves.go   the curve table; P256r1/P384r1/P512r1 are go/bpx509's
+//	x509.go     MarshalPKIXPublicKey; ParseCertificate, ValidatePublicKey are go/bpx509's
+//	keys.go     ParsePrivateKeyPEM, ParsePKCS8PrivateKey, ParseECPrivateKey
+//	sign.go     SignFunc, SignFuncPrivateKey, ECDH, GenerateKey
 //	josebp/     JWS, JWE (ECDH-ES), JWK over these curves
 //	internal/bp256/  the constant-time brainpoolP256r1 core and its fiat fields
 //

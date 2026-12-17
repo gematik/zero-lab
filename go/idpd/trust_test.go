@@ -45,7 +45,6 @@ import (
 
 	"github.com/gematik/zero-lab/go/brainpool"
 	"github.com/gematik/zero-lab/go/brainpool/josebp"
-	"github.com/gematik/zero-lab/go/brainpool/private"
 	"github.com/gematik/zero-lab/go/egress"
 	"github.com/gematik/zero-lab/go/tipki"
 )
@@ -125,7 +124,7 @@ func jwkOf(t *testing.T, key *ecdsa.PublicKey, use string) map[string]any {
 
 func newFakeIDP(t *testing.T) *fakeIDP {
 	t.Helper()
-	key, err := private.ParsePrivateKeyPEM([]byte(idpKeyPEM))
+	key, err := brainpool.ParsePrivateKeyPEM([]byte(idpKeyPEM))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +168,7 @@ func (idp *fakeIDP) signDiscovery(t *testing.T, base string, signer *ecdsa.Priva
 		Claim("token_endpoint", base+"/token").
 		Claim("uri_puk_idp_sig", base+"/certs/puk_idp_sig").
 		Claim("uri_puk_idp_enc", base+"/certs/puk_idp_enc").
-		Sign(sha256.New(), private.SignFuncPrivateKey(signer))
+		Sign(sha256.New(), brainpool.SignFuncPrivateKey(signer))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +220,7 @@ func TestIDPV001ARefusedSignerIsAHardError(t *testing.T) {
 
 func TestIDPV001ATrustedCertificateDoesNotExcuseABadSignature(t *testing.T) {
 	idp := newFakeIDP(t)
-	other, err := private.GenerateKey(brainpool.P256r1(), rand.Reader)
+	other, err := brainpool.GenerateKey(brainpool.P256r1(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +257,7 @@ func TestIDPV002AKeyWithoutItsCertificateIsRefused(t *testing.T) {
 	if _, err := fetchSigningKey(t.Context(), uri, idp.Client(), trust); err == nil || !strings.Contains(err.Error(), "no x5c") {
 		t.Errorf("no x5c: %v", err)
 	}
-	other, err := private.GenerateKey(brainpool.P256r1(), rand.Reader)
+	other, err := brainpool.GenerateKey(brainpool.P256r1(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}

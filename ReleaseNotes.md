@@ -1,5 +1,34 @@
 # Release Notes
 
+# Release go/bpx509 v1.0.0
+
+### added
+- X.509 certificates with a key on brainpoolP256r1, P384r1 or P512r1, which `crypto/x509` refuses, and the three
+  curves. The module holds public data only, so that a server which only verifies does not take the signing code of
+  go/brainpool with it, nor name it in its go.mod. Standard library only (TASK-545).
+
+# Release go/brainpool v1.6.0
+
+### breaking
+- Against v1.5.0: the package `private` is gone and its names are back in the root, as in v1.4.2. Replace the import
+  of `brainpool/private` by `brainpool`, and `private.` by `brainpool.`. `CurveFromOID` is gone. v1.5.0 is retracted.
+
+### changed
+- Against v1.4.2: the API is the same. The curves and the certificate parser come from go/bpx509, with the same
+  error texts.
+
+# Release go/tipki v0.38.3
+
+### changed
+- go/bpx509 in place of go/brainpool, which tipki no longer requires. Its API is unchanged. Who takes a certificate
+  from tipki and uses go/brainpool as well needs v1.6.0 of it: the curves of older versions are other values, and a
+  key compares unequal.
+
+# Release go/idpd v0.6.0
+
+### breaking
+- `SignWith` takes a `brainpool.SignFunc` of go/brainpool v1.6.0 again. A function literal passes as before.
+
 # Release go/brainpool v1.5.0
 
 ### breaking

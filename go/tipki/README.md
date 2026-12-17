@@ -2,7 +2,7 @@
 
 A Go library for the **public key infrastructure of the German Telematikinfrastruktur (TI)**: reading
 what a certificate states, and deciding from a verified trust list whether to accept it. It uses the
-standard library and `go/brainpool`, and performs no I/O of its own.
+standard library and `go/bpx509`, and performs no I/O of its own.
 
 It covers:
 

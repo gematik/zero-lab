@@ -26,7 +26,7 @@
 // openssl_cross build tag and skip automatically if the openssl CLI is absent:
 //
 //	go test -tags openssl_cross ./...
-package brainpool_test
+package brainpool
 
 import (
 	"crypto/ecdsa"
@@ -41,7 +41,6 @@ import (
 	"golang.org/x/crypto/cryptobyte"
 	cbasn1 "golang.org/x/crypto/cryptobyte/asn1"
 
-	"github.com/gematik/zero-lab/go/brainpool"
 	"github.com/gematik/zero-lab/go/brainpool/internal/bp256"
 )
 
@@ -152,7 +151,7 @@ func readOpenSSLKey(t *testing.T, openssl, keyPEM string) ([]byte, *ecdsa.Public
 		t.Fatalf("pub hex: %v (len %d)", err, len(pb))
 	}
 	pub := &ecdsa.PublicKey{
-		Curve: brainpool.P256r1(),
+		Curve: P256r1(),
 		X:     new(big.Int).SetBytes(pb[1:33]), Y: new(big.Int).SetBytes(pb[33:]),
 	}
 	return d, pub
