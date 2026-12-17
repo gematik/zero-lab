@@ -1,5 +1,20 @@
 # Release Notes
 
+# Release go/oidf v0.56.0 and go/oidftest v0.3.0
+
+The keys of a relying party change with an overlap, so that no login fails while an IDP still has the statement of
+before (TASK-546). The live `TestFederation` passed against https://app-ref.federationmaster.de on 2026-12-17.
+
+### added
+- go/oidf: `Keys.SignBeside`, the signing keys the statement names beside the one in use (gemSpec_IDP_FedMaster
+  A_28859); `Keys.DecryptBeside`, ID token keys that decrypt by their kid and are not published (gemSpec_IDP_FD
+  A_28209); `Keys.ClientBeside`, the client certificates published beside the one presented. The host decides when a
+  key moves. `FileConfig`, and with it zero-pep-proxy, has no members for them.
+- go/oidftest: the test IDP takes any client certificate the statement names, not only the first (RFC 8705 section 2.2).
+
+### changed
+- go/openid v0.56.0.
+
 # Release go/pep/proxy v0.9.0
 
 zero-pep-proxy is a login gateway for the TI and OpenID Connect, and that alone (TASK-536).
