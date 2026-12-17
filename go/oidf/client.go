@@ -246,7 +246,7 @@ func (c *RelyingPartyClient) ExchangeIdentity(ctx context.Context, login openid.
 
 // decryptIDToken takes only what buildMetadata registers the relying party for: id_token_encrypted_response_alg
 // ECDH-ES and id_token_encrypted_response_enc A256GCM. The content key is agreed through the ID token key's
-// KeyAgreement, the key the header's kid names (A_23195). It returns the signed token and the version its protected
+// KeyAgreement, the key the header's kid names among those the relying party holds (A_23195). It returns the signed token and the version its protected
 // header names.
 func (c *RelyingPartyClient) decryptIDToken(raw string) ([]byte, string, error) {
 	if err := openid.CheckProtectedHeader(raw); err != nil {
@@ -258,14 +258,15 @@ func (c *RelyingPartyClient) decryptIDToken(raw string) ([]byte, string, error) 
 		return nil, "", fmt.Errorf("%w: no compact JWE of ECDH-ES and A256GCM", ErrIDTokenEncryption)
 	}
 	// go-jose reports every failure of the key as one cryptographic error, so the kid is checked here as well to say why.
-	if kid := encrypted.Header.KeyID; kid != "" && kid != c.rp.keys.DecryptKID {
+	decrypter, found := c.rp.keys.decrypts(encrypted.Header.KeyID)
+	if !found {
 		return nil, "", fmt.Errorf("%w: kid names another key", ErrIDTokenEncryption)
 	}
 	version, err := idTokenVersion(encrypted.Header)
 	if err != nil {
 		return nil, "", err
 	}
-	signed, err := encrypted.Decrypt(opaqueDecrypter{agreement: c.rp.keys.Decrypt, kid: c.rp.keys.DecryptKID})
+	signed, err := encrypted.Decrypt(decrypter)
 	return signed, version, err
 }
 

@@ -455,3 +455,25 @@ func TestFEDM_FD_REG_004_AFederationEntityWithoutANameIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// gemSpec_IDP_FedMaster A_28859: while the signing key changes, the statement's jwks names the other key beside the
+// one that signs, and nothing but these; a hook cannot drop it, or a member would miss the key it is to verify with.
+func TestA_28859_JwksNamesTheKeyBesideTheSigningKey(t *testing.T) {
+	next := newTestKey(t)
+	rp := newTestRelyingParty(t, nil)
+	rp.keys.SignBeside = []PublicKey{{Key: next.Public(), KID: "next"}}
+	statement, _, err := rp.keys.publishedKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(statement.Keys) != 2 || statement.Keys[0].KeyID != rp.keys.SignKID || statement.Keys[1].KeyID != "next" || !next.PublicKey.Equal(statement.Keys[1].Key) {
+		t.Errorf("jwks %+v", statement.Keys)
+	}
+	if _, err := rp.SignEntityStatement(); err == nil {
+		t.Error("a statement without the key beside the signing key was signed")
+	}
+	rp.entityStatement.Jwks.Keys = statement
+	if _, err := rp.SignEntityStatement(); err != nil {
+		t.Error(err)
+	}
+}

@@ -431,3 +431,166 @@ func TestServerRule15_AKeptClientRefetchesAnExpiredSignedJWKS(t *testing.T) {
 		t.Fatalf("the signed JWKS fetched %d times after it expired, want 2", n)
 	}
 }
+
+// replicas is a federation with relying parties that are replicas of one entity, and what the IDP has of it: the
+// statement it keeps, of whichever replica the test says, as an IDP does until that statement expires.
+type replicas struct {
+	t          *testing.T
+	federation *oidftest.Federation
+	kept       []byte
+}
+
+func newReplicas(t *testing.T) *replicas {
+	return &replicas{t: t, federation: oidftest.New(t)}
+}
+
+func (r *replicas) replica(keys oidf.Keys) *oidf.RelyingParty {
+	r.t.Helper()
+	return relyingParty(r.t, r.federation, keys, nil)
+}
+
+// keeps has the IDP keep the statement rp signs now, and register has the master know the keys it names.
+func (r *replicas) keeps(rp *oidf.RelyingParty) {
+	r.t.Helper()
+	signed, err := rp.SignEntityStatement()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.kept = signed
+}
+
+func (r *replicas) register(rp *oidf.RelyingParty) {
+	r.t.Helper()
+	r.keeps(rp)
+	r.federation.RegisterRelyingParty(rp.ClientID(), func() ([]byte, error) { return r.kept, nil })
+}
+
+// login begins at one replica and ends at the other.
+func (r *replicas) login(begins, ends *oidf.RelyingParty) error {
+	r.t.Helper()
+	issuer := r.federation.IDP().Issuer()
+	first, err := begins.Client(r.t.Context(), issuer)
+	if err != nil {
+		return err
+	}
+	last, err := ends.Client(r.t.Context(), issuer)
+	if err != nil {
+		return err
+	}
+	login := newLogin()
+	authenticationURL, err := first.AuthenticationURL(r.t.Context(), login)
+	if err != nil {
+		return err
+	}
+	redirect, err := r.federation.Authorize(r.t.Context(), authenticationURL)
+	if err != nil {
+		return err
+	}
+	_, _, err = last.ExchangeIdentity(r.t.Context(), login, redirect.Query().Get("code"))
+	return err
+}
+
+// through takes a change of keys through its steps, each a rollout: while one is under way replicas of the step before
+// and the step after run beside each other, and the IDP has the statement of either.
+func (r *replicas) through(steps ...oidf.Keys) {
+	r.t.Helper()
+	before := r.replica(steps[0])
+	r.register(before)
+	for i, keys := range steps[1:] {
+		after := r.replica(keys)
+		for name, kept := range map[string]*oidf.RelyingParty{"before": before, "after": after} {
+			r.keeps(kept)
+			for _, pair := range [][2]*oidf.RelyingParty{{before, after}, {after, before}, {after, after}} {
+				if err := r.login(pair[0], pair[1]); err != nil {
+					r.t.Errorf("step %d, the IDP with the statement of %s: %v (%s)", i+1, name, err, r.federation.IDP().LastError())
+				}
+			}
+		}
+		// The master learns the keys of a step before the next one begins.
+		r.register(after)
+		before = after
+	}
+}
+
+// gemSpec_IDP_FD A_28209: an ID token encrypted to the key of the last statement is decrypted after the change, and
+// one encrypted to the new key by a replica that does not publish it yet.
+func TestA_28209_TheIDTokenKeyChangesWithoutALoginThatFails(t *testing.T) {
+	first, second := newKeys(t), newKeys(t)
+	old, next := oidf.DecryptionKey{Key: first.Decrypt, KID: "enc"}, oidf.DecryptionKey{Key: second.Decrypt, KID: "enc-2"}
+	known, used, gone := first, first, first
+	known.DecryptBeside = []oidf.DecryptionKey{next}
+	used.Decrypt, used.DecryptKID, used.DecryptBeside = next.Key, next.KID, []oidf.DecryptionKey{old}
+	gone.Decrypt, gone.DecryptKID = next.Key, next.KID
+	r := newReplicas(t)
+	r.through(first, known, used)
+
+	// Once the last statement with the old key has expired, it can go; before that a login would fail.
+	last := r.replica(gone)
+	r.keeps(r.replica(known))
+	if err := r.login(last, last); !errors.Is(err, oidf.ErrIDTokenEncryption) {
+		t.Errorf("an ID token to a key that is gone: %v", err)
+	}
+	r.keeps(last)
+	if err := r.login(last, last); err != nil {
+		t.Error(err)
+	}
+}
+
+// gemSpec_IDP_FD A_23183, RFC 8705 section 2.2: the next client certificate is registered before it is presented, the
+// last one as long as a replica may present it.
+func TestA_23183_TheClientCertificateChangesWithoutALoginThatFails(t *testing.T) {
+	first, second := newKeys(t), newKeys(t)
+	announced, used, gone := first, first, first
+	announced.ClientBeside = []oidf.ClientCertificate{{Leaf: second.Client.Leaf, KID: "client-2"}}
+	used.Client, used.ClientKID = second.Client, "client-2"
+	gone.Client, gone.ClientKID = second.Client, "client-2"
+	used.ClientBeside = []oidf.ClientCertificate{{Leaf: first.Client.Leaf, KID: "client"}}
+	newReplicas(t).through(announced, used, gone)
+
+	r := newReplicas(t)
+	r.register(r.replica(first))
+	if err := r.login(r.replica(gone), r.replica(gone)); err == nil {
+		t.Error("an IDP took a certificate its statement does not name")
+	}
+}
+
+// gemSpec_IDP_FedMaster A_28859: the next signing key is in the statement before it signs, so that the master knows it
+// when the first statement signed with it comes.
+func TestA_28859_TheSigningKeyChangesWithoutALoginThatFails(t *testing.T) {
+	first, second := newKeys(t), newKeys(t)
+	announced, used, gone := first, first, first
+	announced.SignBeside = []oidf.PublicKey{{Key: second.Sign.Public(), KID: "sign-2"}}
+	used.Sign, used.SignKID, gone.Sign, gone.SignKID = second.Sign, "sign-2", second.Sign, "sign-2"
+	used.SignBeside = []oidf.PublicKey{{Key: first.Sign.Public(), KID: "sign"}}
+	newReplicas(t).through(announced, used, gone)
+
+	r := newReplicas(t)
+	r.register(r.replica(first))
+	r.keeps(r.replica(used))
+	if err := r.login(r.replica(used), r.replica(used)); err == nil {
+		t.Error("a statement signed with a key the master does not know was taken")
+	}
+}
+
+// A key of a change is held to what the ones in use are held to, and every kid names one key.
+func TestErrKeys_TheKeysOfAChange(t *testing.T) {
+	federation := oidftest.New(t)
+	other := newKeys(t)
+	for name, change := range map[string]func(*oidf.Keys){
+		"a public key without a kid": func(k *oidf.Keys) { k.SignBeside = []oidf.PublicKey{{Key: other.Sign.Public()}} },
+		"the kid of the signing key": func(k *oidf.Keys) { k.SignBeside = []oidf.PublicKey{{Key: other.Sign.Public(), KID: "sign"}} },
+		"a kid of another purpose":   func(k *oidf.Keys) { k.DecryptBeside = []oidf.DecryptionKey{{Key: other.Decrypt, KID: "client"}} },
+		"no public key":              func(k *oidf.Keys) { k.SignBeside = []oidf.PublicKey{{KID: "next"}} },
+		"no ID token key":            func(k *oidf.Keys) { k.DecryptBeside = []oidf.DecryptionKey{{KID: "next"}} },
+		"no certificate":             func(k *oidf.Keys) { k.ClientBeside = []oidf.ClientCertificate{{KID: "next"}} },
+	} {
+		keys := newKeys(t)
+		change(&keys)
+		cfg := &oidf.RelyingPartyConfig{}
+		relyingPartyConfig := func(c *oidf.RelyingPartyConfig) { *cfg = *c }
+		relyingParty(t, federation, newKeys(t), relyingPartyConfig)
+		if _, err := oidf.New(t.Context(), cfg, keys); !errors.Is(err, oidf.ErrKeys) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
