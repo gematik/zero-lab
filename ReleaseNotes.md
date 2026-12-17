@@ -1,5 +1,18 @@
 # Release Notes
 
+# Release go/httpguard v0.5.0
+
+### breaking
+- `LimitDecision.SetHeaders` sets `RateLimit` and `RateLimit-Policy`, which gemSpec_ZETA 2.0.0_CC2 A_26668-03 has in
+  place of the `X-Rate-Limit-Limit`, `-Remaining` and `-Reset` of A_26668-02; those are gone (TASK-542). `RateLimit`
+  carries the parameters of draft-ietf-httpapi-ratelimit-headers up to -11 (`r`, `t`) and from -12 on (`a`, `w`), as
+  the requirement names no version. `Retry-After` is as it was.
+- Clients see the limiter's name in both headers, and `NewLimiter` refuses a name with anything but letters, digits,
+  `-`, `_` and `.`. A limiter that is renamed for it starts its windows anew once.
+
+### added
+- `LimitDecision` has the limiter's `Name` and `Window`, and `ResetAfter`.
+
 # Release go/kv v0.15.0
 
 ### breaking

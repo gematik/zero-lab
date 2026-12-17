@@ -66,12 +66,16 @@ type LimitStore interface {
 // LimitDecision is the answer to one request.
 type LimitDecision struct {
 	Allowed bool
+	// Name and Window are the limiter's: what the client is told its limit is called, and for how long it counts.
+	Name   string
+	Window time.Duration
 	// Limit and Remaining are what the answering replica knows; Remaining can be higher than what the
 	// others have left.
 	Limit, Remaining int
-	// Reset is when the window ends; RetryAfter how long a refused client waits, zero when allowed.
-	Reset      time.Time
-	RetryAfter time.Duration
+	// Reset is when the window ends and ResetAfter how long that is from the request; RetryAfter is how long
+	// a refused client waits, zero when allowed.
+	Reset                  time.Time
+	ResetAfter, RetryAfter time.Duration
 	// FirstRefusal marks this replica's first refusal of the key in the window, so that reaching a limit
 	// is reported as a security event once per window and not once per request (A_30225).
 	FirstRefusal bool
@@ -80,16 +84,25 @@ type LimitDecision struct {
 	StoreErr error
 }
 
-// SetHeaders tells the client where it stands (A_26668-02) and, when refused, when to come back
-// (A_30510, RFC 6585 4, RFC 9110 10.2.3). The body of a 429 is the caller's.
+// SetHeaders tells the client where it stands in RateLimit and RateLimit-Policy (gemSpec_ZETA 2.0.0_CC2
+// A_26668-03) and, when refused, when to come back (A_30510, RFC 6585 4, RFC 9110 10.2.3). Both fields are
+// lists: a request that several limits count calls it for each decision, and each adds its own item. The body
+// of a 429 is the caller's.
 func (d LimitDecision) SetHeaders(h http.Header) {
-	h.Set("X-Rate-Limit-Limit", strconv.Itoa(d.Limit))
-	h.Set("X-Rate-Limit-Remaining", strconv.Itoa(d.Remaining))
-	h.Set("X-Rate-Limit-Reset", strconv.FormatInt(d.Reset.Unix(), 10))
+	// A window of a fraction of a second more is told as the longer one, which promises no more than the limit.
+	window := int64((d.Window + time.Second - 1) / time.Second)
+	remaining, reset := strconv.Itoa(d.Remaining), seconds(d.ResetAfter)
+	h.Add("RateLimit-Policy", `"`+d.Name+`";q=`+strconv.Itoa(d.Limit)+";w="+strconv.FormatInt(window, 10))
+	// A_26668-03 names draft-ietf-httpapi-ratelimit-headers without a version. Up to -11 the parameters are r
+	// and t, from -12 on a and w; a recipient of either ignores those it does not know.
+	h.Add("RateLimit", `"`+d.Name+`";r=`+remaining+";t="+reset+";a="+remaining+";w="+reset)
 	if !d.Allowed {
-		h.Set("Retry-After", strconv.FormatInt(int64(d.RetryAfter/time.Second)+1, 10))
+		h.Set("Retry-After", seconds(d.RetryAfter))
 	}
 }
+
+// seconds is the first whole number of seconds after d, so that a client that waits for it is not early.
+func seconds(d time.Duration) string { return strconv.FormatInt(int64(d/time.Second)+1, 10) }
 
 // maxKeys bounds the keys a limiter remembers: beyond it the windows that are over are dropped, and if none
 // is, it starts anew rather than grow with the keys an attacker can make up. What it forgets is only its
@@ -98,7 +111,7 @@ const maxKeys = 100_000
 
 // Limiter counts the requests of a client in fixed windows, all replicas of a server together,
 // without a round trip to their shared store for every request (server rules 2 and 3, gemSpec_ZETA
-// A_26668-02). It is safe for concurrent use.
+// A_26668-03). It is safe for concurrent use.
 //
 // The quota of a window is cut into shares, a tenth of the limit each. A replica takes the next free share
 // from the store and lets that many requests through from memory; with no share left it refuses until the
@@ -128,9 +141,10 @@ type lease struct {
 }
 
 // NewLimiter makes a limiter. The name separates its records in the store from those of other limiters, such as
-// one per endpoint, and holds no colon. A nil store counts for this replica alone.
+// one per endpoint, and is what clients see the limit called in RateLimit: letters, digits, '-', '_' and '.'.
+// A nil store counts for this replica alone.
 func NewLimiter(name string, limit Limit, store LimitStore, now func() time.Time) (*Limiter, error) {
-	if name == "" || strings.Contains(name, ":") || !limit.valid() || now == nil {
+	if !validName(name) || !limit.valid() || now == nil {
 		return nil, fmt.Errorf("%w: limiter %q, %d/%s", ErrLimit, name, limit.Requests, limit.Window)
 	}
 	block := max(limit.Requests/10, 1)
@@ -139,6 +153,16 @@ func NewLimiter(name string, limit Limit, store LimitStore, now func() time.Time
 		block: block, shares: (limit.Requests + block - 1) / block,
 		leases: map[string]*lease{},
 	}, nil
+}
+
+// validName keeps the name from breaking out of the store's key and of the header's quoted string.
+func validName(name string) bool {
+	for _, c := range []byte(name) {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' && c != '.' {
+			return false
+		}
+	}
+	return name != ""
 }
 
 // Allow counts one request of key: a client's address, or an identity such as a DPoP key's thumbprint or a
@@ -176,11 +200,14 @@ func (l *Limiter) Allow(ctx context.Context, key string) LimitDecision {
 			held.spent = held.next == l.shares
 		}
 	}
-	d := LimitDecision{Allowed: held.left > 0, Limit: l.limit.Requests, Reset: ends, StoreErr: storeErr}
+	d := LimitDecision{
+		Allowed: held.left > 0, Name: l.name, Limit: l.limit.Requests, Window: l.limit.Window,
+		Reset: ends, ResetAfter: ends.Sub(at), StoreErr: storeErr,
+	}
 	if d.Allowed {
 		held.left--
 	} else {
-		d.RetryAfter = ends.Sub(at)
+		d.RetryAfter = d.ResetAfter
 		d.FirstRefusal = !held.refused
 		held.refused = true
 	}
