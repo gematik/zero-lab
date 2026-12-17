@@ -18,6 +18,7 @@
 ### changed
 - A program that only verifies no longer builds `internal/bp256` and its generated fields: `go mod vendor` carries
   547 lines of the module instead of 5515. The core itself is unchanged.
+- golang.org/x/crypto v0.62.0.
 
 # Release go/idpd v0.5.0
 
@@ -29,6 +30,10 @@
 ### changed
 - go/brainpool v1.5.0: tipki no longer brings the Brainpool signing core into a program. Its API is unchanged
   (TASK-537).
+
+Verified: `just check` in go/ is green but for the known go-jose v3 findings in zaddy (TASK-522), `mod-check`
+once the pins were set; `api-lint` was not run, no contract changed. `just idpd-trust-test`,
+`just idpd-trust-fetch-test` and `just idpd-smcb-test` passed against the reference environment on 2026-12-17.
 
 # Release go/httpguard v0.5.0
 
