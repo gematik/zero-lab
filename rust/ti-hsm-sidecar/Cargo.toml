@@ -1,6 +1,6 @@
 [package]
 name = "ti-hsm-sidecar"
-version = "0.0.0"
+version = "0.1.0"
 description = "The HSM proxy sidecar of a gematik Telematikinfrastruktur (TI) workload: gematik's HSM proxy interface on keys reached over PKCS#11, or held by an elder HSM proxy called over gRPC"
 keywords = ["hsm", "pkcs11", "gematik", "telematik", "zeta"]
 categories = ["cryptography"]

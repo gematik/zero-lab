@@ -30,167 +30,6 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   Konnektor's `xsd:dateTime`; the output is unchanged (TASK-458). The Rust dependencies at
   their latest compatible versions, their `unsafe` reviewed and cargo vet green (TASK-459).
 
-### ti-hsm-sidecar
-
-The first release. The gated suites ran on 2026-12-20: `just hsm-sidecar-softhsm2`, `just
-hsm-sidecar-test-hsm` over a Unix socket and over TCP, and `just hsm-sidecar-hsm-sim`. Not run, and
-waived by the maintainer: `just hsm-sidecar-utimaco`, since the vendor's SDK was not available.
-
-#### added
-- The images carry the licence texts of what they are built from in `/usr/share/licenses`, beside
-  Debian's in `/usr/share/doc` (TASK-550). `just hsm-sidecar-images-push` publishes the three
-  images for linux/amd64 and linux/arm64 from the crate's tag.
-- Key rotation while serving (TASK-514): an entry of the keys file may name the key's label in
-  the store apart from its `key_id`, and a role, `future`, `active` or `deprecated`; a key of
-  `future` is only given out, one of `deprecated` only decrypts and is given out, anything else
-  is refused with `FAILED_PRECONDITION`. The keys file is read again every
-  `HSM_SIDECAR_KEYS_INTERVAL_MS` (default 10000) and a changed one taken as a whole once every
-  key of it is found fit in the store; calls in flight finish on the set they started with, a
-  file that fails a check leaves the set in force. The set in force is logged as it changes,
-  with the file's SHA-256 (servers.md rule 8, a key set under rotation).
-- `ti-hsm-proxy-sidecar` (TASK-512): the same interface, keys file and probes on keys an elder
-  HSM proxy holds, called over gRPC (`HsmProxyService`) on TLS, mTLS or plaintext the operator
-  accepts (`HSM_SIDECAR_UPSTREAM_*`); the elder's status codes become the profile's errors. A
-  static image on scratch (`Dockerfile.proxy`). Features `pkcs11` (default) and `grpc` keep each
-  image free of the other's dependencies (`just hsm-sidecar-apart`); the gRPC client is
-  generated from `proto/` and checked by `just hsm-sidecar-codegen-check`. `just
-  hsm-sidecar-hsm-sim` runs it against gematik's published `hsm_sim`. New dependencies, for this
-  binary only: tonic and prost, and with them and hyper's HTTP/2 h2, tokio-util, tracing and
-  their own.
-
-#### changed
-- The sidecar around a backend is the library module `sidecar`, which both binaries share;
-  `ti-hsm-pkcs11-sidecar` keeps its PKCS#11 configuration only.
-- `hsm-provision` derives a key from the seed over its label, and imports `<label>.key.pem`,
-  which are the `key_id` as before where an entry names no label.
-- One image for the test HSM (TASK-550): `ti-hsm-demo` in place of `hsm-sidecar-test-hsm` and
-  `hsm-sidecar-test-tools`, the software HSM by default, with `hsm-provision` and `hsm-forward` as
-  entrypoints and the SHA-256 of `/opt/hsm/p11-kit-client.so` beside it. Binaries, paths in the
-  images and variables are unchanged.
-- Renamed from ti-hsm-proxy (TASK-511): the crate is `ti-hsm-sidecar`, the binary and image
-  `ti-hsm-pkcs11-sidecar`, the variables `HSM_SIDECAR_*` (were `HSM_PROXY_*`), the socket
-  `hsm-sidecar.sock`.
-- The interface is served in the HTTP mapping `hsm-proxy.proto` declares, JSON over HTTP/1.1
-  on the same listeners, instead of gRPC (TASK-511): `POST /v1/sign`, `GET /v1/keys/{key_id}`,
-  `POST /v1/encrypt`, `POST /v1/decrypt`, `GET /v1/certs/{key_id}`, `GET /v1/health`, with the
-  rules HP-1 to HP-10 of `docs/http-profile.md`: refusals as `google.rpc.Status`, a key_id of
-  unreserved characters only (the keys file refuses any other at start), bodies of at most
-  64 KiB. `ti-hsm-pkcs11-sidecar health` asks `/v1/health` on the listener itself, over TLS
-  pinned to the sidecar's own certificate. The dependencies tonic, prost, tonic-health,
-  tokio-stream and tower are gone; hyper serves HTTP/1.1.
-
-#### removed
-- The gRPC server, `grpc.health.v1`, the health socket beside a TCP listener and the code
-  generated from `proto/`; `just hsm-sidecar-codegen <dir>` writes a gRPC client for
-  ti-hsm-proxy-sidecar (TASK-512) into a directory that is not committed.
-- Plaintext on loopback without acceptance: `http://` needs
-  `HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true` on every address.
-- The simulator image (`Dockerfile.simulator`, TASK-513): the central test HSM is the one way to
-  simulate, and its sidecars run the production image with `p11-kit-client.so` mounted as an
-  operator mounts a vendor's module; the test HSM's connector image is now `tools`
-  (`hsm-provision`, `hsm-forward`, `/opt/hsm/p11-kit-client.so`). `just hsm-sidecar-simulator`
-  stays for a developer's local run. The production image holds its socket directory as group
-  0's, so a volume mounted there takes it over.
-
-#### added
-- A key can be restricted to named callers (gemSpec_ZETA A_28830, TASK-402): an entry of the
-  keys file may list `callers`, identities of the mTLS allowlist, and a call by another
-  identity is refused with `PERMISSION_DENIED`. A keys file with callers stops the start
-  unless the listener is mTLS and admits every caller it names.
-- `hsm-provision` imports signing keys and their certificates from `HSM_PROVISION_IMPORT_DIR`
-  (`<key_id>.key.pem`, `<key_id>.crt.pem`), so that `GetCertificate` answers in the simulator
-  image as a client such as gematik's Java provider needs; a certificate alone certifies the
-  key made or derived. A certificate for another key, a key file others can write and names
-  that fit no listed signing key stop the provisioning (TASK-389).
-- The PIN file and the TLS listener's key are checked at start (servers.md rule 27, TASK-446):
-  one that group or others can write stops the start, one others can read is a warning,
-  both naming the file and its mode.
-- New crate, not published: the HSM proxy sidecar (TASK-389). gematik's
-  `gematik.zetaguard.hsmproxy.v1.HsmProxyService` (gemSpec_ZETA A_28829) and `grpc.health.v1`
-  on a Unix socket, every key reached over PKCS#11 alone (`cryptoki`); the gRPC transport is
-  behind the feature `grpc`, on by default, its code generated from the vendored proto and
-  committed. A session pool bounds the token's parallelism; keys are a stated list, found on
-  the token, never made by the sidecar. Test probes are behind the feature `conformance`. A vendor's
-  module loads only with its SHA-256 (servers.md rule 7). `hsm-proxy health ready` and
-  `hsm-proxy health live` are its exec probes (rule 31); the socket is for owner and group
-  (rules 27, 29). Tested against SoftHSM2 2.7 (`just hsm-proxy-softhsm2`).
-- ti-hsm-proxy listens inside the cluster too (servers.md rule 29, TASK-401): `https://` with
-  its own TLS on the profile of spec/pki-validation, mTLS admitting the identities of
-  `HSM_PROXY_LISTEN_TLS_PEER_NAME`, or `http://` once the operator accepts plaintext with `HSM_PROXY_LISTEN_PLAINTEXT_ACCEPTED=true`;
-  `http://` on a loopback address (`127.0.0.1`, `[::1]`) stays inside the pod and needs no
-  acceptance, so the Java provider and ossl_hsm reach it as a sidecar unchanged (TASK-404).
-  Certificate and key are read at start and refused if they do not match or are not valid; on
-  TCP a Unix health socket serves `hsm-proxy health`.
-- A software token for development starts with one command (`just hsm-proxy-simulator`, and
-  the simulator image): `hsm-provision` (feature `simulator`, not in a production build)
-  initialises it with TEST-ONLY PINs, puts the listed keys on it, deterministic with
-  `HSM_PROVISION_SEED_PATH` (derived from the seed and the `key_id`, the same in every run and
-  replica), and runs `hsm-proxy` in its place. `hsm-proxy` has no simulator mode and holds no
-  TEST-ONLY material in any build (TASK-477). The module's path and SHA-256 are reported at
-  start (servers.md rule 7).
-- The interface's rules are a core without cryptoki (`HsmProxy` on a `KeyBackend`), tested on
-  keys in memory without a token; `Pkcs11Backend` is the one way to a key, the same for every
-  vendor's module. The sidecar hashes a message itself and asks a token for `CKM_ECDSA` and
-  `CKM_AES_GCM` only, and does not start if the token lacks the one a listed key needs
-  (TASK-477).
-- Tried against Utimaco's CryptoServer simulator (`just hsm-proxy-utimaco`, SDK of a registered
-  download, private machines only; TASK-389 #8). Two faults found there, fixed for every token:
-  a ciphertext that does not authenticate is INVALID_ARGUMENT whatever code the token uses
-  (Utimaco says `CKR_SIGNATURE_INVALID`; it was INTERNAL), and a session an operation failed on
-  is replaced, since Utimaco keeps a failed decryption open and refused every later one on that
-  session. Findings in `docs/utimaco.md`.
-- A central test HSM for development and test operation (`just hsm-proxy-test-hsm`,
-  `test-hsm/`; TASK-478): SoftHSM2 2.7.0 held by one p11-kit server 0.26.6, provisioned once,
-  and sidecars that load `p11-kit-client.so` and only connect, as to a vendor's network HSM; two
-  sidecars serve the same keys. All of it may be redistributed. Not production.
-- The test HSM across pods and nodes (`just hsm-proxy-test-hsm tcp`, `test-hsm/kubernetes`;
-  TASK-482): forwarders (`hsm-forward`, TASK-491) carry p11-kit's socket over TCP in plaintext the operator accepts
-  (`TEST_HSM_PLAINTEXT_ACCEPTED=true`, servers.md rule 29), protected by a NetworkPolicy and the
-  cluster's encryption; kustomize manifests for a GKE test namespace.
-- The sidecar recovers from an HSM that restarts or a link that drops (TASK-480): when no
-  session can be opened because the module lost its HSM, it initialises the module again, at
-  most once a second, without being restarted, and finds its keys again by label. A cached key
-  handle is used only with sessions of the module it was found in: after a module is
-  initialised again the same number can name another key.
-- hsm-proxy and hsm-provision log JSON lines on stdout in the shape of Go's `slog`
-  JSONHandler (`time`, `level`, `msg`, then the attributes), the values as attributes:
-  `ti_hsm_proxy::log`, on serde_json and jiff, no new crate (TASK-484). `hsm-proxy health`
-  and usage stay plain text on stderr.
-- Health is kept, never asked by a probe (servers.md rule 31, TASK-426): the background check
-  is bounded (the interval, at most 3 s) and not started twice while the token hangs; a state
-  older than three intervals is NOT_SERVING; `grpc.health.v1` and the interface's
-  `HealthCheck` read the kept state without a session; on SIGTERM the sidecar is NOT_SERVING
-  before its listener closes, and a `Watch` ends. The images declare `HEALTHCHECK`.
-- Each change of health is one JSON line on stdout with the old and new state and the reason
-  (rule 31, TASK-405). No metrics: the calling workload counts what it used.
-
-#### changed
-- The examples and the test HSM's harness use the container paths of naming-and-config.md:
-  the PIN under `/run/secrets/hsm-proxy/pin/`, the sidecar's socket in `/run/hsm-proxy/`, the
-  test HSM's in `/run/p11-kit/` (`hsm-forward` follows), TASK-445.
-- The images are built on Debian 13 (`rust:1.99-trixie`) and run on `gcr.io/distroless/cc-debian13:nonroot`,
-  all pinned as tag and digest; `just images-current` names a
-  pin whose tag has moved (TASK-479). Every image runs as `65532:0` and under any UID with group 0, as on
-  OpenShift (servers.md rule 27): the directories it writes are the group 0's, and it works in `/` instead of
-  distroless's `/home/nonroot`, which no other UID may enter. Shown by the test HSM's suites, and by the
-  simulator image and the test HSM run as UID 1000770000 with a read-only root filesystem. The Utimaco harness
-  on trixie is not yet shown (TASK-490).
-- The test HSM's forwarder is `hsm-forward`, a binary of the crate on the standard library alone, in the
-  connector image, with a thread for each direction (TASK-491). socat, the forwarder before it, lost a request when
-  a connection came up while the HSM's Service had no ready endpoint: the TCP socket polled readable without data
-  and socat's blocking read on it left the client's next request unread, so provisioning or a sidecar waited
-  forever. A TCP leg that does not connect within 5 s now closes the client's connection. The forwarder image
-  (Debian, socat, a shell) is gone.
-- A sidecar whose module call never returns ends and is started again (TASK-492): once one background check
-  has stayed without an answer for three rounds (about 13 s by default), hsm-proxy exits 1 with the reason,
-  without waiting for the calls in flight or for the thread blocked in the module. Before, the blocked call held
-  its session for good while liveness stayed green. A token that answers with an error keeps the sidecar up.
-- A start while the HSM is away or just starting ends within `HSM_PROXY_START_TIMEOUT_MS` (default
-  10 s) with a message naming the module and the token, instead of waiting in the module until the
-  startup probe kills it; `opening the token` is logged before (TASK-483). hsm-provision bounds its
-  work on the token to 30 s the same way, so its Job starts it again. Shown in kind with the HSM
-  scaled to zero: sidecars and provisioning recover once it is back, without a probe kill.
-
 ### ti-cache
 
 #### added
@@ -1076,6 +915,167 @@ waived by the maintainer: `just hsm-sidecar-utimaco`, since the vendor's SDK was
   on wasm32-unknown-unknown, where std has no clock and every call would panic). Time
   enters the TI crates as a function `impl Fn() -> Timestamp`, so hosts pass
   `Timestamp::now` and tests a closure (decision-15).
+
+## Release ti-hsm-sidecar 0.1.0, 2026-12-20
+
+The first release. The gated suites ran on 2026-12-20: `just hsm-sidecar-softhsm2`, `just
+hsm-sidecar-test-hsm` over a Unix socket and over TCP, and `just hsm-sidecar-hsm-sim`. Not run, and
+waived by the maintainer: `just hsm-sidecar-utimaco`, since the vendor's SDK was not available.
+
+### added
+- The images carry the licence texts of what they are built from in `/usr/share/licenses`, beside
+  Debian's in `/usr/share/doc` (TASK-550). `just hsm-sidecar-images-push` publishes the three
+  images for linux/amd64 and linux/arm64 from the crate's tag.
+- Key rotation while serving (TASK-514): an entry of the keys file may name the key's label in
+  the store apart from its `key_id`, and a role, `future`, `active` or `deprecated`; a key of
+  `future` is only given out, one of `deprecated` only decrypts and is given out, anything else
+  is refused with `FAILED_PRECONDITION`. The keys file is read again every
+  `HSM_SIDECAR_KEYS_INTERVAL_MS` (default 10000) and a changed one taken as a whole once every
+  key of it is found fit in the store; calls in flight finish on the set they started with, a
+  file that fails a check leaves the set in force. The set in force is logged as it changes,
+  with the file's SHA-256 (servers.md rule 8, a key set under rotation).
+- `ti-hsm-proxy-sidecar` (TASK-512): the same interface, keys file and probes on keys an elder
+  HSM proxy holds, called over gRPC (`HsmProxyService`) on TLS, mTLS or plaintext the operator
+  accepts (`HSM_SIDECAR_UPSTREAM_*`); the elder's status codes become the profile's errors. A
+  static image on scratch (`Dockerfile.proxy`). Features `pkcs11` (default) and `grpc` keep each
+  image free of the other's dependencies (`just hsm-sidecar-apart`); the gRPC client is
+  generated from `proto/` and checked by `just hsm-sidecar-codegen-check`. `just
+  hsm-sidecar-hsm-sim` runs it against gematik's published `hsm_sim`. New dependencies, for this
+  binary only: tonic and prost, and with them and hyper's HTTP/2 h2, tokio-util, tracing and
+  their own.
+
+### changed
+- The sidecar around a backend is the library module `sidecar`, which both binaries share;
+  `ti-hsm-pkcs11-sidecar` keeps its PKCS#11 configuration only.
+- `hsm-provision` derives a key from the seed over its label, and imports `<label>.key.pem`,
+  which are the `key_id` as before where an entry names no label.
+- One image for the test HSM (TASK-550): `ti-hsm-demo` in place of `hsm-sidecar-test-hsm` and
+  `hsm-sidecar-test-tools`, the software HSM by default, with `hsm-provision` and `hsm-forward` as
+  entrypoints and the SHA-256 of `/opt/hsm/p11-kit-client.so` beside it. Binaries, paths in the
+  images and variables are unchanged.
+- Renamed from ti-hsm-proxy (TASK-511): the crate is `ti-hsm-sidecar`, the binary and image
+  `ti-hsm-pkcs11-sidecar`, the variables `HSM_SIDECAR_*` (were `HSM_PROXY_*`), the socket
+  `hsm-sidecar.sock`.
+- The interface is served in the HTTP mapping `hsm-proxy.proto` declares, JSON over HTTP/1.1
+  on the same listeners, instead of gRPC (TASK-511): `POST /v1/sign`, `GET /v1/keys/{key_id}`,
+  `POST /v1/encrypt`, `POST /v1/decrypt`, `GET /v1/certs/{key_id}`, `GET /v1/health`, with the
+  rules HP-1 to HP-10 of `docs/http-profile.md`: refusals as `google.rpc.Status`, a key_id of
+  unreserved characters only (the keys file refuses any other at start), bodies of at most
+  64 KiB. `ti-hsm-pkcs11-sidecar health` asks `/v1/health` on the listener itself, over TLS
+  pinned to the sidecar's own certificate. The dependencies tonic, prost, tonic-health,
+  tokio-stream and tower are gone; hyper serves HTTP/1.1.
+
+### removed
+- The gRPC server, `grpc.health.v1`, the health socket beside a TCP listener and the code
+  generated from `proto/`; `just hsm-sidecar-codegen <dir>` writes a gRPC client for
+  ti-hsm-proxy-sidecar (TASK-512) into a directory that is not committed.
+- Plaintext on loopback without acceptance: `http://` needs
+  `HSM_SIDECAR_LISTEN_PLAINTEXT_ACCEPTED=true` on every address.
+- The simulator image (`Dockerfile.simulator`, TASK-513): the central test HSM is the one way to
+  simulate, and its sidecars run the production image with `p11-kit-client.so` mounted as an
+  operator mounts a vendor's module; the test HSM's connector image is now `tools`
+  (`hsm-provision`, `hsm-forward`, `/opt/hsm/p11-kit-client.so`). `just hsm-sidecar-simulator`
+  stays for a developer's local run. The production image holds its socket directory as group
+  0's, so a volume mounted there takes it over.
+
+### added
+- A key can be restricted to named callers (gemSpec_ZETA A_28830, TASK-402): an entry of the
+  keys file may list `callers`, identities of the mTLS allowlist, and a call by another
+  identity is refused with `PERMISSION_DENIED`. A keys file with callers stops the start
+  unless the listener is mTLS and admits every caller it names.
+- `hsm-provision` imports signing keys and their certificates from `HSM_PROVISION_IMPORT_DIR`
+  (`<key_id>.key.pem`, `<key_id>.crt.pem`), so that `GetCertificate` answers in the simulator
+  image as a client such as gematik's Java provider needs; a certificate alone certifies the
+  key made or derived. A certificate for another key, a key file others can write and names
+  that fit no listed signing key stop the provisioning (TASK-389).
+- The PIN file and the TLS listener's key are checked at start (servers.md rule 27, TASK-446):
+  one that group or others can write stops the start, one others can read is a warning,
+  both naming the file and its mode.
+- New crate, not published: the HSM proxy sidecar (TASK-389). gematik's
+  `gematik.zetaguard.hsmproxy.v1.HsmProxyService` (gemSpec_ZETA A_28829) and `grpc.health.v1`
+  on a Unix socket, every key reached over PKCS#11 alone (`cryptoki`); the gRPC transport is
+  behind the feature `grpc`, on by default, its code generated from the vendored proto and
+  committed. A session pool bounds the token's parallelism; keys are a stated list, found on
+  the token, never made by the sidecar. Test probes are behind the feature `conformance`. A vendor's
+  module loads only with its SHA-256 (servers.md rule 7). `hsm-proxy health ready` and
+  `hsm-proxy health live` are its exec probes (rule 31); the socket is for owner and group
+  (rules 27, 29). Tested against SoftHSM2 2.7 (`just hsm-proxy-softhsm2`).
+- ti-hsm-proxy listens inside the cluster too (servers.md rule 29, TASK-401): `https://` with
+  its own TLS on the profile of spec/pki-validation, mTLS admitting the identities of
+  `HSM_PROXY_LISTEN_TLS_PEER_NAME`, or `http://` once the operator accepts plaintext with `HSM_PROXY_LISTEN_PLAINTEXT_ACCEPTED=true`;
+  `http://` on a loopback address (`127.0.0.1`, `[::1]`) stays inside the pod and needs no
+  acceptance, so the Java provider and ossl_hsm reach it as a sidecar unchanged (TASK-404).
+  Certificate and key are read at start and refused if they do not match or are not valid; on
+  TCP a Unix health socket serves `hsm-proxy health`.
+- A software token for development starts with one command (`just hsm-proxy-simulator`, and
+  the simulator image): `hsm-provision` (feature `simulator`, not in a production build)
+  initialises it with TEST-ONLY PINs, puts the listed keys on it, deterministic with
+  `HSM_PROVISION_SEED_PATH` (derived from the seed and the `key_id`, the same in every run and
+  replica), and runs `hsm-proxy` in its place. `hsm-proxy` has no simulator mode and holds no
+  TEST-ONLY material in any build (TASK-477). The module's path and SHA-256 are reported at
+  start (servers.md rule 7).
+- The interface's rules are a core without cryptoki (`HsmProxy` on a `KeyBackend`), tested on
+  keys in memory without a token; `Pkcs11Backend` is the one way to a key, the same for every
+  vendor's module. The sidecar hashes a message itself and asks a token for `CKM_ECDSA` and
+  `CKM_AES_GCM` only, and does not start if the token lacks the one a listed key needs
+  (TASK-477).
+- Tried against Utimaco's CryptoServer simulator (`just hsm-proxy-utimaco`, SDK of a registered
+  download, private machines only; TASK-389 #8). Two faults found there, fixed for every token:
+  a ciphertext that does not authenticate is INVALID_ARGUMENT whatever code the token uses
+  (Utimaco says `CKR_SIGNATURE_INVALID`; it was INTERNAL), and a session an operation failed on
+  is replaced, since Utimaco keeps a failed decryption open and refused every later one on that
+  session. Findings in `docs/utimaco.md`.
+- A central test HSM for development and test operation (`just hsm-proxy-test-hsm`,
+  `test-hsm/`; TASK-478): SoftHSM2 2.7.0 held by one p11-kit server 0.26.6, provisioned once,
+  and sidecars that load `p11-kit-client.so` and only connect, as to a vendor's network HSM; two
+  sidecars serve the same keys. All of it may be redistributed. Not production.
+- The test HSM across pods and nodes (`just hsm-proxy-test-hsm tcp`, `test-hsm/kubernetes`;
+  TASK-482): forwarders (`hsm-forward`, TASK-491) carry p11-kit's socket over TCP in plaintext the operator accepts
+  (`TEST_HSM_PLAINTEXT_ACCEPTED=true`, servers.md rule 29), protected by a NetworkPolicy and the
+  cluster's encryption; kustomize manifests for a GKE test namespace.
+- The sidecar recovers from an HSM that restarts or a link that drops (TASK-480): when no
+  session can be opened because the module lost its HSM, it initialises the module again, at
+  most once a second, without being restarted, and finds its keys again by label. A cached key
+  handle is used only with sessions of the module it was found in: after a module is
+  initialised again the same number can name another key.
+- hsm-proxy and hsm-provision log JSON lines on stdout in the shape of Go's `slog`
+  JSONHandler (`time`, `level`, `msg`, then the attributes), the values as attributes:
+  `ti_hsm_proxy::log`, on serde_json and jiff, no new crate (TASK-484). `hsm-proxy health`
+  and usage stay plain text on stderr.
+- Health is kept, never asked by a probe (servers.md rule 31, TASK-426): the background check
+  is bounded (the interval, at most 3 s) and not started twice while the token hangs; a state
+  older than three intervals is NOT_SERVING; `grpc.health.v1` and the interface's
+  `HealthCheck` read the kept state without a session; on SIGTERM the sidecar is NOT_SERVING
+  before its listener closes, and a `Watch` ends. The images declare `HEALTHCHECK`.
+- Each change of health is one JSON line on stdout with the old and new state and the reason
+  (rule 31, TASK-405). No metrics: the calling workload counts what it used.
+
+### changed
+- The examples and the test HSM's harness use the container paths of naming-and-config.md:
+  the PIN under `/run/secrets/hsm-proxy/pin/`, the sidecar's socket in `/run/hsm-proxy/`, the
+  test HSM's in `/run/p11-kit/` (`hsm-forward` follows), TASK-445.
+- The images are built on Debian 13 (`rust:1.99-trixie`) and run on `gcr.io/distroless/cc-debian13:nonroot`,
+  all pinned as tag and digest; `just images-current` names a
+  pin whose tag has moved (TASK-479). Every image runs as `65532:0` and under any UID with group 0, as on
+  OpenShift (servers.md rule 27): the directories it writes are the group 0's, and it works in `/` instead of
+  distroless's `/home/nonroot`, which no other UID may enter. Shown by the test HSM's suites, and by the
+  simulator image and the test HSM run as UID 1000770000 with a read-only root filesystem. The Utimaco harness
+  on trixie is not yet shown (TASK-490).
+- The test HSM's forwarder is `hsm-forward`, a binary of the crate on the standard library alone, in the
+  connector image, with a thread for each direction (TASK-491). socat, the forwarder before it, lost a request when
+  a connection came up while the HSM's Service had no ready endpoint: the TCP socket polled readable without data
+  and socat's blocking read on it left the client's next request unread, so provisioning or a sidecar waited
+  forever. A TCP leg that does not connect within 5 s now closes the client's connection. The forwarder image
+  (Debian, socat, a shell) is gone.
+- A sidecar whose module call never returns ends and is started again (TASK-492): once one background check
+  has stayed without an answer for three rounds (about 13 s by default), hsm-proxy exits 1 with the reason,
+  without waiting for the calls in flight or for the thread blocked in the module. Before, the blocked call held
+  its session for good while liveness stayed green. A token that answers with an error keeps the sidecar up.
+- A start while the HSM is away or just starting ends within `HSM_PROXY_START_TIMEOUT_MS` (default
+  10 s) with a message naming the module and the token, instead of waiting in the module until the
+  startup probe kills it; `opening the token` is logged before (TASK-483). hsm-provision bounds its
+  work on the token to 30 s the same way, so its Job starts it again. Shown in kind with the HSM
+  scaled to zero: sidecars and provisioning recover once it is back, without a probe kill.
 
 ## Release jwz 0.3.0, 2026-12-06
 
