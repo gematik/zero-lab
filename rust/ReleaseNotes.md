@@ -32,6 +32,10 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 
 ### ti-hsm-sidecar
 
+The first release. The gated suites ran on 2026-12-20: `just hsm-sidecar-softhsm2`, `just
+hsm-sidecar-test-hsm` over a Unix socket and over TCP, and `just hsm-sidecar-hsm-sim`. Not run, and
+waived by the maintainer: `just hsm-sidecar-utimaco`, since the vendor's SDK was not available.
+
 #### added
 - The images carry the licence texts of what they are built from in `/usr/share/licenses`, beside
   Debian's in `/usr/share/doc` (TASK-550). `just hsm-sidecar-images-push` publishes the three
