@@ -477,7 +477,8 @@ one crate with binaries. A release takes two commands from `main`:
    main` with every crate tag of the release commit, `gh release create` with the
    binaries, the checksums and that version's notes (plus install and verify lines), then
    `just publish-brew OWNER X.Y.Z`. `OWNER` defaults to `TAP_OWNER` in the Justfile
-   (`gematik`). A release without `ti-cli` is pushed as the recipe prints it.
+   (`gematik`). A release without `ti-cli` is pushed as the recipe prints it. After `ti-hsm-sidecar`'s tag is on
+   GitHub, `just hsm-sidecar-images-push` builds its images from that commit and publishes them.
 
 `just audit`'s semver step compares each tagged crate's public API with its last tag
 (0.x: a breaking change needs the next minor). It skips `ti-cli`, a binary whose contract
@@ -545,6 +546,7 @@ the user's machine. The checksums are not signed yet (see "Known compromises").
 | `mutants-record <crate> [jobs]` | Measure a crate's mutation score on the committed tree into `mutation-scores.toml`; `jobs` mutants at once (default 4), each in a copy of `rust/` beside a link to `spec/`; `1` mutates the tree in place |
 | `mutants-gate <crate>…` | The recorded scores of crates about to be released that have a threshold: present, current, at least the threshold; a crate without one is not gated |
 | `coverage [<crate>…]` | Line coverage per crate (HTML in `target/coverage/html`) and the cited requirements whose code no test runs |
+| `hsm-sidecar-images-push [registry]` | Publish the images of `ti-hsm-sidecar` under its version, for linux/amd64 and linux/arm64, from the commit of its tag on GitHub; prints their digests and the module's SHA-256 |
 | `versions` | Show the latest tag for every crate |
 | `changed` | List crates with commits since their last tag |
 | `tag <crate> <ver>` | Create the `rust/<crate>/v<ver>` release tag |

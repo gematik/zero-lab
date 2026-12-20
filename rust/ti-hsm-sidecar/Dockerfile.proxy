@@ -17,6 +17,7 @@ RUN target="$(uname -m)-unknown-linux-musl" \
     && rustup target add "$target" \
     && cargo build --release --locked -p ti-hsm-sidecar --no-default-features --features http,grpc \
         --bin ti-hsm-proxy-sidecar --target "$target" \
+    && ti-hsm-sidecar/licenses.sh /out/licenses --target "$target" --no-default-features --features http,grpc \
     && mkdir -p /out/run/ti-hsm-proxy-sidecar \
     && cp "target/$target/release/ti-hsm-proxy-sidecar" /out/
 
@@ -24,6 +25,7 @@ FROM scratch
 # Not root; the platform may assign any UID (OpenShift does), always with group 0.
 USER 65532:0
 COPY --from=build /out/ti-hsm-proxy-sidecar /ti-hsm-proxy-sidecar
+COPY --from=build /out/licenses /usr/share/licenses
 # The socket's directory, for owner and group 0, as servers.md rules 27 and 29 have it.
 COPY --from=build --chown=65532:0 --chmod=0775 /out/run/ti-hsm-proxy-sidecar /run/ti-hsm-proxy-sidecar
 HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \

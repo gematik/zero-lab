@@ -28,7 +28,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       initContainers:
         - name: forwarder
-          image: hsm-sidecar-test-tools
+          image: ti-hsm-demo
           command: [/usr/local/bin/hsm-forward]
           restartPolicy: Always
           args: [connect]
@@ -47,7 +47,7 @@ spec:
             limits: {memory: 64Mi}
       containers:
         - name: ti-hsm-pkcs11-sidecar
-          image: ti-hsm-pkcs11-sidecar
+          image: ti-hsm-sidecar
           env:
             - {name: HSM_SIDECAR_PKCS11_MODULE_PATH, value: /opt/hsm/p11-kit-client.so}
             - {name: P11_KIT_SERVER_ADDRESS, value: "unix:path=/run/p11-kit/hsm.sock"}
@@ -82,10 +82,10 @@ spec:
       volumes:
         - name: p11
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
-        # The module from the tools image, mounted as an operator mounts a vendor's module
+        # The module from the image ti-hsm-demo, mounted as an operator mounts a vendor's module
         # image (docs/operating.md).
         - name: module
-          image: {reference: hsm-sidecar-test-tools, pullPolicy: IfNotPresent}
+          image: {reference: ti-hsm-demo, pullPolicy: IfNotPresent}
         - name: hsm
           emptyDir: {medium: Memory, sizeLimit: 1Mi}
         - name: pin

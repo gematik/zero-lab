@@ -1,7 +1,7 @@
-# The production image of the HSM proxy sidecar (TASK-389, TASK-398). Build from rust/, the
-# workspace:
+# The production image of ti-hsm-pkcs11-sidecar (TASK-389, TASK-398), named as the crate. Build
+# from rust/, the workspace:
 #
-#   docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-pkcs11-sidecar .
+#   docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-sidecar .
 #
 # The dynamically linked binary on distroless with the C runtime, the one exception to
 # servers.md rule 4, because a PKCS#11 module is loaded with dlopen. It holds no module and has
@@ -12,7 +12,8 @@
 FROM rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07 AS build
 WORKDIR /src
 COPY . ./
-RUN cargo build --release --locked -p ti-hsm-sidecar --bin ti-hsm-pkcs11-sidecar
+RUN cargo build --release --locked -p ti-hsm-sidecar --bin ti-hsm-pkcs11-sidecar \
+ && ti-hsm-sidecar/licenses.sh /out/licenses --target "$(rustc -vV | sed -n 's/^host: //p')"
 RUN mkdir -p /out/run/ti-hsm-pkcs11-sidecar
 
 # distroless/cc: glibc, libgcc and libstdc++, no shell, user 65532.
@@ -23,6 +24,8 @@ USER 65532:0
 # not start there.
 WORKDIR /
 COPY --from=build /src/target/release/ti-hsm-pkcs11-sidecar /ti-hsm-pkcs11-sidecar
+# The licence texts of the binary; those of the base's packages are in /usr/share/doc.
+COPY --from=build /out/licenses /usr/share/licenses
 # The socket's directory, the group 0's: a volume mounted there that is still empty takes it
 # over, so the sidecar may bind its socket under any UID without a pod setting a group.
 COPY --from=build --chown=65532:0 --chmod=0775 /out/run/ti-hsm-pkcs11-sidecar /run/ti-hsm-pkcs11-sidecar

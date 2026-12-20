@@ -12,14 +12,12 @@ x-build: &build
   context: ../..
   dockerfile: ti-hsm-sidecar/test-hsm/Dockerfile
 
-x-tools: &tools
-  image: hsm-sidecar-test-tools:local
-  build:
-    <<: *build
-    target: tools
+x-demo: &demo
+  image: ti-hsm-demo:local
+  build: *build
 
 x-forwarder: &forwarder
-  <<: *tools
+  <<: *demo
   entrypoint: ["/usr/local/bin/hsm-forward"]
   read_only: true
   networks: [hsm]
@@ -38,7 +36,7 @@ x-environment: &environment
 
 # The production image, with the module provision brought into the volume module (compose.yaml).
 x-sidecar: &sidecar
-  image: ti-hsm-pkcs11-sidecar:local
+  image: ti-hsm-sidecar:local
   build:
     context: ../..
     dockerfile: ti-hsm-sidecar/Dockerfile
@@ -60,10 +58,7 @@ x-sidecar: &sidecar
 services:
   # The HSM's pod: the server without a network, its forwarder on the internal network.
   hsm:
-    image: hsm-sidecar-test-hsm:local
-    build:
-      <<: *build
-      target: hsm
+    <<: *demo
     network_mode: none
     read_only: true
     volumes:
@@ -89,7 +84,8 @@ services:
       - p11-provision:/run/p11-kit
     depends_on: [hsm-forwarder]
   provision:
-    <<: *tools
+    <<: *demo
+    entrypoint: ["/usr/local/bin/hsm-provision"]
     network_mode: none
     read_only: true
     environment: *environment

@@ -47,7 +47,7 @@ Features:
 | `http` | on | the HTTP transport, the module `sidecar` and the `health` probes | every build that serves |
 | `pkcs11` | on | the PKCS#11 adapter and backend, `ti-hsm-pkcs11-sidecar`; `cryptoki` | the PKCS#11 image |
 | `grpc` | off | the gRPC backend and `ti-hsm-proxy-sidecar`; tonic, prost, hyper's HTTP/2 | the proxy image: `--no-default-features --features http,grpc` |
-| `simulator` | off | the module `provision` and the binary `hsm-provision`: a software token provisioned with TEST-ONLY PINs and its keys; the binary `hsm-forward`, the test HSM's forwarder ([test-hsm](test-hsm/README.md)) | the simulator image and the tests only |
+| `simulator` | off | the module `provision` and the binary `hsm-provision`: a software token provisioned with TEST-ONLY PINs and its keys; the binary `hsm-forward`, the test HSM's forwarder ([test-hsm](test-hsm/README.md)) | the image `ti-hsm-demo` and the tests only |
 | `conformance` | off | the probes the token suite asks a token with: a misuse it must refuse, a secret value it must not give out, a given GCM IV; implies `simulator` | the test suite only |
 
 A production build has neither `simulator` nor `conformance` (servers.md rule 17). `ti-hsm-pkcs11-sidecar`
@@ -148,15 +148,22 @@ linux/amd64 only and runs emulated on other hosts.
 
 ## Images
 
-Two images, built from `rust/`, on base images pinned by digest. `ti-hsm-pkcs11-sidecar`: the binary on
-`gcr.io/distroless/cc` (glibc), no module, no simulator. In production the vendor's module is
+Three images, built from `rust/`, on base images pinned by digest:
+
+| Image | Holds | Production |
+|---|---|---|
+| `ti-hsm-sidecar` | `ti-hsm-pkcs11-sidecar`, in front of an HSM's PKCS#11 module | yes |
+| `ti-hsm-proxy-sidecar` | `ti-hsm-proxy-sidecar`, in front of an elder HSM proxy | yes |
+| `ti-hsm-demo` | a software HSM to try the sidecar with, `hsm-provision`, `hsm-forward` and `p11-kit-client.so` ([test-hsm](test-hsm/README.md)) | never |
+
+`ti-hsm-sidecar`: the binary on `gcr.io/distroless/cc` (glibc), no module, no simulator. In production the vendor's module is
 mounted read-only and named with its SHA-256; in development and tests the same image connects to
 the test HSM, with `p11-kit-client.so` mounted the same way ([test-hsm](test-hsm/README.md)). There
-is no simulator image of its own: one token per pod could not practise what an HSM's
+is no image of the sidecar with a token of its own: one token per pod could not practise what an HSM's
 administration does, provisioning once, rotating and restarting under running sidecars.
 
 ```console
-docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-pkcs11-sidecar .
+docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-sidecar .
 ```
 
 The image runs under any UID with group 0 and a read-only root filesystem (servers.md rule
@@ -164,12 +171,20 @@ The image runs under any UID with group 0 and a read-only root filesystem (serve
 the module.
 
 `ti-hsm-proxy-sidecar`: a static musl binary on `scratch` (rule 4), with neither PKCS#11 nor
-anything that loads a library; `just hsm-sidecar-apart` checks that each image's dependencies
+anything that loads a library; `just hsm-sidecar-apart` checks that each sidecar's dependencies
 hold nothing of the other's.
 
 ```console
 docker build -f ti-hsm-sidecar/Dockerfile.proxy -t ti-hsm-proxy-sidecar .
 ```
+
+Each image has the licence texts of what it is built from in `/usr/share/licenses`: `LICENSE` is
+this crate's, `crates.txt` lists the crates with their licences, `crates/` and `rust/` hold
+their texts and the standard library's (`licenses.sh`, which stops the build at a crate without
+a text). Those of the Debian packages of the base are in `/usr/share/doc`.
+
+`just hsm-sidecar-images-push` publishes the three under the crate's version for linux/amd64 and
+linux/arm64, from the commit of its tag only ([development](../docs/development.md#releasing)).
 
 ## Health in a pod
 

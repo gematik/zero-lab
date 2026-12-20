@@ -33,6 +33,9 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
 ### ti-hsm-sidecar
 
 #### added
+- The images carry the licence texts of what they are built from in `/usr/share/licenses`, beside
+  Debian's in `/usr/share/doc` (TASK-550). `just hsm-sidecar-images-push` publishes the three
+  images for linux/amd64 and linux/arm64 from the crate's tag.
 - Key rotation while serving (TASK-514): an entry of the keys file may name the key's label in
   the store apart from its `key_id`, and a role, `future`, `active` or `deprecated`; a key of
   `future` is only given out, one of `deprecated` only decrypts and is given out, anything else
@@ -56,6 +59,10 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   `ti-hsm-pkcs11-sidecar` keeps its PKCS#11 configuration only.
 - `hsm-provision` derives a key from the seed over its label, and imports `<label>.key.pem`,
   which are the `key_id` as before where an entry names no label.
+- The images are named anew (TASK-550): `ti-hsm-sidecar` (was `ti-hsm-pkcs11-sidecar`), and
+  `ti-hsm-demo` in place of `hsm-sidecar-test-hsm` and `hsm-sidecar-test-tools`, the software HSM by
+  default, with `hsm-provision` and `hsm-forward` as entrypoints and the SHA-256 of
+  `/opt/hsm/p11-kit-client.so` beside it. Binaries, paths in the images and variables are unchanged.
 - Renamed from ti-hsm-proxy (TASK-511): the crate is `ti-hsm-sidecar`, the binary and image
   `ti-hsm-pkcs11-sidecar`, the variables `HSM_SIDECAR_*` (were `HSM_PROXY_*`), the socket
   `hsm-sidecar.sock`.

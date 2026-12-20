@@ -27,9 +27,12 @@ hsm (one container)                          provision (once)          sidecar-a
   the HSM.
 - **Everything may be redistributed** (SoftHSM2 BSD-2-Clause, p11-kit BSD-3-Clause), so this
   can run in a shared test environment and in public CI, unlike a vendor's simulator.
-- Two images of their own, distroless on trixie (about 10 MB each): `hsm`, and `tools` with
-  `hsm-provision`, `hsm-forward` and `/opt/hsm/p11-kit-client.so`, built on the production
-  image's base.
+- One image of its own, `ti-hsm-demo`, distroless on the production image's base. It is the HSM
+  by default, and has `hsm-provision` and `hsm-forward` in `/usr/local/bin`, each started as the
+  entrypoint, and `/opt/hsm/p11-kit-client.so` (TASK-550).
+- **The module's SHA-256 differs by platform.** It is beside the module,
+  `/opt/hsm/p11-kit-client.so.sha256`, and in the release notes for a published image; of one in a
+  registry `just hsm-sidecar-demo-module-sha256 <image>` prints both platforms'.
 
 ## Running
 
@@ -42,7 +45,7 @@ verifies or decrypts (`tests/shared_pkcs11.rs`), runs the suites against a token
 `p11-kit-client.so`, and removes containers and volumes. To keep it running, from `rust/`:
 
 ```console
-P11_KIT_CLIENT_SHA256=<sha256 of /opt/hsm/p11-kit-client.so in hsm-sidecar-test-tools:local> \
+P11_KIT_CLIENT_SHA256=<sha256 of /opt/hsm/p11-kit-client.so in ti-hsm-demo:local> \
   docker compose -f ti-hsm-sidecar/test-hsm/compose.yaml up -d --wait
 ```
 
@@ -77,7 +80,7 @@ would be ours to put in front (stage 2, below).
 p11-kit has no TCP transport, so a forwarder carries the socket across the network:
 `hsm-forward serve` beside the HSM (TCP 5541 to its Unix socket) and `hsm-forward connect` in each
 client's pod (a Unix socket for `p11-kit-client.so` to the HSM's address). `hsm-forward` is a
-binary of this crate in the tools image, built with the feature `simulator` only, and uses
+binary of this crate in the image `ti-hsm-demo`, built with the feature `simulator` only, and uses
 the standard library alone. `ti-hsm-pkcs11-sidecar` is unchanged.
 
 Each direction of a connection has a thread of its own, so a read waiting on one side never holds
@@ -122,23 +125,22 @@ Result on 2026-12-03: shared 1/1, token 15/15, grpc 8/8, recovery 1/1, tcp 2/2.
 
 ### On GKE, in a test namespace
 
-1. Build the three images and push them to the test project's registry (they hold nothing
-   proprietary and may be pushed):
+1. Use the published images, or build the two and push them to the test project's registry (they
+   hold nothing proprietary and may be pushed):
 
    ```console
-   docker build -f ti-hsm-sidecar/test-hsm/Dockerfile --target hsm -t "$REGISTRY/hsm-sidecar-test-hsm:$TAG" .
-   docker build -f ti-hsm-sidecar/test-hsm/Dockerfile --target tools -t "$REGISTRY/hsm-sidecar-test-tools:$TAG" .
-   docker build -f ti-hsm-sidecar/Dockerfile -t "$REGISTRY/ti-hsm-pkcs11-sidecar:$TAG" .
+   docker build -f ti-hsm-sidecar/test-hsm/Dockerfile -t "$REGISTRY/ti-hsm-demo:$TAG" .
+   docker build -f ti-hsm-sidecar/Dockerfile -t "$REGISTRY/ti-hsm-sidecar:$TAG" .
    ```
 
 2. In [kubernetes/kustomization.yaml](kubernetes/kustomization.yaml): the namespace, `REGISTRY` and
-   `TAG`, and the SHA-256 of `/opt/hsm/p11-kit-client.so` in the tools image.
+   `TAG`, and the SHA-256 of `/opt/hsm/p11-kit-client.so` for the nodes' platform.
 3. `kubectl --context <test cluster> apply -k ti-hsm-sidecar/test-hsm/kubernetes`
 
 What it makes: the HSM as a StatefulSet of one, its tokens on a volume, with a Service; the
 provisioning as a Job, its forwarder a native sidecar (Kubernetes 1.29) so the Job ends when
 `hsm-provision` does; `hsm-sidecar-example`, two replicas of a pod with `ti-hsm-pkcs11-sidecar` in its
-production image, the module mounted from the tools image as an image volume, and its forwarder, to which a workload is added as a container mounting the volume `hsm`; the
+production image, the module mounted from `ti-hsm-demo` as an image volume, and its forwarder, to which a workload is added as a container mounting the volume `hsm`; the
 NetworkPolicies; the PIN as a Secret and the keys as a ConfigMap. Everything runs as 65532, with
 a read-only root and no capabilities. The manifests validate (`kubeconform -strict`, Kubernetes
 1.33) and run in kind (TASK-483, TASK-491); the module's image volume needs a cluster that mounts
