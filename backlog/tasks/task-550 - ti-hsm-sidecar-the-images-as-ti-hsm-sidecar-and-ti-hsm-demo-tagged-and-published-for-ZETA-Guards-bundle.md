@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-20T07:30:00Z'
-updated_date: '2026-12-20T10:20:00Z'
+updated_date: '2026-12-20T10:53:00Z'
 labels:
   - ti-hsm-sidecar
   - hsm
@@ -47,8 +47,8 @@ Who uses the old image names outside this repository: zeta-authserver (docker-co
 - [x] #3 just hsm-sidecar-test-hsm passes over unix and tcp with the new images, and Kubernetes manifests, READMEs, operating.md and AGENTS.md name them
 - [x] #4 The SHA-256 of p11-kit-client.so for linux/amd64 and linux/arm64 can be read from the published image or the release notes
 - [x] #5 The licence texts of what the images contain (crates, SoftHSM2, p11-kit, the Debian packages of the base) can be taken from the images, for who redistributes them
-- [ ] #6 A just recipe builds and pushes the three images for linux/amd64 and linux/arm64 with provenance, and refuses an untagged crate
-- [ ] #7 With the maintainer's go for tag and push: the crate is tagged rust/ti-hsm-sidecar/v<version>, the three images are on docker.io/spilikin under that version, built from the tagged commit, and their digests are in this task's notes
+- [x] #6 A just recipe builds and pushes the three images for linux/amd64 and linux/arm64 with provenance, and refuses an untagged crate
+- [x] #7 With the maintainer's go for tag and push: the crate is tagged rust/ti-hsm-sidecar/v<version>, the three images are on docker.io/spilikin under that version, built from the tagged commit, and their digests are in this task's notes
 - [ ] #8 zeta-authserver has a task for the new names
 <!-- AC:END -->
 
@@ -58,4 +58,14 @@ Who uses the old image names outside this repository: zeta-authserver (docker-co
 Built on feat/hsm-images, 2026-12-20. ti-hsm-demo is one image: the HSM by default, hsm-provision and hsm-forward as entrypoints, the SHA-256 beside p11-kit-client.so. licenses.sh collects the licence texts of the crates and the standard library in each build and stops at a crate without one (tonic-prost takes tonic's, same repository). Passed: just hsm-sidecar-test-hsm over unix and tcp, just hsm-sidecar-hsm-sim, just check-changed; the three images build for linux/amd64 and linux/arm64 with provenance attestations, on arm64 only they were started. Open for #6: just hsm-sidecar-images-push is written and was not run, neither its refusals nor a push. The kubernetes manifests were rendered, not deployed. The release bumps the crate from 0.0.0.
 
 2026-12-20: the PKCS#11 image was ti-hsm-sidecar for a few hours and is ti-hsm-pkcs11-sidecar again before anything was published (maintainer). Released without the Utimaco suite, whose SDK was not available, and without new dependency versions, which wait for cargo vet and a decision on rustls' ring provider (maintainer).
+
+Released 2026-12-20: rust/ti-hsm-sidecar/v0.1.0 at 1114f81c, all gates of just release green. Published for linux/amd64 and linux/arm64, the provenance names that commit, and both platforms of each were started from the registry:
+- docker.io/spilikin/ti-hsm-pkcs11-sidecar:0.1.0@sha256:5ef8b97085c13b89d234899b50f463ee1b271f5f3e9b29062f221bbd2b67dc33
+- docker.io/spilikin/ti-hsm-proxy-sidecar:0.1.0@sha256:85956aac09c1786c47dac1bedc44aee27283ef670e5a00058b18fac44bea6b32
+- docker.io/spilikin/ti-hsm-demo:0.1.0@sha256:58d6488e13e6232e372628997432507b51c1aac8a378fdd7b4698ac98523b774
+SHA-256 of /opt/hsm/p11-kit-client.so in ti-hsm-demo 0.1.0:
+- linux/amd64 7e66113158ad12f6fb259873590dc3b816b1a57a9ab90f53f56e7f43a0e48b99
+- linux/arm64 0963d5d6a495c87695530036a475f9cc38a5cf82aafe8e9edd474ab3de8679b4
+
+just hsm-sidecar-images-push refuses a commit that is not the crate's tag (run on 2026-12-20). Open: #8, the task in zeta-authserver, which the maintainer makes.
 <!-- SECTION:NOTES:END -->
