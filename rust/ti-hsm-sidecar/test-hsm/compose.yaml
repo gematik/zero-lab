@@ -21,7 +21,7 @@ x-build: &build
   dockerfile: ti-hsm-sidecar/test-hsm/Dockerfile
 
 x-sidecar: &sidecar
-  image: ti-hsm-pkcs11-sidecar:local
+  image: ti-hsm-sidecar:local
   build:
     context: ../..
     dockerfile: ti-hsm-sidecar/Dockerfile
@@ -47,10 +47,8 @@ x-sidecar: &sidecar
 
 services:
   hsm:
-    image: hsm-sidecar-test-hsm:local
-    build:
-      <<: *build
-      target: hsm
+    image: ti-hsm-demo:local
+    build: *build
     network_mode: none
     read_only: true
     # The tokens outlive a restart of the server, as an HSM keeps its keys.
@@ -59,10 +57,9 @@ services:
       - tokens:/var/lib/softhsm/tokens
 
   provision:
-    image: hsm-sidecar-test-tools:local
-    build:
-      <<: *build
-      target: tools
+    image: ti-hsm-demo:local
+    build: *build
+    entrypoint: ["/usr/local/bin/hsm-provision"]
     network_mode: none
     read_only: true
     environment:

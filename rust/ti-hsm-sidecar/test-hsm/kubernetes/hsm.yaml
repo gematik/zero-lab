@@ -24,7 +24,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: hsm
-          image: hsm-sidecar-test-hsm
+          image: ti-hsm-demo
           securityContext: &restricted
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -36,7 +36,7 @@ spec:
             requests: {cpu: 50m, memory: 32Mi}
             limits: {memory: 128Mi}
         - name: forwarder
-          image: hsm-sidecar-test-tools
+          image: ti-hsm-demo
           command: [/usr/local/bin/hsm-forward]
           args: [serve]
           env:

@@ -6,7 +6,7 @@ The variables are in the [README](../README.md); the rules are servers.md rules 
 
 ## What the image holds
 
-The production image (`Dockerfile`) is the `ti-hsm-pkcs11-sidecar` binary on `gcr.io/distroless/cc`, built
+The production image `ti-hsm-sidecar` (`Dockerfile`) is the `ti-hsm-pkcs11-sidecar` binary on `gcr.io/distroless/cc`, built
 without the features `simulator` and `conformance`. It holds no PKCS#11 module and no vendor
 software. Everything in it is distributable with the EUPL-1.2:
 
@@ -16,8 +16,11 @@ software. Everything in it is distributable with the EUPL-1.2:
 | The PKCS#11 declarations (`cryptoki-sys`) | a public-domain header from [latchset/pkcs11-headers](https://github.com/latchset/pkcs11-headers), not the OASIS headers, whose IPR policy is no OSI licence |
 | `gcr.io/distroless/cc` (glibc, libgcc, libstdc++, OpenSSL's libcrypto) | Debian's packages under their own free licences |
 
+The licence texts are in the image: the binary's in `/usr/share/licenses`, the Debian packages'
+in `/usr/share/doc`.
+
 The test HSM (`test-hsm/`) adds SoftHSM2, BSD-2-Clause, and p11-kit, BSD-3-Clause, built from
-source, in images of their own. It is for development and tests and never runs in production.
+source, in an image of its own, `ti-hsm-demo`. It is for development and tests and never runs in production.
 
 A vendor's module is proprietary. It is never part of either image, and nothing in this
 repository redistributes it: the operator brings it into the pod at run time.
@@ -52,7 +55,7 @@ initContainers:
     command: ["cp", "-a", "/module/.", "/hsm-module/"]
     volumeMounts: [{ name: hsm-module, mountPath: /hsm-module }]
   - name: ti-hsm-pkcs11-sidecar
-    image: registry.internal/ti-hsm-pkcs11-sidecar@sha256:…
+    image: registry.internal/ti-hsm-sidecar@sha256:…
     restartPolicy: Always            # a native sidecar: the workload starts after its startup probe
     env:
       - { name: HSM_SIDECAR_LISTEN_URL, value: unix:///run/ti-hsm-pkcs11-sidecar/proxy.sock }
