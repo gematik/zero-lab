@@ -1,12 +1,12 @@
 ---
 id: TASK-550
 title: >-
-  ti-hsm-sidecar: the images as ti-hsm-sidecar, ti-hsm-proxy-sidecar and
+  ti-hsm-sidecar: the images ti-hsm-pkcs11-sidecar, ti-hsm-proxy-sidecar and
   ti-hsm-demo, tagged and published for ZETA Guard's bundle
 status: In Progress
 assignee: []
 created_date: '2026-12-20T07:30:00Z'
-updated_date: '2026-12-20T08:54:00Z'
+updated_date: '2026-12-20T10:20:00Z'
 labels:
   - ti-hsm-sidecar
   - hsm
@@ -28,7 +28,7 @@ Maintainer, 2026-12-20: ZETA Guard's bundle is to carry the HSM images as it car
 
 | Today | New | For |
 |---|---|---|
-| ti-hsm-pkcs11-sidecar | ti-hsm-sidecar | the sidecar in front of an HSM's PKCS#11 module, production too; named as the crate |
+| ti-hsm-pkcs11-sidecar | ti-hsm-pkcs11-sidecar | the sidecar in front of an HSM's PKCS#11 module, production too; it keeps its name, which says how it reaches the HSM as ti-hsm-proxy-sidecar's does (maintainer, 2026-12-20) |
 | hsm-sidecar-test-hsm, hsm-sidecar-test-tools | ti-hsm-demo | the software HSM to try it with: SoftHSM2 behind p11-kit server, hsm-provision, hsm-forward and /opt/hsm/p11-kit-client.so; never production |
 
 ti-hsm-proxy-sidecar keeps its name and is published with the two (maintainer, 2026-12-20): the chart of zeta-guard has keyService.type proxy, which needs it, and it comes from the same crate under the same version. Only the images are renamed: the binaries, their paths in the images (/ti-hsm-pkcs11-sidecar, /usr/local/bin/hsm-provision, /usr/local/bin/hsm-forward, /opt/hsm/p11-kit-client.so), /run/ti-hsm-pkcs11-sidecar and the HSM_SIDECAR_* variables stay, since the chart of zeta-guard probes and mounts them.
@@ -43,7 +43,7 @@ Who uses the old image names outside this repository: zeta-authserver (docker-co
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 One image ti-hsm-demo serves the token by default and has hsm-provision, hsm-forward and p11-kit-client.so; the images hsm-sidecar-test-hsm and hsm-sidecar-test-tools are gone
-- [x] #2 The sidecar's image is ti-hsm-sidecar; binaries, paths in the images and variables are unchanged
+- [x] #2 The sidecar's image is ti-hsm-pkcs11-sidecar, as before; binaries, paths in the images and variables are unchanged
 - [x] #3 just hsm-sidecar-test-hsm passes over unix and tcp with the new images, and Kubernetes manifests, READMEs, operating.md and AGENTS.md name them
 - [x] #4 The SHA-256 of p11-kit-client.so for linux/amd64 and linux/arm64 can be read from the published image or the release notes
 - [x] #5 The licence texts of what the images contain (crates, SoftHSM2, p11-kit, the Debian packages of the base) can be taken from the images, for who redistributes them
@@ -56,4 +56,6 @@ Who uses the old image names outside this repository: zeta-authserver (docker-co
 
 <!-- SECTION:NOTES:BEGIN -->
 Built on feat/hsm-images, 2026-12-20. ti-hsm-demo is one image: the HSM by default, hsm-provision and hsm-forward as entrypoints, the SHA-256 beside p11-kit-client.so. licenses.sh collects the licence texts of the crates and the standard library in each build and stops at a crate without one (tonic-prost takes tonic's, same repository). Passed: just hsm-sidecar-test-hsm over unix and tcp, just hsm-sidecar-hsm-sim, just check-changed; the three images build for linux/amd64 and linux/arm64 with provenance attestations, on arm64 only they were started. Open for #6: just hsm-sidecar-images-push is written and was not run, neither its refusals nor a push. The kubernetes manifests were rendered, not deployed. The release bumps the crate from 0.0.0.
+
+2026-12-20: the PKCS#11 image was ti-hsm-sidecar for a few hours and is ti-hsm-pkcs11-sidecar again before anything was published (maintainer). Released without the Utimaco suite, whose SDK was not available, and without new dependency versions, which wait for cargo vet and a decision on rustls' ring provider (maintainer).
 <!-- SECTION:NOTES:END -->
