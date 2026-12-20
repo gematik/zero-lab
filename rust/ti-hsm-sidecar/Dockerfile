@@ -1,7 +1,7 @@
-# The production image of ti-hsm-pkcs11-sidecar (TASK-389, TASK-398), named as the crate. Build
-# from rust/, the workspace:
+# The production image of ti-hsm-pkcs11-sidecar (TASK-389, TASK-398). Build from rust/, the
+# workspace:
 #
-#   docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-sidecar .
+#   docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-pkcs11-sidecar .
 #
 # The dynamically linked binary on distroless with the C runtime, the one exception to
 # servers.md rule 4, because a PKCS#11 module is loaded with dlopen. It holds no module and has

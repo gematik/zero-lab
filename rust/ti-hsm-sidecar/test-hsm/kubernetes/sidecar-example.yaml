@@ -47,7 +47,7 @@ spec:
             limits: {memory: 64Mi}
       containers:
         - name: ti-hsm-pkcs11-sidecar
-          image: ti-hsm-sidecar
+          image: ti-hsm-pkcs11-sidecar
           env:
             - {name: HSM_SIDECAR_PKCS11_MODULE_PATH, value: /opt/hsm/p11-kit-client.so}
             - {name: P11_KIT_SERVER_ADDRESS, value: "unix:path=/run/p11-kit/hsm.sock"}

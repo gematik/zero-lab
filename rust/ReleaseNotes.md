@@ -63,10 +63,10 @@ waived by the maintainer: `just hsm-sidecar-utimaco`, since the vendor's SDK was
   `ti-hsm-pkcs11-sidecar` keeps its PKCS#11 configuration only.
 - `hsm-provision` derives a key from the seed over its label, and imports `<label>.key.pem`,
   which are the `key_id` as before where an entry names no label.
-- The images are named anew (TASK-550): `ti-hsm-sidecar` (was `ti-hsm-pkcs11-sidecar`), and
-  `ti-hsm-demo` in place of `hsm-sidecar-test-hsm` and `hsm-sidecar-test-tools`, the software HSM by
-  default, with `hsm-provision` and `hsm-forward` as entrypoints and the SHA-256 of
-  `/opt/hsm/p11-kit-client.so` beside it. Binaries, paths in the images and variables are unchanged.
+- One image for the test HSM (TASK-550): `ti-hsm-demo` in place of `hsm-sidecar-test-hsm` and
+  `hsm-sidecar-test-tools`, the software HSM by default, with `hsm-provision` and `hsm-forward` as
+  entrypoints and the SHA-256 of `/opt/hsm/p11-kit-client.so` beside it. Binaries, paths in the
+  images and variables are unchanged.
 - Renamed from ti-hsm-proxy (TASK-511): the crate is `ti-hsm-sidecar`, the binary and image
   `ti-hsm-pkcs11-sidecar`, the variables `HSM_SIDECAR_*` (were `HSM_PROXY_*`), the socket
   `hsm-sidecar.sock`.

@@ -982,7 +982,7 @@ hsm-sidecar-test-hsm transport="unix":
     rust=rust:1.99-trixie@sha256:8a4e90c7946b74626488b1446f712c0fe0ed1a596cbd3d871684bc9c5433ae07
     dir=$(mktemp -d)
     trap 'P11_KIT_CLIENT_SHA256=down "${compose[@]}" down -v >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
-    echo "==> images ti-hsm-demo:local and ti-hsm-sidecar:local"
+    echo "==> images ti-hsm-demo:local and ti-hsm-pkcs11-sidecar:local"
     P11_KIT_CLIENT_SHA256=build "${compose[@]}" build -q
     id=$(docker create ti-hsm-demo:local)
     docker cp -L "$id:/opt/hsm/p11-kit-client.so" "$dir/p11-kit-client.so" >/dev/null
@@ -1286,7 +1286,7 @@ hsm-sidecar-images-push registry="docker.io/spilikin":
         fi
         echo "$ref@$(docker buildx imagetools inspect "$ref" --format '{{{{.Manifest.Digest}}')"
     done < <(printf '%s\n' \
-        'ti-hsm-sidecar ti-hsm-sidecar/Dockerfile' \
+        'ti-hsm-pkcs11-sidecar ti-hsm-sidecar/Dockerfile' \
         'ti-hsm-proxy-sidecar ti-hsm-sidecar/Dockerfile.proxy' \
         'ti-hsm-demo ti-hsm-sidecar/test-hsm/Dockerfile')
     just hsm-sidecar-demo-module-sha256 "{{registry}}/ti-hsm-demo:$version"

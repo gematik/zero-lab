@@ -152,18 +152,18 @@ Three images, built from `rust/`, on base images pinned by digest:
 
 | Image | Holds | Production |
 |---|---|---|
-| `ti-hsm-sidecar` | `ti-hsm-pkcs11-sidecar`, in front of an HSM's PKCS#11 module | yes |
-| `ti-hsm-proxy-sidecar` | `ti-hsm-proxy-sidecar`, in front of an elder HSM proxy | yes |
+| `ti-hsm-pkcs11-sidecar` | the sidecar in front of an HSM's PKCS#11 module | yes |
+| `ti-hsm-proxy-sidecar` | the sidecar in front of an elder HSM proxy | yes |
 | `ti-hsm-demo` | a software HSM to try the sidecar with, `hsm-provision`, `hsm-forward` and `p11-kit-client.so` ([test-hsm](test-hsm/README.md)) | never |
 
-`ti-hsm-sidecar`: the binary on `gcr.io/distroless/cc` (glibc), no module, no simulator. In production the vendor's module is
+`ti-hsm-pkcs11-sidecar`: the binary on `gcr.io/distroless/cc` (glibc), no module, no simulator. In production the vendor's module is
 mounted read-only and named with its SHA-256; in development and tests the same image connects to
 the test HSM, with `p11-kit-client.so` mounted the same way ([test-hsm](test-hsm/README.md)). There
 is no image of the sidecar with a token of its own: one token per pod could not practise what an HSM's
 administration does, provisioning once, rotating and restarting under running sidecars.
 
 ```console
-docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-sidecar .
+docker build -f ti-hsm-sidecar/Dockerfile -t ti-hsm-pkcs11-sidecar .
 ```
 
 The image runs under any UID with group 0 and a read-only root filesystem (servers.md rule

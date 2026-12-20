@@ -36,7 +36,7 @@ x-environment: &environment
 
 # The production image, with the module provision brought into the volume module (compose.yaml).
 x-sidecar: &sidecar
-  image: ti-hsm-sidecar:local
+  image: ti-hsm-pkcs11-sidecar:local
   build:
     context: ../..
     dockerfile: ti-hsm-sidecar/Dockerfile
