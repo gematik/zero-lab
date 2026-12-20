@@ -130,7 +130,7 @@ Result on 2026-12-03: shared 1/1, token 15/15, grpc 8/8, recovery 1/1, tcp 2/2.
 
    ```console
    docker build -f ti-hsm-sidecar/test-hsm/Dockerfile -t "$REGISTRY/ti-hsm-demo:$TAG" .
-   docker build -f ti-hsm-sidecar/Dockerfile -t "$REGISTRY/ti-hsm-sidecar:$TAG" .
+   docker build -f ti-hsm-sidecar/Dockerfile -t "$REGISTRY/ti-hsm-pkcs11-sidecar:$TAG" .
    ```
 
 2. In [kubernetes/kustomization.yaml](kubernetes/kustomization.yaml): the namespace, `REGISTRY` and

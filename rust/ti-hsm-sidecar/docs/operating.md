@@ -6,7 +6,7 @@ The variables are in the [README](../README.md); the rules are servers.md rules 
 
 ## What the image holds
 
-The production image `ti-hsm-sidecar` (`Dockerfile`) is the `ti-hsm-pkcs11-sidecar` binary on `gcr.io/distroless/cc`, built
+The production image `ti-hsm-pkcs11-sidecar` (`Dockerfile`) is the binary of that name on `gcr.io/distroless/cc`, built
 without the features `simulator` and `conformance`. It holds no PKCS#11 module and no vendor
 software. Everything in it is distributable with the EUPL-1.2:
 
@@ -55,7 +55,7 @@ initContainers:
     command: ["cp", "-a", "/module/.", "/hsm-module/"]
     volumeMounts: [{ name: hsm-module, mountPath: /hsm-module }]
   - name: ti-hsm-pkcs11-sidecar
-    image: registry.internal/ti-hsm-sidecar@sha256:…
+    image: registry.internal/ti-hsm-pkcs11-sidecar@sha256:…
     restartPolicy: Always            # a native sidecar: the workload starts after its startup probe
     env:
       - { name: HSM_SIDECAR_LISTEN_URL, value: unix:///run/ti-hsm-pkcs11-sidecar/proxy.sock }

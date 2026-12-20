@@ -16,8 +16,8 @@ images:
   - name: ti-hsm-demo
     newName: REGISTRY/ti-hsm-demo
     newTag: TAG
-  - name: ti-hsm-sidecar
-    newName: REGISTRY/ti-hsm-sidecar
+  - name: ti-hsm-pkcs11-sidecar
+    newName: REGISTRY/ti-hsm-pkcs11-sidecar
     newTag: TAG
 
 # The images transformer rewrites containers only; this adds the image volume of the module.
