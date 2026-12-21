@@ -559,11 +559,11 @@ kv-mariadb-test oldest="10.11" newest="12.3":
     for port in 33071 33072 33073; do nodes="$nodes,mariadb://127.0.0.1:$port/kv"; done
     TEST_MARIADB_PLAINTEXT_ACCEPTED=true TEST_MARIADB_GALERA_DSNS="${nodes#,}" go test ./kv/mariadb -count=1 -race -run Galera -v | grep -v '^=== '
 
-# kv's deployment tests (kv/kvtest: StartTogether, RollingMigration, Sealing, Unsealed, Rotation): what several pods do to one database, each pod a store with a pool of its own and, for
-# the start and the migration of a deployment, a process. Against Postgres, MariaDB and through the three
-# writing nodes of a Galera cluster, {{count}} times with the race detector. The other two kv recipes run them
-# once; this one has containers and ports of its own, so that it runs beside them. Needs Docker; the databases
-# are in memory and gone afterwards.
+# kv's deployment tests (kv/kvtest: StartTogether, RollingMigration, Sealing, Unsealed, Rotation): what several
+# pods do to one database, each pod a store with a pool of its own and, for the start and the migration of a
+# deployment, a process. Against Postgres, MariaDB and through the three writing nodes of a Galera cluster,
+# {{count}} times with the race detector. The other two kv recipes run them once; this one has containers and
+# ports of its own, so that it runs beside them. Needs Docker; the databases are in memory and gone afterwards.
 kv-e2e-test count="3" postgres="18-alpine" mariadb="12.3":
     #!/usr/bin/env bash
     set -euo pipefail

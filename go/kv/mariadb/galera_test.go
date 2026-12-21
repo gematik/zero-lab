@@ -239,12 +239,12 @@ func TestGalera_Task429MigratorsThroughDifferentNodesAtOnceSucceedForAll(t *test
 	}
 }
 
-// A record that replicas swap through different writing nodes is never written from a read another one
-// overtook: of many increments of a counter, each a Swap of the value just read, none is lost. With the
-// locking read sent as a prepared statement a transaction wrote from what it had read after a write through
-// another node took the record over, and still committed (TASK-487); a round takes a moment, so the rounds
-// are many.
-func TestGalera_Task487ARecordSwappedThroughDifferentNodesIsNeverWrittenFromAStaleRead(t *testing.T) {
+// What a transaction writes from its locking read is never written from a read a write through another node
+// overtook: of many increments of a counter through every writing node none is lost. With the locking read
+// sent as a prepared statement such a transaction still committed (TASK-487). The second record makes the
+// transaction longer, and with it the moment in which that happens; a round takes a moment, so the rounds are
+// many.
+func TestGalera_Task487ARecordReadAndWrittenInATransactionIsNeverWrittenFromAStaleRead(t *testing.T) {
 	ctx := context.Background()
 	dsns := migratedCluster(t)
 	s := openSpread(t, dsns)
@@ -252,34 +252,34 @@ func TestGalera_Task487ARecordSwappedThroughDifferentNodesIsNeverWrittenFromASta
 	const rounds, workers, each = 10, 9, 20
 	for round := range rounds {
 		counter := fmt.Sprintf("stale:%d:%d:counter", time.Now().UnixNano(), round)
-		if err := s.nodes[0].Set(ctx, counter, []byte("0"), 0); err != nil {
+		side := counter + ":side"
+		if err := s.nodes[0].SetMany(ctx, kv.Entry{Key: counter, Value: []byte("0")}, kv.Entry{Key: side, Value: []byte("0")}); err != nil {
 			t.Fatal(err)
 		}
 		var wg sync.WaitGroup
 		for w := range workers {
 			node := s.nodes[w%len(s.nodes)]
-			increment := func() (bool, error) {
-				v, _, err := node.Get(ctx, counter)
-				if err != nil {
-					return false, err
-				}
-				n, err := strconv.Atoi(string(v))
-				if err != nil {
-					return false, err
-				}
-				return node.(kv.Swapper).Swap(ctx, counter, v, []byte(strconv.Itoa(n+1)), 0)
-			}
 			wg.Go(func() {
 				for range each {
-					for {
-						swapped, err := increment()
+					err := mariadb.InTx(ctx, node, func(read func(string) ([]byte, error), write func(string, []byte) error) error {
+						v, err := read(counter)
 						if err != nil {
-							t.Error(err)
-							return
+							return err
 						}
-						if swapped {
-							break
+						if _, err := read(side); err != nil {
+							return err
 						}
+						if err := write(side, v); err != nil {
+							return err
+						}
+						n, err := strconv.Atoi(string(v))
+						if err != nil {
+							return err
+						}
+						return write(counter, []byte(strconv.Itoa(n+1)))
+					})
+					if err != nil {
+						t.Error(err)
 					}
 				}
 			})
@@ -293,5 +293,6 @@ func TestGalera_Task487ARecordSwappedThroughDifferentNodesIsNeverWrittenFromASta
 			t.Fatalf("round %d: the counter is %s after %d increments", round, got, workers*each)
 		}
 		_ = s.nodes[0].Delete(ctx, counter)
+		_ = s.nodes[0].Delete(ctx, side)
 	}
 }

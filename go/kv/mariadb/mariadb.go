@@ -489,6 +489,13 @@ func lockingRead(key string) string {
 	return "SELECT value FROM @kv WHERE `key`=X'" + hex.EncodeToString([]byte(key)) + "' AND " + live + " FOR UPDATE"
 }
 
+// readLocked reads the value of a live record with [lockingRead], or returns sql.ErrNoRows.
+func (c tabledTx) readLocked(ctx context.Context, key string) ([]byte, error) {
+	var value []byte
+	err := c.QueryRowContext(ctx, lockingRead(key)).Scan(&value)
+	return value, err
+}
+
 // nonNil is value as a parameter: a nil slice would be sent as NULL, which the column does not take.
 func nonNil(value []byte) []byte {
 	if value == nil {
@@ -576,8 +583,7 @@ func (s *store) Swap(ctx context.Context, key string, old, value []byte, ttl tim
 	var swapped bool
 	err = s.inTx(ctx, func(tx tabledTx) error {
 		swapped = false
-		var found []byte
-		err := tx.QueryRowContext(ctx, lockingRead(key)).Scan(&found)
+		found, err := tx.readLocked(ctx, key)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
