@@ -1260,22 +1260,4 @@ func Resealer(t *testing.T, open func(t *testing.T, mark func(key string, value 
 			t.Fatalf("count %d, err %v", n, err)
 		}
 	})
-
-	t.Run("a record is moved to another key under the key of now, once", func(t *testing.T) {
-		if moved, err := resealer.Rename(ctx, p+"2", p+"moved"); err != nil || !moved {
-			t.Fatalf("moved %v, err %v", moved, err)
-		}
-		if got, found, err := store.Get(ctx, p+"moved"); err != nil || !found || string(got) != "of before 2" {
-			t.Fatalf("under the new key: %q, found %v, err %v", got, found, err)
-		}
-		if _, found, _ := store.Get(ctx, p+"2"); found {
-			t.Fatal("the record is still under the key of before")
-		}
-		if moved, err := resealer.Rename(ctx, p+"2", p+"moved"); err != nil || moved {
-			t.Fatalf("again: moved %v, err %v", moved, err)
-		}
-		if by, err := resealer.SealedByKeys(ctx, p); err != nil || by["a"] != 1 || by["b"] != 3 {
-			t.Fatalf("sealed by %v, err %v", by, err)
-		}
-	})
 }

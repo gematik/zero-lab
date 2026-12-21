@@ -177,7 +177,7 @@ records.
    keychain with a time from which it is in force), by a rollout.
 2. It becomes the key that seals, by a rollout or by its time.
 3. Each replica walks `Resealer.Others(prefix, after, limit)` and calls `Reseal` for each
-   key, or `Rename` where the key itself changes. Two replicas that meet do the same
+   key. Two replicas that meet do the same
    thing twice without harm.
 4. When `CountOthers` is zero for every kind that outlives the old key, the old key goes,
    by a rollout. `SealedByKeys` says which keys still seal something.
@@ -326,7 +326,7 @@ place the database went back to gets no error: it has seen nothing that was lost
 |---|---|---|
 | Expired records and events | `Cleanup`, safe to call from every replica: it deletes in batches, on PostgreSQL one replica at a time; `kv.Reap` calls it on an interval | the interval |
 | Connections | a pool per store with a bound, kept while idle, and a time within which a connection is made (`DefaultConnectTimeout`, 5 s): a dial to an address nobody answers at does not hold a place of the pool for the kernel's two minutes | `WithPoolSize`, so that pods times the size stay below what the database allows (without it the larger of 4 and the CPUs of the machine), and `WithConnectTimeout` |
-| Resealing | `Others`, `Reseal`, `Rename`, `CountOthers` | the walk, its schedule, the signal that an old key may go |
+| Resealing | `Others`, `Reseal`, `CountOthers` | the walk, its schedule, the signal that an old key may go |
 | Followers | `Follow` | the cursor, the local state, reading it anew on a gap and on `ErrCursor` |
 
 ## Health and metrics

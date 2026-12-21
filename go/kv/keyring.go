@@ -29,7 +29,6 @@ import (
 	"io"
 	"os"
 	"slices"
-	"sync"
 )
 
 const (
@@ -64,7 +63,6 @@ type Keys interface {
 // Each step is a rollout (server rule 8): a ring is read once, and a changed file takes effect in the
 // processes that start with it.
 type Keyring struct {
-	mu   sync.RWMutex
 	ring keyringData
 }
 
@@ -106,15 +104,11 @@ func LoadKeyring(path string) (*Keyring, error) {
 
 // Current implements [Keys].
 func (k *Keyring) Current() (string, []byte) {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	return k.ring.current, slices.Clone(k.ring.keys[k.ring.current])
 }
 
 // Lookup implements [Keys].
 func (k *Keyring) Lookup(id string) ([]byte, bool) {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	key, ok := k.ring.keys[id]
 	if !ok {
 		return nil, false
@@ -124,8 +118,6 @@ func (k *Keyring) Lookup(id string) ([]byte, bool) {
 
 // String names the ring without its keys, so that formatting one cannot leak them.
 func (k *Keyring) String() string {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	return fmt.Sprintf("kv.Keyring{current: %q, keys: %d}", k.ring.current, len(k.ring.keys))
 }
 

@@ -24,6 +24,7 @@ package kv
 import (
 	"bytes"
 	"context"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -136,7 +137,7 @@ func (s *memoryStore) Marks(_ context.Context, prefix string) (map[string]int, e
 
 // CountMarkedOther implements [Marker].
 func (s *memoryStore) CountMarkedOther(ctx context.Context, prefix, mark string) (int, error) {
-	keys, err := s.MarkedOther(ctx, prefix, mark, "", len(s.items)+1)
+	keys, err := s.MarkedOther(ctx, prefix, mark, "", math.MaxInt)
 	return len(keys), err
 }
 

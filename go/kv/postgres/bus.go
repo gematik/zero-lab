@@ -37,7 +37,7 @@ const busReconnectDelay = 2 * time.Second
 
 // pgBus is a kv.Bus over PostgreSQL LISTEN/NOTIFY. Publish runs pg_notify on a small connection pool; each
 // Subscribe holds a dedicated pgx connection that LISTENs and reconnects on drop. Delivery is best-effort
-// (a reconnect gap can miss a NOTIFY), so it is paired with the durable revoked-set backstop (Stage 3).
+// (a reconnect gap can miss a NOTIFY), so it is paired with the durable revoked set (kv/revoked).
 type pgBus struct {
 	// listen is what a subscriber's own connection is made from.
 	listen *pgx.ConnConfig

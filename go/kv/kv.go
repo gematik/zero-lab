@@ -19,21 +19,19 @@
 // For additional notes and disclaimer from gematik and in case of changes by gematik,
 // find details in the "Readme" file.
 
-// Package kv is a small Redis-style key/value store with per-entry TTLs. Values are opaque bytes (JSON
-// records, encrypted snapshots, or at-rest ciphertext); callers handle their own (de)serialization. The
-// store is the single persistence primitive for the authorization server and the pep — multi-index lookups
-// are modelled with secondary-index keys (a record under "<ns>:<id>" plus "<ns>:<field>:<v>" keys holding
-// the id). [NewSealed] wraps a Store so that it sees ciphertext only (server rule 5).
+// Package kv is a key/value store with a time to live per entry, shared by the replicas of a server: the
+// one place a server keeps state (server rule 3). Values are opaque bytes; a caller encodes its own records
+// and models a lookup by another field with a second key. A store is of one of two classes ([Durability]):
+// durable, for what must outlast a failover, or ephemeral, for what may be lost. [NewSealed] wraps a Store
+// so that the database sees ciphertext only (server rule 5), under the keys of a [Keyring] or a [Keychain].
 //
-// This package has no external dependencies: it ships the interface and the in-memory backend
-// (NewMemory — the default for tests and dev). The Postgres backend is the module kv/postgres:
-// this module requires nothing outside the standard library, so a consumer has a database driver in its
-// module graph only if it requires a backend.
-// Consumers accept the kv.Store interface (the duck type), not a concrete backend.
+// This module has no dependency outside the standard library: it has the interfaces and the store in
+// memory ([NewMemory], for tests and development). The backends are modules of their own, kv/postgres and
+// kv/mariadb, so a consumer has a database driver in its module graph only if it requires one. Consumers
+// take a [Store], never a backend's type.
 //
-// Atomicity: Take (get+delete), SetIfAbsent and SetMany (multi-key write) are atomic, which the
-// security-critical single-use (nonce redeem, authorization-code exchange, proof replay) and
-// index-consistency operations rely on.
+// Take (get and delete), SetIfAbsent, SetMany (several keys) and Swap (replace what was read) are atomic:
+// single use (a nonce, an authorization code, a proof seen once) and consistent indexes rest on that.
 package kv
 
 import (

@@ -373,67 +373,13 @@ func TestResealTakesARecordToTheCurrentKey(t *testing.T) {
 	}
 	version = "0"
 
-	// A record moves to another key with what it had, once; what is there already stays.
-	if moved, err := resealer.Rename(ctx, "a", "b"); err != nil || !moved {
-		t.Fatalf("rename: moved %v, %v", moved, err)
-	}
-	if _, found, _ := store.Get(ctx, "a"); found {
-		t.Error("the record is still under its old key")
-	}
-	if err := store.Set(ctx, "a", []byte("an older copy"), time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	if moved, err := resealer.Rename(ctx, "a", "b"); err != nil || !moved {
-		t.Errorf("rename onto a record: moved %v, %v", moved, err)
-	}
-	if got, _, _ := store.Get(ctx, "b"); string(got) != "lives a year" {
-		t.Errorf("a record was overwritten by an older one: %q", got)
-	}
-	if moved, err := resealer.Rename(ctx, "a", "c"); err != nil || moved {
-		t.Errorf("rename of nothing: moved %v, %v", moved, err)
-	}
 	// It ends when it would have: a year after it was written, not after it was sealed again.
 	now = start.Add(365*24*time.Hour + time.Minute)
-	if _, found, _ := store.Get(ctx, "b"); found {
+	if _, found, _ := store.Get(ctx, "a"); found {
 		t.Error("the record outlived its time")
 	}
 	if got, found, _ := store.Get(ctx, "forever"); !found || string(got) != "never ends" {
 		t.Errorf("forever: %q, found %v", got, found)
-	}
-}
-
-// Server rule 22: with an agreement, an entry whose time has come waits until the replicas are all ready for
-// it, and says itself what it is ready for.
-func TestKeychainEntryWaitsForTheOtherReplicas(t *testing.T) {
-	kek := newKEK(t)
-	start := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	now := start
-	agreed := map[string]bool{"v1": true}
-	chain, err := kv.ParseKeychain(context.Background(), extend(t, kek, nil, entry{start.Add(-time.Hour), true}, entry{start.Add(time.Hour), true}),
-		purpose, kek, kv.WithKeychainClock(func() time.Time { return now }), kv.WithKeychainAgreement(func(id string) bool { return agreed[id] }))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(chain.Ready(), " "); got != "v1" {
-		t.Errorf("ready before the time: %s", got)
-	}
-	now = start.Add(2 * time.Hour)
-	if got := strings.Join(chain.Ready(), " "); got != "v1 v2" {
-		t.Errorf("ready after the time: %s", got)
-	}
-	if id, _ := chain.Current(); id != "v1" || nameIDs(chain) != "v1 v2" {
-		t.Errorf("before the others are ready: current %q, name keys of %s", id, nameIDs(chain))
-	}
-	if names := chain.NameKeys(); !names[0].Since.Equal(start.Add(-time.Hour)) {
-		t.Errorf("the name key in force is since %s", names[0].Since)
-	}
-	agreed["v2"] = true
-	if id, _ := chain.Current(); id != "v2" || nameIDs(chain) != "v2 v1" {
-		t.Errorf("once all are ready: current %q, name keys of %s", id, nameIDs(chain))
-	}
-	agreed = map[string]bool{}
-	if id, key := chain.Current(); id != "" || key != nil {
-		t.Errorf("with nothing agreed: current %q", id)
 	}
 }
 

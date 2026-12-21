@@ -647,14 +647,6 @@ func rotation(t *testing.T, open Open, stages keyStages) {
 		}
 	})
 
-	const renamed = 6
-	for i := range renamed {
-		key, value := fmt.Sprintf("%sname-of-before:%d", p, i), fmt.Sprintf("a record whose key changes, %d", i)
-		if err := rollout(stages.known)[i%pods].Set(ctx, key, []byte(value), time.Hour); err != nil {
-			t.Fatal(err)
-		}
-		hold(key, value)
-	}
 	if err := rollout(stages.known)[0].Set(ctx, p+"code", []byte("single use"), time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -698,12 +690,7 @@ func rotation(t *testing.T, open Open, stages keyStages) {
 					return err
 				}
 				for _, key := range others {
-					if name, moves := strings.CutPrefix(key, p+"name-of-before:"); moves {
-						_, err = resealer.Rename(ctx, key, p+"name:"+name)
-					} else {
-						_, err = resealer.Reseal(ctx, key)
-					}
-					if err != nil {
+					if _, err := resealer.Reseal(ctx, key); err != nil {
 						return fmt.Errorf("%s: %w", strings.TrimPrefix(key, p), err)
 					}
 				}
@@ -732,11 +719,6 @@ func rotation(t *testing.T, open Open, stages keyStages) {
 			if err := <-errs; err != nil {
 				t.Fatal(err)
 			}
-		}
-		for i := range renamed {
-			from, to := fmt.Sprintf("%sname-of-before:%d", p, i), fmt.Sprintf("%sname:%d", p, i)
-			hold(to, held[from])
-			delete(held, from)
 		}
 		for i, s := range stores {
 			resealer := s.(kv.Resealer)
