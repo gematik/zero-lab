@@ -32,7 +32,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sync"
 	"time"
 )
 
@@ -117,13 +116,11 @@ type KeychainEntry struct {
 // consumer holds the file it starts with against what is sealed ([Keychain.Entries], [Keychain.Revoked])
 // and refuses to start on one that lacks such an entry.
 type Keychain struct {
-	mu      sync.RWMutex
 	entries []keychainEntry // by version, rising
 	revoked []string
 
 	purpose string
 	unwrap  Unwrapper
-	agreed  func(id string) bool
 	now     func() time.Time
 }
 
@@ -173,15 +170,6 @@ type KeychainOption func(*Keychain)
 // WithKeychainClock sets the clock that says which entry is in force; the default is time.Now.
 func WithKeychainClock(now func() time.Time) KeychainOption {
 	return func(k *Keychain) { k.now = now }
-}
-
-// WithKeychainAgreement makes an entry wait for the other replicas: its time having come, it is in force
-// only once agreed reports true for its ID, which the caller answers from what the replicas tell each other
-// they are ready for ([Keychain.Ready]). Without it a replica that has not got the new entry yet, or whose
-// clock is behind, goes on with the old one while the others have moved on, and what it writes is not where
-// they look (server rule 22). While no entry is agreed there is no current key.
-func WithKeychainAgreement(agreed func(id string) bool) KeychainOption {
-	return func(k *Keychain) { k.agreed = agreed }
 }
 
 // ParseKeychain unwraps the entries of a keychain file for the given purpose.
@@ -287,12 +275,12 @@ func parseKeychain(ctx context.Context, data []byte, purpose string, unwrap Unwr
 	return entries, file.Revoked, nil
 }
 
-// current is the entry that seals: the highest version whose time has come and that the replicas agree on.
+// current is the entry that seals: the highest version whose time has come.
 // None is while the time of the first entry has not come.
 func (k *Keychain) current() (keychainEntry, bool) {
 	now := k.now()
 	for _, entry := range slices.Backward(k.entries) {
-		if !entry.ActiveFrom.After(now) && (k.agreed == nil || k.agreed(entry.ID)) {
+		if !entry.ActiveFrom.After(now) {
 			return entry, true
 		}
 	}
@@ -301,8 +289,6 @@ func (k *Keychain) current() (keychainEntry, bool) {
 
 // Entries returns what the file says of each entry, by rising version.
 func (k *Keychain) Entries() []KeychainEntry {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	entries := make([]KeychainEntry, len(k.entries))
 	for i, entry := range k.entries {
 		entries[i] = entry.KeychainEntry
@@ -312,38 +298,17 @@ func (k *Keychain) Entries() []KeychainEntry {
 
 // Revoked returns the IDs of the entries the file says were dropped with what they sealed.
 func (k *Keychain) Revoked() []string {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	return slices.Clone(k.revoked)
-}
-
-// Ready returns the IDs of the entries whose time has come by this replica's clock, whatever the others say:
-// what it tells them it is ready for.
-func (k *Keychain) Ready() []string {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
-	now := k.now()
-	var ids []string
-	for _, entry := range k.entries {
-		if !entry.ActiveFrom.After(now) {
-			ids = append(ids, entry.ID)
-		}
-	}
-	return ids
 }
 
 // Current implements [Keys]. Before the first entry is in force there is no current key and the ID is empty.
 func (k *Keychain) Current() (string, []byte) {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	entry, _ := k.current()
 	return entry.ID, slices.Clone(entry.seal)
 }
 
 // Lookup implements [Keys].
 func (k *Keychain) Lookup(id string) ([]byte, bool) {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	for _, entry := range k.entries {
 		if entry.ID == id {
 			return slices.Clone(entry.seal), true
@@ -357,8 +322,6 @@ func (k *Keychain) Lookup(id string) ([]byte, bool) {
 // in which to look for something that was named under any of them. While no entry is in force, none comes
 // first. The slices are fresh copies the caller owns and clears.
 func (k *Keychain) NameKeys() []NameKey {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	var keys []NameKey
 	first := ""
 	if current, active := k.current(); active {
@@ -380,8 +343,6 @@ func (k *Keychain) NameKeys() []NameKey {
 
 // String names the entries and never a key, so that a keychain in a log line or a %v leaks nothing.
 func (k *Keychain) String() string {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
 	current, _ := k.current()
 	return fmt.Sprintf("kv.Keychain{purpose: %q, current: %q, entries: %d}", k.purpose, current.ID, len(k.entries))
 }

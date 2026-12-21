@@ -145,31 +145,6 @@ func TestMariaDB_Contract(t *testing.T) {
 	})
 }
 
-// The followers of the tests look often, so that the suite does not wait a second for each event.
-const testPoll = 50 * time.Millisecond
-
-func TestMariaDB_FeedContract(t *testing.T) {
-	dsn := testDSN(t)
-	kvtest.Feed(t, func(t *testing.T) kv.Store {
-		s, err := openKV(context.Background(), dsn, mariadb.WithFeedPoll(testPoll))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	})
-}
-
-func TestMariaDB_TxContract(t *testing.T) {
-	dsn := testDSN(t)
-	kvtest.Tx(t, func(t *testing.T) kv.Store {
-		s, err := openKV(context.Background(), dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	})
-}
-
 func TestMariaDB_MarkerContract(t *testing.T) {
 	dsn := testDSN(t)
 	kvtest.Marker(t, func(t *testing.T, mark func(string, []byte) string) kv.Store {
@@ -391,8 +366,6 @@ func TestOpen_Task429RunsNoDDLAndWorksWithAUserThatMayNotChangeTheSchema(t *test
 	for _, stmt := range []string{
 		"CREATE USER '" + user + "'@'%' IDENTIFIED BY '" + password + "'",
 		"GRANT SELECT, INSERT, UPDATE, DELETE ON " + database + ".kv TO '" + user + "'@'%'",
-		"GRANT SELECT, INSERT, UPDATE, DELETE ON " + database + ".kv_feed TO '" + user + "'@'%'",
-		"GRANT SELECT, INSERT, UPDATE, DELETE ON " + database + ".kv_topic TO '" + user + "'@'%'",
 		"GRANT SELECT, INSERT, UPDATE, DELETE ON " + database + ".kv_cache TO '" + user + "'@'%'",
 		"GRANT SELECT ON " + database + ".kv_schema TO '" + user + "'@'%'",
 	} {
@@ -441,20 +414,6 @@ func TestOpen_Task429RunsNoDDLAndWorksWithAUserThatMayNotChangeTheSchema(t *test
 	}
 	if _, err := s.Cleanup(ctx); err != nil {
 		t.Fatalf("Cleanup: %v", err)
-	}
-	if err := s.(kv.Transactor).Tx(ctx, func(tx kv.Tx) error {
-		if _, _, err := tx.Get(ctx, "root"); err != nil {
-			return err
-		}
-		if err := tx.Set(ctx, "root", []byte("r"), time.Minute); err != nil {
-			return err
-		}
-		return tx.Publish(ctx, "changes", []byte("e"), time.Minute)
-	}); err != nil {
-		t.Fatalf("a transaction that reads, writes and publishes: %v", err)
-	}
-	if latest, err := s.(kv.Feed).Latest(ctx, "changes"); err != nil || latest.Number() != 1 {
-		t.Fatalf("Latest: %d, err %v", latest.Number(), err)
 	}
 	cache, err := mariadb.Open(ctx, dsn, user, password, plain(mariadb.WithEphemeral())...)
 	if err != nil {
@@ -675,17 +634,6 @@ func TestMariaDB_Task431WhatAWriteCostsInEachClass(t *testing.T) {
 	}
 }
 
-func TestMariaDB_SealedFeedContract(t *testing.T) {
-	dsn := testDSN(t)
-	kvtest.SealedFeed(t, func(t *testing.T) kv.Store {
-		s, err := openKV(context.Background(), dsn, mariadb.WithFeedPoll(testPoll))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s
-	})
-}
-
 // After the keys changed, the records of the key of before are found by their marks and taken along, in
 // the table of each class.
 func TestMariaDB_ResealerContractOverBothTables(t *testing.T) {
@@ -703,8 +651,8 @@ func TestMariaDB_ResealerContractOverBothTables(t *testing.T) {
 	}
 }
 
-// Server rule 5: with a sealed store the tables hold neither what was stored nor what was published.
-func TestMariaDB_Rule5TheDatabaseHoldsNoRecordAndNoEventInTheClear(t *testing.T) {
+// Server rule 5: with a sealed store the table of neither class holds what was stored.
+func TestMariaDB_Rule5TheDatabaseHoldsNoRecordInTheClear(t *testing.T) {
 	ctx := context.Background()
 	dsn := freshDatabase(t, testDSN(t))
 	db := adminOf(t, dsn)
@@ -726,21 +674,10 @@ func TestMariaDB_Rule5TheDatabaseHoldsNoRecordAndNoEventInTheClear(t *testing.T)
 		if err := sealed.Set(ctx, "session", []byte("the session of Erika "+secret), time.Minute); err != nil {
 			t.Fatal(err)
 		}
-		if kv.DurabilityOf(raw) == kv.Ephemeral {
-			continue
-		}
-		if err := sealed.(kv.Transactor).Tx(ctx, func(tx kv.Tx) error {
-			if err := tx.Set(ctx, "revoked", []byte("revoked: Erika "+secret), time.Minute); err != nil {
-				return err
-			}
-			return tx.Publish(ctx, "revocations", []byte("revoked: Erika "+secret), time.Minute)
-		}); err != nil {
-			t.Fatal(err)
-		}
 	}
-	for table, column := range map[string]string{"kv": "value", "kv_cache": "value", "kv_feed": "payload"} {
+	for _, table := range []string{"kv", "kv_cache"} {
 		var rows, inClear int
-		if err := db.QueryRow("SELECT COUNT(*), COALESCE(SUM(LOCATE(?, "+column+") > 0), 0) FROM "+table,
+		if err := db.QueryRow("SELECT COUNT(*), COALESCE(SUM(LOCATE(?, value) > 0), 0) FROM "+table,
 			[]byte(secret)).Scan(&rows, &inClear); err != nil {
 			t.Fatal(err)
 		}

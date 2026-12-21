@@ -65,6 +65,37 @@ const kvTableSQL = "CREATE TABLE IF NOT EXISTS kv (" + `
   KEY idx_kv_expires_at (expires_at)
 ) ENGINE=InnoDB`
 
+// Steps 2, 3, 5 and 6 are the tables of a feed of events, which kv no longer has. A released step never
+// changes, so they stay as they were applied, and no statement of this package reads or writes the tables.
+// INSTANT adds the columns without rewriting the tables, or fails.
+const (
+	topicTableSQL = `CREATE TABLE IF NOT EXISTS kv_topic (
+  topic VARBINARY(255) NOT NULL PRIMARY KEY,
+  seq   BIGINT NOT NULL
+) ENGINE=InnoDB`
+
+	feedTableSQL = `CREATE TABLE IF NOT EXISTS kv_feed (
+  topic      VARBINARY(255) NOT NULL,
+  seq        BIGINT NOT NULL,
+  payload    MEDIUMBLOB NOT NULL,
+  created_at DATETIME(6) NOT NULL,
+  expires_at DATETIME(6) NOT NULL,
+  PRIMARY KEY (topic, seq),
+  KEY idx_kv_feed_expires_at (expires_at)
+) ENGINE=InnoDB`
+
+	feedIDSQL = `ALTER TABLE kv_feed
+  ADD COLUMN IF NOT EXISTS id      BINARY(16) NULL,
+  ADD COLUMN IF NOT EXISTS prev_id BINARY(16) NULL,
+  ALGORITHM=INSTANT`
+
+	topicIDSQL = `ALTER TABLE kv_topic
+  ADD COLUMN IF NOT EXISTS last_id     BINARY(16) NULL,
+  ADD COLUMN IF NOT EXISTS last_id_seq BIGINT NULL,
+  ADD COLUMN IF NOT EXISTS prev_id     BINARY(16) NULL,
+  ALGORITHM=INSTANT`
+)
+
 const schemaTableSQL = `
 CREATE TABLE IF NOT EXISTS kv_schema (
   version    INT NOT NULL PRIMARY KEY,

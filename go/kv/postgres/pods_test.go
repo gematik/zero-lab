@@ -74,9 +74,9 @@ func openPod(ctx context.Context) (kv.Store, error) {
 }
 
 // podsOn opens the stores of pods on the database of a connection URL.
-func podsOn(dsn string, opts ...postgres.Option) kvtest.Open {
+func podsOn(dsn string) kvtest.Open {
 	return func(pod kvtest.Pod) (kv.Store, error) {
-		with := slices.Clone(opts)
+		var with []postgres.Option
 		if pod.Ephemeral {
 			with = append(with, postgres.WithEphemeral())
 		}
@@ -88,13 +88,13 @@ func podsOn(dsn string, opts ...postgres.Option) kvtest.Open {
 }
 
 // pods opens the stores of pods on the database of TEST_DATABASE_URL.
-func pods(t *testing.T, opts ...postgres.Option) kvtest.Open {
+func pods(t *testing.T) kvtest.Open {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("TEST_DATABASE_URL not set: skipping the tests of several pods on Postgres (just kv-e2e-test)")
 	}
-	return podsOn(dsn, opts...)
+	return podsOn(dsn)
 }
 
 // deployment is a database of its own with the migration jobs and the pods of a host.
@@ -166,59 +166,6 @@ func TestPods_Rule5UnsealedRecordsOfBeforeAreNotTakenForSealedOnes(t *testing.T)
 // Server rule 22: the keys change as the guide for hosts says, with a keyring and with a keychain.
 func TestPods_Rule22TheKeysChangeWhilePodsHoldDifferentFiles(t *testing.T) {
 	kvtest.Rotation(t, pods(t))
-}
-
-// Server rules 5 and 22: sealed events while the keys of the feed change. The followers are told by
-// notifications alone: they would look by themselves once an hour.
-func TestPods_Rule22SealedEventsAcrossAChangeOfKeys(t *testing.T) {
-	kvtest.SealedEvents(t, pods(t, postgres.WithFeedPoll(time.Hour)))
-}
-
-// Server rule 11: a revocation reaches the followers of other pods by its notification alone: they would
-// look by themselves once an hour.
-func TestPods_Rule11ARevocationReachesTheFollowersOfOtherPodsByItsNotification(t *testing.T) {
-	kvtest.Revocations(t, pods(t, postgres.WithFeedPoll(time.Hour)))
-}
-
-// Server rule 11: the same while the connections the followers listen on are cut again and again, as a
-// pooler or a failover does. What is lost with a notification is time: every event still arrives, once
-// and in order.
-func TestPods_Rule11ARevocationReachesTheFollowersWhoseListenersAreCutOff(t *testing.T) {
-	ctx := context.Background()
-	dsn := freshDatabase(t)
-	db := adminOf(t, dsn)
-	if _, err := postgres.Migrate(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	stop, stopped := make(chan struct{}), make(chan int)
-	go func() {
-		cut := 0
-		defer func() { stopped <- cut }()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-time.After(50 * time.Millisecond):
-			}
-			var n int
-			if err := db.QueryRow(`SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity
-				WHERE datname = current_database() AND query = 'LISTEN kv_feed'`).Scan(&n); err == nil {
-				cut += n
-			}
-		}
-	}()
-	kvtest.Revocations(t, podsOn(dsn, postgres.WithFeedPoll(200*time.Millisecond)))
-	close(stop)
-	if cut := <-stopped; cut == 0 {
-		t.Error("no listening connection was cut: the test did not run what it is for")
-	} else {
-		t.Logf("%d listening connections were cut", cut)
-	}
-}
-
-// Server rule 11: the worked case of the guide for hosts, logins of one user through several pods.
-func TestPods_Rule11LoginsOfOneUserThroughSeveralPods(t *testing.T) {
-	kvtest.Logins(t, pods(t))
 }
 
 // Server rule 22: a database that a release before the steps created, and that holds sealed records of

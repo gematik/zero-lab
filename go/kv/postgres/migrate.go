@@ -51,6 +51,38 @@ var steps = []step{
 	{schema.Step{Version: 6, Name: "the feed: the ID of each event and of the one before it"}, eventIDSQL},
 }
 
+// feedSQL is step 3 and eventIDSQL step 6: the tables of a feed of events, which kv no longer has. A
+// released step never changes, so both stay as they were applied, and no statement of this package reads or
+// writes the tables.
+const feedSQL = `
+CREATE TABLE IF NOT EXISTS kv_topic (
+  topic text PRIMARY KEY,
+  seq   bigint NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kv_feed (
+  topic      text NOT NULL,
+  seq        bigint NOT NULL,
+  payload    bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  PRIMARY KEY (topic, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_kv_feed_expires_at ON kv_feed(expires_at);
+`
+
+// The columns are added without rewriting the tables; lock_timeout bounds how long the step waits behind an
+// open transaction.
+const eventIDSQL = `
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE kv_topic
+  ADD COLUMN IF NOT EXISTS last_id     bytea,
+  ADD COLUMN IF NOT EXISTS last_id_seq bigint,
+  ADD COLUMN IF NOT EXISTS prev_id     bytea;
+ALTER TABLE kv_feed
+  ADD COLUMN IF NOT EXISTS id      bytea,
+  ADD COLUMN IF NOT EXISTS prev_id bytea;
+`
+
 // schemaTableSQL creates the record of applied steps. It is the one statement outside the steps: it has to
 // be there before the first of them can be recorded.
 const schemaTableSQL = `

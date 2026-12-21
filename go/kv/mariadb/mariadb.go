@@ -91,8 +91,6 @@ type store struct {
 	tls      *tls.Config
 	// plaintext is the operator's acceptance of a connection without TLS.
 	plaintext bool
-	// poll is how often a follower of the feed looks (feed.go).
-	poll time.Duration
 	// ephemeral is the class of the store, table the table of its records (ephemeral.go).
 	ephemeral bool
 	table     string
@@ -290,19 +288,16 @@ func OpenDB(dsn, user, password string, opts ...Option) (*sql.DB, error) {
 // verified ([WithTLS] for a CA of one's own), or plaintext only with [WithPlaintextAccepted]. It runs no DDL: it refuses a
 // database that lacks a step this release needs, or on which a contract step it does not know was applied
 // (an error that is a schema.ErrVersion and names the versions). The steps are applied by [Migrate], or by
-// Open itself with [WithMigrate]. The user needs SELECT, INSERT, UPDATE and DELETE on the tables kv, kv_feed
-// and kv_topic and SELECT on kv_schema, and with [WithMigrate] CREATE and ALTER on the database.
+// Open itself with [WithMigrate]. The user needs SELECT, INSERT, UPDATE and DELETE on the table kv and
+// SELECT on kv_schema, and with [WithMigrate] CREATE and ALTER on the database.
 func Open(ctx context.Context, dsn, user, password string, opts ...Option) (kv.Store, error) {
 	return open(ctx, dsn, user, password, steps, opts...)
 }
 
 func open(ctx context.Context, dsn, user, password string, steps []step, opts ...Option) (kv.Store, error) {
-	s := &store{poll: defaultFeedPoll, table: "kv"}
+	s := &store{table: "kv"}
 	for _, opt := range opts {
 		opt(s)
-	}
-	if s.poll <= 0 {
-		return nil, errors.New("kv/mariadb: the feed's followers look every positive duration")
 	}
 	cfg, err := s.config(dsn, user, password)
 	if err != nil {
@@ -363,35 +358,18 @@ const (
 	errLockDeadlock     = 1213
 	errQueryInterrupted = 1317
 	errNoSuchTable      = 1146
-	errDuplicateEntry   = 1062
 )
-
-// lostError marks an error that is not one of those above by its number but means the same where it
-// arose: the transaction lost against another and is right to run again.
-type lostError struct{ err error }
-
-func (e *lostError) Error() string { return e.err.Error() }
-func (e *lostError) Unwrap() error { return e.err }
 
 // attempts bounds how often an operation is tried, and maxPause the pause between two tries. In a cluster
 // with several writing nodes every writer of one row but one loses at each commit, so many writers of one
-// row (the publishers of one topic) each lose many times before they have all committed: with fewer tries
-// some of 16 publishers through three nodes gave up.
+// row each lose many times before they have all committed: with fewer tries some of 16 writers through
+// three nodes gave up.
 const (
 	attempts = 32
 	maxPause = 64
 )
 
-// isDatabase reports whether an error is one the database returned.
-func isDatabase(err error) bool {
-	var my *mysql.MySQLError
-	return errors.As(err, &my)
-}
-
 func lost(err error) bool {
-	if _, marked := errors.AsType[*lostError](err); marked {
-		return true
-	}
 	var my *mysql.MySQLError
 	return errors.As(err, &my) &&
 		(my.Number == errLockDeadlock || my.Number == errLockWaitTimeout || my.Number == errQueryInterrupted)
@@ -511,6 +489,13 @@ func lockingRead(key string) string {
 	return "SELECT value FROM @kv WHERE `key`=X'" + hex.EncodeToString([]byte(key)) + "' AND " + live + " FOR UPDATE"
 }
 
+// readLocked reads the value of a live record with [lockingRead], or returns sql.ErrNoRows.
+func (c tabledTx) readLocked(ctx context.Context, key string) ([]byte, error) {
+	var value []byte
+	err := c.QueryRowContext(ctx, lockingRead(key)).Scan(&value)
+	return value, err
+}
+
 // nonNil is value as a parameter: a nil slice would be sent as NULL, which the column does not take.
 func nonNil(value []byte) []byte {
 	if value == nil {
@@ -571,12 +556,8 @@ func (s *store) SetIfAbsent(ctx context.Context, key string, value []byte, ttl t
 
 // inTx runs do in one transaction and repeats the whole of it when it lost against another writer.
 func (s *store) inTx(ctx context.Context, do func(tx tabledTx) error) error {
-	return s.inTxAt(ctx, sql.LevelReadCommitted, do)
-}
-
-func (s *store) inTxAt(ctx context.Context, level sql.IsolationLevel, do func(tx tabledTx) error) error {
 	return again(ctx, func() error {
-		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: level})
+		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if err != nil {
 			return err
 		}
@@ -602,8 +583,7 @@ func (s *store) Swap(ctx context.Context, key string, old, value []byte, ttl tim
 	var swapped bool
 	err = s.inTx(ctx, func(tx tabledTx) error {
 		swapped = false
-		var found []byte
-		err := tx.QueryRowContext(ctx, lockingRead(key)).Scan(&found)
+		found, err := tx.readLocked(ctx, key)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -760,23 +740,11 @@ var cleanupBatch = 1000
 // Cleanup deletes the records whose time is over, batch by batch, each batch a transaction of its own. It
 // returns how many records it removed, also beside an error.
 func (s *store) Cleanup(ctx context.Context) (int, error) {
-	total, err := s.cleanup(ctx, `DELETE FROM @kv WHERE `+expired+` ORDER BY expires_at LIMIT ?`)
-	if err == nil && !s.ephemeral {
-		// The events of the feed whose retention is over go the same way; they are not counted.
-		_, err = s.cleanup(ctx, `DELETE FROM kv_feed WHERE expires_at <= NOW(6) ORDER BY expires_at LIMIT ?`)
-	}
-	if err != nil {
-		return total, fmt.Errorf("kv/mariadb: cleanup: %w", err)
-	}
-	return total, nil
-}
-
-func (s *store) cleanup(ctx context.Context, statement string) (int, error) {
 	total := 0
 	for {
 		var n int64
 		err := again(ctx, func() error {
-			res, err := s.db.ExecContext(ctx, statement, cleanupBatch)
+			res, err := s.db.ExecContext(ctx, `DELETE FROM @kv WHERE `+expired+` ORDER BY expires_at LIMIT ?`, cleanupBatch)
 			if err != nil {
 				return err
 			}
@@ -784,7 +752,7 @@ func (s *store) cleanup(ctx context.Context, statement string) (int, error) {
 			return err
 		})
 		if err != nil {
-			return total, err
+			return total, fmt.Errorf("kv/mariadb: cleanup: %w", err)
 		}
 		total += int(n)
 		if n < int64(cleanupBatch) {

@@ -30,11 +30,9 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,34 +104,11 @@ func (c *clock) advance(d time.Duration) {
 	c.at = c.at.Add(d)
 }
 
-// inTx runs fn in one transaction of a store.
-func inTx(ctx context.Context, s kv.Store, fn func(tx kv.Tx) error) error {
-	tr, ok := s.(kv.Transactor)
-	if !ok {
-		return kv.ErrNotTransactor
-	}
-	return tr.Tx(ctx, fn)
-}
-
 // reads are the ways a record is read, each as a function of the key.
 func reads(ctx context.Context, s kv.Store) map[string]func(key string) ([]byte, bool, error) {
 	return map[string]func(key string) ([]byte, bool, error){
 		"Get":  func(key string) ([]byte, bool, error) { return s.Get(ctx, key) },
 		"Take": func(key string) ([]byte, bool, error) { return s.Take(ctx, key) },
-		"Tx.Get": func(key string) (value []byte, found bool, err error) {
-			err = inTx(ctx, s, func(tx kv.Tx) error {
-				value, found, err = tx.Get(ctx, key)
-				return err
-			})
-			return value, found, err
-		},
-		"Tx.Take": func(key string) (value []byte, found bool, err error) {
-			err = inTx(ctx, s, func(tx kv.Tx) error {
-				value, found, err = tx.Take(ctx, key)
-				return err
-			})
-			return value, found, err
-		},
 	}
 }
 
@@ -200,18 +175,6 @@ func Sealing(t *testing.T, open Open) {
 							err = errors.New("not swapped")
 						}
 						return err
-					},
-					"Tx.Set": func(key string, value []byte) error {
-						return inTx(ctx, writer, func(tx kv.Tx) error { return tx.Set(ctx, key, value, time.Hour) })
-					},
-					"Tx.SetIfAbsent": func(key string, value []byte) error {
-						return inTx(ctx, writer, func(tx kv.Tx) error {
-							set, err := tx.SetIfAbsent(ctx, key, value, time.Hour)
-							if err == nil && !set {
-								err = errors.New("not set")
-							}
-							return err
-						})
 					},
 				}
 				for way, write := range ways {
@@ -647,14 +610,6 @@ func rotation(t *testing.T, open Open, stages keyStages) {
 		}
 	})
 
-	const renamed = 6
-	for i := range renamed {
-		key, value := fmt.Sprintf("%sname-of-before:%d", p, i), fmt.Sprintf("a record whose key changes, %d", i)
-		if err := rollout(stages.known)[i%pods].Set(ctx, key, []byte(value), time.Hour); err != nil {
-			t.Fatal(err)
-		}
-		hold(key, value)
-	}
 	if err := rollout(stages.known)[0].Set(ctx, p+"code", []byte("single use"), time.Hour); err != nil {
 		t.Fatal(err)
 	}
@@ -698,12 +653,7 @@ func rotation(t *testing.T, open Open, stages keyStages) {
 					return err
 				}
 				for _, key := range others {
-					if name, moves := strings.CutPrefix(key, p+"name-of-before:"); moves {
-						_, err = resealer.Rename(ctx, key, p+"name:"+name)
-					} else {
-						_, err = resealer.Reseal(ctx, key)
-					}
-					if err != nil {
+					if _, err := resealer.Reseal(ctx, key); err != nil {
 						return fmt.Errorf("%s: %w", strings.TrimPrefix(key, p), err)
 					}
 				}
@@ -732,11 +682,6 @@ func rotation(t *testing.T, open Open, stages keyStages) {
 			if err := <-errs; err != nil {
 				t.Fatal(err)
 			}
-		}
-		for i := range renamed {
-			from, to := fmt.Sprintf("%sname-of-before:%d", p, i), fmt.Sprintf("%sname:%d", p, i)
-			hold(to, held[from])
-			delete(held, from)
 		}
 		for i, s := range stores {
 			resealer := s.(kv.Resealer)
@@ -791,405 +736,4 @@ func rotation(t *testing.T, open Open, stages keyStages) {
 			}
 		}
 	})
-}
-
-// follower is a follower of a topic that keeps its cursor, as a host does.
-type follower struct {
-	events kv.Stream
-	cancel context.CancelFunc
-	cursor kv.Cursor
-}
-
-// follow starts a follower of topic on feed after the cursor from. It follows until t ends, which is the
-// whole test where a follower outlives the subtest that starts it.
-func follow(t *testing.T, feed kv.Feed, topic string, from kv.Cursor) *follower {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	events, err := feed.Follow(ctx, topic, from)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return &follower{events: events, cancel: cancel, cursor: from}
-}
-
-// next takes the next event, which has to have the number after the cursor.
-func (f *follower) next(t *testing.T) kv.Event {
-	t.Helper()
-	e := next(t, f.events)
-	if e.Cursor.Number() != f.cursor.Number()+1 {
-		t.Fatalf("after event %d came event %d", f.cursor.Number(), e.Cursor.Number())
-	}
-	f.cursor = e.Cursor
-	return e
-}
-
-// stop ends the follower and returns the cursor it restarts from.
-func (f *follower) stop() kv.Cursor {
-	f.cancel()
-	return f.cursor
-}
-
-// SealedEvents publishes sealed events across a change of the feed's keys (server rules 5 and 22): a
-// sealed store seals the events of its transactions under keys of their own (kv.WithSealedEvents), and a
-// program that only follows holds those keys and none that opens a record (kv.NewSealedFeed). The follower
-// restarts with each stage's file and takes up at its cursor; one that no longer holds the old key sees
-// the events sealed under it as a gap.
-func SealedEvents(t *testing.T, open Open) {
-	t.Helper()
-	ctx := context.Background()
-	const records, feedPurpose = "kvtest records", "kvtest revocations"
-	raws := openPods(t, open, 2, Pod{Mark: kv.SealedMarker(nil)})
-	p := prefix(t, raws[0])
-	recordKeys, feedKeys := ring(t, "r"), keyStages{old: ring(t, "f"), known: ring(t, "f", "g"), sealing: ring(t, "g", "f"), alone: ring(t, "g")}
-	a := topic("revocations")
-	published := 0
-	// revoke is a pod whose file for the feed is keys: it writes the revocation and publishes it, in one
-	// transaction.
-	revoke := func(keys kv.Keys) string {
-		t.Helper()
-		published++
-		sid := fmt.Sprintf("session-of-Erika-Mustermann-%d", published)
-		store := kv.NewSealed(raws[0], recordKeys, records, kv.WithSealedEvents(keys, feedPurpose))
-		if err := inTx(ctx, store, func(tx kv.Tx) error {
-			if err := tx.Set(ctx, p+"revoked:"+sid, []byte(sid), time.Hour); err != nil {
-				return err
-			}
-			return tx.Publish(ctx, a, []byte(sid), time.Minute)
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return sid
-	}
-	program := func(keys kv.Keys) kv.Feed { return kv.NewSealedFeed(raws[1].(kv.Feed), keys, feedPurpose) }
-	whole := t
-	expect := func(t *testing.T, f *follower, sid string) {
-		t.Helper()
-		if e := f.next(t); string(e.Payload) != sid {
-			t.Fatalf("event %d: %q, want %q", e.Cursor.Number(), e.Payload, sid)
-		}
-	}
-
-	following := follow(t, program(feedKeys.old), a, kv.Cursor{})
-	first, second := revoke(feedKeys.old), revoke(feedKeys.old)
-	expect(t, following, first)
-	expect(t, following, second)
-
-	t.Run("the database holds no event in the clear, the follower's keys open no record, and the records' keys no event", func(t *testing.T) {
-		below := follow(t, raws[1].(kv.Feed), a, kv.Cursor{})
-		for range 2 {
-			if e := below.next(t); bytes.Contains(e.Payload, []byte("Mustermann")) {
-				t.Errorf("the database holds event %d in the clear", e.Cursor.Number())
-			}
-		}
-		if err := failsClosed(kv.NewSealed(raws[1], feedKeys.old, records).Get(ctx, p+"revoked:"+first)); err != nil {
-			t.Errorf("a record under the keys of the feed: %v", err)
-		}
-		none(t, follow(t, kv.NewSealedFeed(raws[1].(kv.Feed), recordKeys, feedPurpose), a, kv.Cursor{}).events)
-		none(t, follow(t, kv.NewSealed(raws[1], recordKeys, records).(kv.Feed), a, kv.Cursor{}).events)
-	})
-
-	t.Run("the follower restarts with each stage's file and takes up at its cursor", func(t *testing.T) {
-		following = follow(whole, program(feedKeys.known), a, following.stop())
-		expect(t, following, revoke(feedKeys.known))
-		// The publishers roll out before the followers: the new key seals while this follower's file is
-		// still the one of the stage before.
-		expect(t, following, revoke(feedKeys.sealing))
-		expect(t, following, revoke(feedKeys.known))
-		following = follow(whole, program(feedKeys.sealing), a, following.stop())
-		expect(t, following, revoke(feedKeys.sealing))
-		none(t, following.events)
-	})
-
-	t.Run("a follower that lost the old key sees the events sealed under it as a gap", func(t *testing.T) {
-		alone := follow(t, program(feedKeys.alone), a, kv.Cursor{})
-		for _, number := range []uint64{4, 6} {
-			if e := next(t, alone.events); e.Cursor.Number() != number {
-				t.Fatalf("event %d came, want %d: 1, 2, 3 and 5 are sealed under the old key", e.Cursor.Number(), number)
-			}
-		}
-		following = follow(whole, program(feedKeys.alone), a, following.stop())
-		expect(t, following, revoke(feedKeys.alone))
-	})
-}
-
-// Revocations runs what an authorization server does with a revocation over several pods (server rule
-// 11): one pod deletes the session, writes the revocation and publishes it in one transaction, and the
-// followers of the other pods get it, in order and after the change it tells of. A follower that
-// restarts takes up at its cursor; one that was away for longer than the events were kept sees the gap
-// and reads its state anew from the records.
-func Revocations(t *testing.T, open Open) {
-	t.Helper()
-	ctx := context.Background()
-	const purpose = "kvtest revocations"
-	raws := openPods(t, open, 3, Pod{Mark: kv.SealedMarker(nil)})
-	p := prefix(t, raws[0])
-	keys := ring(t, "a")
-	pods := make([]kv.Store, len(raws))
-	for i, raw := range raws {
-		pods[i] = kv.NewSealed(raw, keys, purpose, kv.WithSealedExpiry(time.Now))
-	}
-	a := topic("revocations")
-	sessions := 0
-	// revoke has a pod end a session: the record goes, the revocation is written and published.
-	revoke := func(pod kv.Store, retention time.Duration, end error) string {
-		t.Helper()
-		sessions++
-		sid := fmt.Sprintf("s%d", sessions)
-		if err := pod.Set(ctx, p+"session:"+sid, []byte("the session "+sid), time.Hour); err != nil {
-			t.Fatal(err)
-		}
-		err := inTx(ctx, pod, func(tx kv.Tx) error {
-			if _, found, err := tx.Take(ctx, p+"session:"+sid); err != nil || !found {
-				return errors.Join(fmt.Errorf("the session to revoke: found %v", found), err)
-			}
-			if err := tx.Set(ctx, p+"revoked:"+sid, []byte(sid), time.Hour); err != nil {
-				return err
-			}
-			if err := tx.Publish(ctx, a, []byte(sid), retention); err != nil {
-				return err
-			}
-			return end
-		})
-		if !errors.Is(err, end) {
-			t.Fatalf("revoking %s: %v", sid, err)
-		}
-		return sid
-	}
-	// hears has a follower take its next event, which has to tell of a change its pod already sees.
-	whole := t
-	hears := func(t *testing.T, f *follower, pod kv.Store, sid string) {
-		t.Helper()
-		if e := f.next(t); string(e.Payload) != sid {
-			t.Fatalf("event %d: %q, want %q", e.Cursor.Number(), e.Payload, sid)
-		}
-		if _, found, err := pod.Get(ctx, p+"session:"+sid); err != nil || found {
-			t.Errorf("the follower heard of %s while its pod still finds the session: found %v, err %v", sid, found, err)
-		}
-		if _, found, err := pod.Get(ctx, p+"revoked:"+sid); err != nil || !found {
-			t.Errorf("the follower heard of %s while its pod does not find the revocation: found %v, err %v", sid, found, err)
-		}
-	}
-	followers := []*follower{nil, follow(t, pods[1].(kv.Feed), a, kv.Cursor{}), follow(t, pods[2].(kv.Feed), a, kv.Cursor{})}
-
-	t.Run("a revocation by one pod reaches the followers of the others, in order, after the change it tells of", func(t *testing.T) {
-		for i := range 9 {
-			sid := revoke(pods[i%3], time.Minute, nil)
-			hears(t, followers[1], pods[1], sid)
-			hears(t, followers[2], pods[2], sid)
-		}
-	})
-
-	t.Run("a transaction that fails publishes nothing and takes no number", func(t *testing.T) {
-		failed := errors.New("the operation failed")
-		sid := revoke(pods[0], time.Minute, failed)
-		if _, found, err := pods[1].Get(ctx, p+"session:"+sid); err != nil || !found {
-			t.Errorf("the session of the failed revocation: found %v, err %v", found, err)
-		}
-		none(t, followers[1].events)
-		sid = revoke(pods[0], time.Minute, nil)
-		hears(t, followers[1], pods[1], sid)
-		hears(t, followers[2], pods[2], sid)
-	})
-
-	t.Run("a follower whose pod restarts takes up at its cursor: no event twice, none missed", func(t *testing.T) {
-		cursor := followers[1].stop()
-		if err := raws[1].Close(); err != nil {
-			t.Fatal(err)
-		}
-		var missed []string
-		for range 3 {
-			missed = append(missed, revoke(pods[0], time.Minute, nil))
-		}
-		raw, err := open(Pod{Number: 1, Mark: kv.SealedMarker(nil)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		whole.Cleanup(func() { _ = raw.Close() })
-		raws[1], pods[1] = raw, kv.NewSealed(raw, keys, purpose, kv.WithSealedExpiry(time.Now))
-		followers[1] = follow(whole, pods[1].(kv.Feed), a, cursor)
-		for _, sid := range append(missed, revoke(pods[2], time.Minute, nil)) {
-			hears(t, followers[1], pods[1], sid)
-			hears(t, followers[2], pods[2], sid)
-		}
-		none(t, followers[1].events)
-	})
-
-	t.Run("a follower that was away for longer than the events were kept sees the gap and finds every revocation in the records", func(t *testing.T) {
-		cursor := followers[2].stop()
-		gone := []string{revoke(pods[0], expiry, nil), revoke(pods[1], expiry, nil)}
-		time.Sleep(settle)
-		if _, err := pods[0].Cleanup(ctx); err != nil {
-			t.Fatal(err)
-		}
-		kept := revoke(pods[0], time.Minute, nil)
-		back := follow(t, pods[2].(kv.Feed), a, cursor)
-		e := next(t, back.events)
-		if e.Cursor.Number() != cursor.Number()+3 || string(e.Payload) != kept {
-			t.Fatalf("after event %d came event %d, %q: the two before it were kept for %v", cursor.Number(), e.Cursor.Number(), e.Payload, expiry)
-		}
-		if latest, err := pods[2].(kv.Feed).Latest(ctx, a); err != nil || latest != e.Cursor {
-			t.Errorf("latest %d, err %v", latest.Number(), err)
-		}
-		for _, sid := range gone {
-			if got, found, err := pods[2].Get(ctx, p+"revoked:"+sid); err != nil || !found || string(got) != sid {
-				t.Errorf("the revocation of %s in the records: %q, found %v, err %v", sid, got, found, err)
-			}
-		}
-		revoked, err := pods[2].Keys(ctx, p+"revoked:")
-		if err != nil || len(revoked) != int(e.Cursor.Number()) {
-			t.Errorf("%d revocations are in the records, of %d that were published: %v", len(revoked), e.Cursor.Number(), err)
-		}
-	})
-}
-
-// Logins runs the worked case of the guide for hosts over several pods at once (server rule 11): each
-// login of a user's new client reads the user's record first and writes it last, and makes room by
-// removing the client that was away longest, with its session and a revocation of it. Whatever pods the
-// logins of one user come through, none is lost, the index lists exactly the clients there are, and
-// exactly the sessions that went were revoked.
-func Logins(t *testing.T, open Open) {
-	t.Helper()
-	ctx := context.Background()
-	const purpose = "kvtest logins"
-	const limit, perPod = 3, 4
-	users := []string{"erika", "max"}
-	raws := openPods(t, open, 3, Pod{Mark: kv.SealedMarker(nil)})
-	p := prefix(t, raws[0])
-	keys := ring(t, "a")
-	pods := make([]kv.Store, len(raws))
-	for i, raw := range raws {
-		pods[i] = kv.NewSealed(raw, keys, purpose, kv.WithSealedExpiry(time.Now))
-	}
-	a := topic("revocations")
-	var seen, runs atomic.Int64
-	login := func(pod kv.Store, user, client string) error {
-		at := seen.Add(1)
-		return inTx(ctx, pod, func(tx kv.Tx) error {
-			runs.Add(1)
-			root, _, err := tx.Get(ctx, p+"user:"+user)
-			if err != nil {
-				return err
-			}
-			index, _, err := tx.Get(ctx, p+"clients:"+user)
-			if err != nil {
-				return err
-			}
-			clients := map[string]int64{}
-			if len(index) > 0 {
-				if err := json.Unmarshal(index, &clients); err != nil {
-					return err
-				}
-			}
-			for len(clients) >= limit {
-				oldest := ""
-				for name, last := range clients {
-					if oldest == "" || last < clients[oldest] {
-						oldest = name
-					}
-				}
-				record, found, err := tx.Get(ctx, p+"client:"+user+":"+oldest)
-				if err != nil || !found {
-					return errors.Join(fmt.Errorf("the client %s of the index: found %v", oldest, found), err)
-				}
-				for sid := range strings.FieldsSeq(string(record)) {
-					if err := tx.Delete(ctx, p+"session:"+user+":"+sid); err != nil {
-						return err
-					}
-					if err := tx.Publish(ctx, a, []byte(user+":"+sid), time.Minute); err != nil {
-						return err
-					}
-				}
-				if err := tx.Delete(ctx, p+"client:"+user+":"+oldest); err != nil {
-					return err
-				}
-				delete(clients, oldest)
-			}
-			clients[client] = at
-			sid := "session-of-" + client
-			if err := tx.Set(ctx, p+"client:"+user+":"+client, []byte(sid), time.Hour); err != nil {
-				return err
-			}
-			if err := tx.Set(ctx, p+"session:"+user+":"+sid, []byte(client), time.Hour); err != nil {
-				return err
-			}
-			index, err = json.Marshal(clients)
-			if err != nil {
-				return err
-			}
-			if err := tx.Set(ctx, p+"clients:"+user, index, time.Hour); err != nil {
-				return err
-			}
-			logins, _ := strconv.Atoi(string(root))
-			return tx.Set(ctx, p+"user:"+user, []byte(strconv.Itoa(logins+1)), time.Hour)
-		})
-	}
-
-	following := follow(t, pods[1].(kv.Feed), a, kv.Cursor{})
-	var wg sync.WaitGroup
-	errs := make(chan error, len(users)*len(pods)*perPod)
-	for _, user := range users {
-		for i, pod := range pods {
-			wg.Go(func() {
-				for n := range perPod {
-					if err := login(pod, user, fmt.Sprintf("client-%d-%d", i, n)); err != nil {
-						errs <- fmt.Errorf("a login of %s through pod %d: %w", user, i, err)
-					}
-				}
-			})
-		}
-	}
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Error(err)
-	}
-	logins := len(pods) * perPod
-	t.Logf("%d logins ran as %d transactions", len(users)*logins, runs.Load())
-
-	revoked := map[string]bool{}
-	for range len(users) * (logins - limit) {
-		e := following.next(t)
-		if revoked[string(e.Payload)] {
-			t.Errorf("event %d revokes %s a second time", e.Cursor.Number(), e.Payload)
-		}
-		revoked[string(e.Payload)] = true
-	}
-	none(t, following.events)
-	reader := pods[2]
-	for _, user := range users {
-		if root, _, err := reader.Get(ctx, p+"user:"+user); err != nil || string(root) != strconv.Itoa(logins) {
-			t.Errorf("%s: the root counts %q logins, of %d: %v", user, root, logins, err)
-		}
-		index, _, err := reader.Get(ctx, p+"clients:"+user)
-		if err != nil {
-			t.Fatal(err)
-		}
-		clients := map[string]int64{}
-		if err := json.Unmarshal(index, &clients); err != nil || len(clients) != limit {
-			t.Fatalf("%s: the index lists %d clients, with room for %d: %v", user, len(clients), limit, err)
-		}
-		var wantClients, wantSessions []string
-		for client := range clients {
-			wantClients = append(wantClients, p+"client:"+user+":"+client)
-			wantSessions = append(wantSessions, p+"session:"+user+":session-of-"+client)
-		}
-		sort.Strings(wantClients)
-		sort.Strings(wantSessions)
-		if got, err := reader.Keys(ctx, p+"client:"+user+":"); err != nil || !slices.Equal(got, wantClients) {
-			t.Errorf("%s: the records of clients are not the clients of the index: %d records, err %v", user, len(got), err)
-		}
-		got, err := reader.Keys(ctx, p+"session:"+user+":")
-		if err != nil || !slices.Equal(got, wantSessions) {
-			t.Errorf("%s: the sessions are not those of the clients of the index: %d records, err %v", user, len(got), err)
-		}
-		for i := range pods {
-			for n := range perPod {
-				sid := fmt.Sprintf("%s:session-of-client-%d-%d", user, i, n)
-				if there := slices.Contains(got, p+"session:"+sid); there == revoked[sid] {
-					t.Errorf("the session %s: there %v, revoked %v", sid, there, revoked[sid])
-				}
-			}
-		}
-	}
 }

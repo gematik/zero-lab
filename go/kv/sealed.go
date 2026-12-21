@@ -95,9 +95,6 @@ func NewSealed(inner Store, keys Keys, purpose string, opts ...SealedOption) Sto
 	for _, opt := range opts {
 		opt(s)
 	}
-	if s.events == nil {
-		s.events = &eventSealer{keys: keys, purpose: purpose}
-	}
 	return s
 }
 
@@ -123,8 +120,6 @@ type sealedStore struct {
 	sealExpiry bool
 	// class is what records under a key are told apart by beyond their seal, see [WithSealedClass].
 	class func(key string) string
-	// events seals the events of the store (sealed_feed.go); nil until the first one.
-	events *eventSealer
 }
 
 // aead derives a key per record from a random salt. Every accepted proof and nonce seals a record, so a key shared
@@ -306,11 +301,6 @@ type Resealer interface {
 	// and not reported: its writer sealed it under the current key. It needs an inner [Swapper] and a record
 	// that carries its expiry ([WithSealedExpiry]).
 	Reseal(ctx context.Context, key string) (resealed bool, err error)
-	// Rename moves the record under from to the key to, sealed under the current key, with the value and the
-	// expiry it had, and reports whether there was one to move. A record that to already holds stays: it was
-	// moved before, or written since. The two keys are not changed in one step: whoever reads looks under to
-	// first.
-	Rename(ctx context.Context, from, to string) (moved bool, err error)
 	// Others returns up to limit keys with the prefix, in order and after the key after, of the records that
 	// are not what this store writes now under that prefix: sealed by another key than the current one, in
 	// another format of the seal, or of another class ([WithSealedClass]). CountOthers counts them. Both
@@ -475,40 +465,6 @@ func (s *sealedStore) Reseal(ctx context.Context, key string) (bool, error) {
 		return false, err
 	}
 	return swapper.Swap(ctx, key, current, record, ttl)
-}
-
-// Rename implements [Resealer].
-func (s *sealedStore) Rename(ctx context.Context, from, to string) (bool, error) {
-	current, found, err := s.inner.Get(ctx, from)
-	if err != nil || !found {
-		return false, err
-	}
-	version, _, expiry, _, _, _, err := parseSealed(current)
-	if err != nil {
-		return false, err
-	}
-	if version != sealedVersion2 || !s.sealExpiry {
-		return false, errors.New("kv: a record without a sealed expiry cannot be moved")
-	}
-	value, found, err := s.open(from, current)
-	if err != nil {
-		return false, err
-	}
-	if found {
-		defer clear(value)
-		var ttl time.Duration
-		if ends := int64(binary.BigEndian.Uint64(expiry)); ends != 0 {
-			ttl = time.UnixMilli(ends).Sub(s.now())
-		}
-		record, err := s.seal(to, value, ttl)
-		if err != nil {
-			return false, err
-		}
-		if _, err := s.inner.SetIfAbsent(ctx, to, record, ttl); err != nil {
-			return false, err
-		}
-	}
-	return found, s.inner.Delete(ctx, from)
 }
 
 func (s *sealedStore) SetMany(ctx context.Context, entries ...Entry) error {

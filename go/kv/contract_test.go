@@ -39,33 +39,6 @@ func TestMemory_MarkerContract(t *testing.T) {
 	})
 }
 
-func TestMemory_FeedContract(t *testing.T) {
-	kvtest.Feed(t, func(*testing.T) kv.Store { return kv.NewMemory() })
-}
-
-func TestMemory_Rule13AFollowerIsToldThatTheDatabaseWentBack(t *testing.T) {
-	s := kv.NewMemory()
-	kvtest.Rewound(t, kvtest.History{
-		Open:          func(*testing.T) kv.Store { return shared{s.(memory)} },
-		Keep:          func(_ *testing.T, topic string) func() { return kv.KeepTopic(s, topic) },
-		PublishBefore: func(_ *testing.T, topic, payload string) { kv.PublishWithoutID(s, topic, payload) },
-		Chain: func(_ *testing.T, topic string) (links []kvtest.Link) {
-			kv.Links(s, topic, func(number uint64, id, previous kv.EventID) {
-				links = append(links, kvtest.Link{Number: number, ID: id, Previous: previous})
-			})
-			return links
-		},
-	})
-}
-
-func TestMemory_TxContract(t *testing.T) {
-	kvtest.Tx(t, func(*testing.T) kv.Store { return kv.NewMemory() })
-}
-
-func TestMemory_SealedFeedContract(t *testing.T) {
-	kvtest.SealedFeed(t, func(*testing.T) kv.Store { return kv.NewMemory() })
-}
-
 func TestMemory_ResealerContract(t *testing.T) {
 	kvtest.Resealer(t, func(_ *testing.T, mark func(string, []byte) string) kv.Store {
 		return kv.NewMemory(kv.WithMemoryMark(mark))
@@ -77,9 +50,6 @@ type memory interface {
 	kv.Store
 	kv.Swapper
 	kv.Marker
-	kv.Transactor
-	kv.Feed
-	kv.NumberedFeed
 	kv.Classed
 }
 
@@ -118,23 +88,4 @@ func TestMemory_PodsRule5UnsealedRecordsOfBeforeAreNotTakenForSealedOnes(t *test
 
 func TestMemory_PodsRule22TheKeysChangeWhilePodsHoldDifferentFiles(t *testing.T) {
 	kvtest.Rotation(t, memoryPods())
-}
-
-func TestMemory_PodsRule22SealedEventsAcrossAChangeOfKeys(t *testing.T) {
-	kvtest.SealedEvents(t, memoryPods())
-}
-
-func TestMemory_PodsRule11ARevocationReachesTheFollowersOfOtherPods(t *testing.T) {
-	kvtest.Revocations(t, memoryPods())
-}
-
-func TestMemory_PodsRule11LoginsOfOneUserThroughSeveralPods(t *testing.T) {
-	kvtest.Logins(t, memoryPods())
-}
-
-// The contract of kv.Transactor: what a transaction read with Get stays as read until its end, against a
-// writer outside a transaction as against another transaction, for a record that is there and one that is
-// not.
-func TestMemory_WhatATransactionReadIsHeldAgainstWritersOutsideIt(t *testing.T) {
-	kvtest.TxOutside(t, func(*testing.T) kv.Store { return kv.NewMemory() })
 }

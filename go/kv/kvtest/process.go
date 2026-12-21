@@ -77,7 +77,7 @@ func oneLine(err error) string {
 // opens its store, says "up" or why it was refused, and then answers the lines of its standard input until
 // it is told to stop. Told to serve, it does beside that, round after round, what a replica of an
 // authorization server does to its store: it writes a session and reads it, counts a login up under a
-// root record in a transaction, and reads a record that stood before it served.
+// root record by swapping it, and reads a record that stood before it served.
 //
 //	serve               ok, and the rounds begin
 //	set <key> <value>   ok
@@ -209,16 +209,23 @@ func (w *podWork) round(ctx context.Context, n int) (counted bool, err error) {
 	if got, found, err := w.store.Get(ctx, podStanding); err != nil || !found || string(got) != "stands" {
 		return false, errors.Join(fmt.Errorf("the record of before the pods: %q, found %v", got, found), err)
 	}
-	err = inTx(ctx, w.store, func(tx kv.Tx) error {
-		root, _, err := tx.Get(ctx, podPrefix+"root:"+w.name)
-		if err != nil {
-			return err
-		}
-		logins, _ := strconv.Atoi(string(root))
-		return tx.Set(ctx, podPrefix+"root:"+w.name, []byte(strconv.Itoa(logins+1)), time.Hour)
-	})
+	// The pod alone writes its root record, so a write that finds another value than the one just read
+	// is a failure of the store.
+	rootKey := podPrefix + "root:" + w.name
+	root, found, err := w.store.Get(ctx, rootKey)
 	if err != nil {
 		return false, fmt.Errorf("counting a login: %w", err)
+	}
+	logins, _ := strconv.Atoi(string(root))
+	next := []byte(strconv.Itoa(logins + 1))
+	var written bool
+	if found {
+		written, err = w.store.(kv.Swapper).Swap(ctx, rootKey, root, next, time.Hour)
+	} else {
+		written, err = w.store.SetIfAbsent(ctx, rootKey, next, time.Hour)
+	}
+	if err != nil || !written {
+		return false, errors.Join(fmt.Errorf("counting a login: written %v", written), err)
 	}
 	return true, nil
 }
@@ -425,7 +432,7 @@ func up(t *testing.T, pods ...*PodProcess) {
 // served waits until each pod has done more rounds than it had, and fails if a round of it failed.
 func served(t *testing.T, pods ...*PodProcess) {
 	t.Helper()
-	const more = 20
+	const more, wait = 20, 10 * time.Second
 	for _, pod := range pods {
 		from, err := pod.Stats()
 		if err != nil {

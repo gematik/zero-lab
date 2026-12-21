@@ -24,7 +24,6 @@ package mariadb
 import (
 	"context"
 	"database/sql"
-	"time"
 
 	"github.com/gematik/zero-lab/go/kv"
 	"github.com/gematik/zero-lab/go/kv/schema"
@@ -55,6 +54,20 @@ var (
 func Successor(prefix string) ([]byte, bool) { return successor(prefix) }
 
 func LockingRead(key string) string { return lockingRead(key) }
+
+// InTx runs do in a transaction of the store as Swap has one: read is Swap's locking read, write changes
+// the value of a record that is there. Swap compares what it read before it writes, which hides most stale
+// reads; a test of the read itself needs the transaction without the comparison.
+func InTx(ctx context.Context, s kv.Store, do func(read func(key string) ([]byte, error), write func(key string, value []byte) error) error) error {
+	return s.(*store).inTx(ctx, func(tx tabledTx) error {
+		return do(
+			func(key string) ([]byte, error) { return tx.readLocked(ctx, key) },
+			func(key string, value []byte) error {
+				_, err := tx.ExecContext(ctx, "UPDATE @kv SET value=? WHERE `key`=?", value, []byte(key))
+				return err
+			})
+	})
+}
 
 // StepSQL is the statement of a step.
 func StepSQL(s Step) string { return s.sql }
@@ -104,11 +117,4 @@ func SetCleanupBatch(n int) (restore func()) {
 	old := cleanupBatch
 	cleanupBatch = n
 	return func() { cleanupBatch = old }
-}
-
-// SetFirstLookTimeout sets how long Follow waits for its first look.
-func SetFirstLookTimeout(d time.Duration) (restore func()) {
-	old := firstLookTimeout
-	firstLookTimeout = d
-	return func() { firstLookTimeout = old }
 }

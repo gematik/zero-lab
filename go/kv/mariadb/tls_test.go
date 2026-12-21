@@ -29,7 +29,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gematik/zero-lab/go/kv"
 	"github.com/gematik/zero-lab/go/kv/mariadb"
 )
 
@@ -137,7 +136,7 @@ func TestOpen_Rule29TheServersCertificateIsVerifiedForItsCAAndItsName(t *testing
 	if err := s.Set(ctx, key, []byte("v"), time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.(kv.Transactor).Tx(ctx, func(tx kv.Tx) error { return tx.Delete(ctx, key) }); err != nil {
+	if err := s.Delete(ctx, key); err != nil {
 		t.Fatal(err)
 	}
 }
