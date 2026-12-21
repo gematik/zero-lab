@@ -6,8 +6,8 @@ require (
 	github.com/gematik/zero-lab/go/egress v0.3.1
 	github.com/gematik/zero-lab/go/httpguard v0.5.0
 	github.com/gematik/zero-lab/go/idpd v0.6.0
-	github.com/gematik/zero-lab/go/kv v0.15.0
-	github.com/gematik/zero-lab/go/kv/postgres v0.18.0
+	github.com/gematik/zero-lab/go/kv v0.16.0
+	github.com/gematik/zero-lab/go/kv/postgres v0.19.0
 	github.com/gematik/zero-lab/go/oidf v0.55.0
 	github.com/gematik/zero-lab/go/oidftest v0.2.1
 	github.com/gematik/zero-lab/go/openid v0.56.0
