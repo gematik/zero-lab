@@ -1,5 +1,31 @@
 # Release Notes
 
+# Release go/kv v0.16.0
+
+What no consumer called is gone, about 30 % of the code that is not tests (backlog doc-11). A host that uses none of
+the names below builds as before.
+
+### breaking
+- The feed is gone: `Feed`, `Follower`, `Cursor`, `Event`, `Stream`, `NewSealedFeed`, `WithSealedEvents` and their
+  errors, with the suites of `kvtest` for it (TASK-553). `Bus` and `kv/revoked` stay.
+- The transactions are gone: `Transactor`, `Tx`. `SetMany`, `Swap`, `SetIfAbsent` and `Take` are atomic as before.
+- `Resealer.Rename`, `WithKeychainAgreement` and `Keychain.Ready` are gone (TASK-552).
+- With the feed goes `ErrRewound`: no library notices any more that a database went back after a failover or a
+  restore. `docs/hosts.md` says what a host does after one.
+
+### fixed
+- `CountMarkedOther` of the memory store read the number of records outside its lock.
+
+# Release go/kv/postgres v0.19.0 and go/kv/mariadb v0.9.0
+
+### breaking
+- go/kv v0.16.0: the stores have neither feed nor transactions, and `WithFeedPoll` is gone (TASK-553).
+
+### changed
+- No schema step changed, so there is nothing to migrate. The steps still create `kv_feed` and `kv_topic`, but the
+  stores no longer read or write them, and `Cleanup` no longer deletes from `kv_feed`. A store's user needs no
+  rights on the two tables.
+
 # Release go/oidf v0.56.0 and go/oidftest v0.3.0
 
 The keys of a relying party change with an overlap, so that no login fails while an IDP still has the statement of
