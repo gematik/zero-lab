@@ -38,10 +38,6 @@ type memoryStore struct {
 	closed bool
 	now    func() time.Time
 	mark   func(key string, value []byte) string
-	// topics are the feed of the store (memory_feed.go); changed is closed, and made anew, whenever an
-	// event was published, so that followers look again.
-	topics  map[string]*memTopic
-	changed chan struct{}
 	// ephemeral is the class the store says it is of ([WithMemoryEphemeral]).
 	ephemeral bool
 }
@@ -58,13 +54,11 @@ func (e memEntry) expired(now time.Time) bool {
 // NewMemory returns an in-memory Store — the default backend for tests and development. It is single-replica
 // only: nothing in it reaches another process, so nonce, replay and session state in it holds for this
 // process alone, and it is lost on exit. Several replicas need a database backend (kv/postgres, kv/mariadb).
-// The store is also a [Swapper], a [Transactor] and a [Feed].
+// The store is also a [Swapper].
 func NewMemory(opts ...MemoryOption) Store {
 	s := &memoryStore{
-		items:   make(map[string]memEntry),
-		now:     time.Now,
-		topics:  make(map[string]*memTopic),
-		changed: make(chan struct{}),
+		items: make(map[string]memEntry),
+		now:   time.Now,
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -80,9 +74,8 @@ func WithMemoryClock(now func() time.Time) MemoryOption {
 	return func(s *memoryStore) { s.now = now }
 }
 
-// WithMemoryEphemeral makes the store say it is [Ephemeral], and refuse events as an ephemeral store of a
-// database does: the stand-in for a cache in tests. Without it the store says it is [Durable], which it is
-// only for as long as its process lives.
+// WithMemoryEphemeral makes the store say it is [Ephemeral]: the stand-in for a cache in tests. Without it
+// the store says it is [Durable], which it is only for as long as its process lives.
 func WithMemoryEphemeral() MemoryOption {
 	return func(s *memoryStore) { s.ephemeral = true }
 }
@@ -282,9 +275,6 @@ func (s *memoryStore) Close() error {
 	}
 	s.closed = true
 	s.items = nil
-	s.topics = nil
-	// Followers end with the store.
-	close(s.changed)
 	return nil
 }
 

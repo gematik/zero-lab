@@ -25,7 +25,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -73,9 +72,9 @@ func openPod(ctx context.Context) (kv.Store, error) {
 
 // podsOn opens the stores of pods on one database, reached through the nodes of dsns: a pod's number
 // picks its node.
-func podsOn(dsns []string, opts ...mariadb.Option) kvtest.Open {
+func podsOn(dsns []string) kvtest.Open {
 	return func(pod kvtest.Pod) (kv.Store, error) {
-		with := slices.Clone(opts)
+		var with []mariadb.Option
 		if pod.Ephemeral {
 			with = append(with, mariadb.WithEphemeral())
 		}
@@ -194,18 +193,6 @@ var podSuites = []struct {
 	{"Rule22TheKeysChangeWhilePodsHoldDifferentFiles", func(t *testing.T, dsns []string) {
 		kvtest.Rotation(t, podsOn(dsns))
 	}},
-	// Server rules 5 and 22: sealed events while the keys of the feed change.
-	{"Rule22SealedEventsAcrossAChangeOfKeys", func(t *testing.T, dsns []string) {
-		kvtest.SealedEvents(t, podsOn(dsns, mariadb.WithFeedPoll(testPoll)))
-	}},
-	// Server rule 11: a revocation reaches the followers of other pods, which look for it.
-	{"Rule11ARevocationReachesTheFollowersOfOtherPods", func(t *testing.T, dsns []string) {
-		kvtest.Revocations(t, podsOn(dsns, mariadb.WithFeedPoll(testPoll)))
-	}},
-	// Server rule 11: the worked case of the guide for hosts, logins of one user through several pods.
-	{"Rule11LoginsOfOneUserThroughSeveralPods", func(t *testing.T, dsns []string) {
-		kvtest.Logins(t, podsOn(dsns, mariadb.WithFeedPoll(testPoll)))
-	}},
 }
 
 func TestPods(t *testing.T) {
@@ -215,8 +202,8 @@ func TestPods(t *testing.T) {
 	}
 }
 
-// The same with the pods spread over the writing nodes of a cluster: every pod, every migration job and
-// every follower reaches the database through a node of its own.
+// The same with the pods spread over the writing nodes of a cluster: every pod and every migration job
+// reaches the database through a node of its own.
 func TestGalera_Pods(t *testing.T) {
 	dsns := migratedCluster(t)
 	for _, suite := range podSuites {

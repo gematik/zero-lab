@@ -31,7 +31,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gematik/zero-lab/go/kv"
 	"github.com/gematik/zero-lab/go/kv/postgres"
 )
 
@@ -188,28 +187,10 @@ func TestOpen_Rule29TheServersCertificateIsVerifiedForItsCAAndItsName(t *testing
 	if err := s.Set(ctx, key, []byte("v"), time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.(kv.Transactor).Tx(ctx, func(tx kv.Tx) error { return tx.Delete(ctx, key) }); err != nil {
+	if err := s.Delete(ctx, key); err != nil {
 		t.Fatal(err)
 	}
-	// The follower's own connection and the bus are made from the same configuration.
-	follow, cancel := context.WithCancel(ctx)
-	defer cancel()
-	events, err := s.(kv.Feed).Follow(follow, key, kv.Cursor{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(300 * time.Millisecond)
-	if _, err := s.(kv.Feed).Publish(ctx, key, []byte("e"), time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case e := <-events.Events():
-		if e.Cursor.Number() != 1 {
-			t.Fatalf("number %d", e.Cursor.Number())
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the follower's connection over TLS delivered no event")
-	}
+	// The bus is made from the same configuration.
 	bus, err := postgres.OpenBus(ctx, address, user, password, postgres.WithTLS(&tls.Config{RootCAs: ca, ServerName: tlsServerName, MinVersion: tls.VersionTLS12}))
 	if err != nil {
 		t.Fatalf("the bus over TLS: %v", err)

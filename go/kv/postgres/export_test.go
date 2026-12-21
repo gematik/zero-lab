@@ -75,15 +75,6 @@ func CommitOfWrites(ctx context.Context, s kv.Store) (string, error) {
 	return setting, err
 }
 
-// CommitOfTx is the same for a transaction of the store.
-func CommitOfTx(ctx context.Context, s kv.Store) (string, error) {
-	var setting string
-	err := s.(kv.Transactor).Tx(ctx, func(tx kv.Tx) error {
-		return tx.(*pgTx).tx.QueryRow(ctx, `SELECT current_setting('synchronous_commit')`).Scan(&setting)
-	})
-	return setting, err
-}
-
 // CleanupLock is the advisory lock of a replica that deletes expired records.
 const CleanupLock = int64(cleanupLock)
 
@@ -137,11 +128,4 @@ func Pool(dsn string, opts ...Option) (maxConns int32, connectTimeout time.Durat
 		return 0, 0, err
 	}
 	return cfg.MaxConns, cfg.ConnConfig.ConnectTimeout, nil
-}
-
-// SetFirstLookTimeout sets how long Follow waits for its first look.
-func SetFirstLookTimeout(d time.Duration) (restore func()) {
-	old := firstLookTimeout
-	firstLookTimeout = d
-	return func() { firstLookTimeout = old }
 }

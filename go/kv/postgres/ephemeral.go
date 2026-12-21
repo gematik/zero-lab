@@ -56,9 +56,8 @@ const asyncCommitSQL = `SET LOCAL synchronous_commit = off`
 
 // WithEphemeral makes the store of the class kv.Ephemeral: its records are in a table of their own, written
 // faster and lost when the database crashes or fails over. It is for what a loss only costs a fetch; a
-// consumer of what must not be lost checks kv.DurabilityOf and refuses it. An ephemeral store runs
-// transactions over its records and publishes no events (kv.ErrEphemeralEvent): the feed is durable, and a
-// transaction is of one class. The role needs on kv_cache what it needs on kv.
+// consumer of what must not be lost checks kv.DurabilityOf and refuses it. The role needs on kv_cache what
+// it needs on kv.
 func WithEphemeral() Option {
 	return func(s *store) { s.ephemeral, s.table = true, "kv_cache" }
 }

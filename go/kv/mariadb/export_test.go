@@ -24,7 +24,6 @@ package mariadb
 import (
 	"context"
 	"database/sql"
-	"time"
 
 	"github.com/gematik/zero-lab/go/kv"
 	"github.com/gematik/zero-lab/go/kv/schema"
@@ -104,11 +103,4 @@ func SetCleanupBatch(n int) (restore func()) {
 	old := cleanupBatch
 	cleanupBatch = n
 	return func() { cleanupBatch = old }
-}
-
-// SetFirstLookTimeout sets how long Follow waits for its first look.
-func SetFirstLookTimeout(d time.Duration) (restore func()) {
-	old := firstLookTimeout
-	firstLookTimeout = d
-	return func() { firstLookTimeout = old }
 }

@@ -21,8 +21,6 @@
 
 package kv
 
-import "errors"
-
 // Durability is what a store promises of a write once the call has returned. The two classes are for two
 // kinds of data: what must not be lost or doubled (single-use values, sessions, registrations: server rule
 // 11), and what a loss only costs a fetch (verified documents, mirrors of state kept elsewhere: server rule
@@ -60,10 +58,6 @@ func DurabilityOf(s Store) Durability {
 	}
 	return Durable
 }
-
-// ErrEphemeralEvent is what an ephemeral store returns for an event: the feed is durable, and a transaction
-// is of one class. What is written with an event is written to a durable store.
-var ErrEphemeralEvent = errors.New("kv: an ephemeral store publishes no events: the feed is durable")
 
 // ephemeralPurpose is what the purpose of a sealed store over an ephemeral one is extended by, so that a
 // record sealed for one class does not open in the other.

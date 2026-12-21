@@ -47,8 +47,7 @@ const cacheTableSQL = "CREATE TABLE IF NOT EXISTS kv_cache (" + `
 // WithEphemeral makes the store of the class kv.Ephemeral: its records are in a table of their own. It is
 // for what a loss only costs a fetch; a consumer of what must not be lost checks kv.DurabilityOf and
 // refuses it. On MariaDB the table is written no faster than the durable one; the class is the same as in
-// the other backends, so that a host runs alike on each. An ephemeral store runs transactions over its
-// records and publishes no events (kv.ErrEphemeralEvent). The user needs on kv_cache what it needs on kv.
+// the other backends, so that a host runs alike on each. The user needs on kv_cache what it needs on kv.
 func WithEphemeral() Option {
 	return func(s *store) { s.ephemeral, s.table = true, "kv_cache" }
 }

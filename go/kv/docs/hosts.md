@@ -5,7 +5,8 @@ as a server: it owns the configuration, the credentials, the schema's rollout an
 schedule of everything that runs in the background. This guide says what the libraries
 give and what they leave to the host. The rules behind it are in
 [servers.md](../../../docs/design/servers.md) (rules 5, 8, 10 to 12, 17, 19 and 22); the
-plan the libraries were built to is backlog doc-7.
+plan the libraries were built to is backlog doc-7; its feed of events and its transactions were
+built and removed again when no host came to use them (TASK-553).
 
 Every statement about a backend below is proven by a test, named in
 [what proves it](#what-proves-it).
@@ -18,8 +19,7 @@ Every statement about a backend below is proven by a test, named in
 | `go/kv/postgres` | the PostgreSQL backend | `go/kv`, pgx |
 | `go/kv/mariadb` | the MariaDB backend | `go/kv`, go-sql-driver/mysql |
 
-A library of the host takes `kv.Store`, `kv.Transactor` and `kv.Feed` as parameters and
-requires `go/kv` alone. Only the file that wires a database imports a backend, so only a
+A library of the host takes `kv.Store` as a parameter and requires `go/kv` alone. Only the file that wires a database imports a backend, so only a
 program that uses a database has its driver in the module graph.
 
 ## Choosing the database
@@ -90,13 +90,17 @@ What the server's user needs:
 
 | | PostgreSQL | MariaDB |
 |---|---|---|
-| Records, events | `SELECT, INSERT, UPDATE, DELETE` on `kv`, `kv_cache`, `kv_feed`, `kv_topic` | the same |
+| Records | `SELECT, INSERT, UPDATE, DELETE` on `kv`, `kv_cache` | the same |
 | Schema version | `SELECT` on `kv_schema` | the same |
 | With `WithMigrate()` | also to create and alter tables in the schema | also `CREATE` and `ALTER` on the database |
 
 The host grants them, and grants them again when a release adds a table: `Open` checks
 the schema's version, not the rights, and a missing right shows at the first statement on
 the table.
+
+The steps also create `kv_feed` and `kv_topic`, the tables of a feed of events the
+libraries no longer have. A released step never changes, so the tables are there on every
+database; no statement reads or writes them, and the server's user needs no right on them.
 
 On PostgreSQL `Open` refuses the durable class when `synchronous_commit` is weaker than
 `on` for the server's user (`off`, `local`, `remote_write`), whether the role, the
@@ -131,6 +135,15 @@ A write that no standby confirms does not return until its context ends, and is 
 error. So a host gives every call of the store a deadline and takes an error for a
 refusal, never for a value not seen.
 
+### After a restore
+
+A database that went back to an earlier state, by a restore or by a failover that lost
+writes, has forgotten what was done since: codes, refresh tokens and `jti`s used since
+then are unused again (rule 13), and revocations made since then are gone from the
+records. The libraries do not notice it. A replica that heard a revocation keeps it until
+it restarts; one that had not never will. So the operator decides what to revoke for the
+time that is missing, at the latest before the servers take requests again.
+
 ## Two classes of records
 
 | Class | For | Opened with |
@@ -147,18 +160,17 @@ if kv.DurabilityOf(store) != kv.Durable {
 }
 ```
 
-An ephemeral store has its own table, runs transactions over its own records and
-publishes no events. On PostgreSQL its writes are about twice as fast as durable ones
-(an unlogged table, no wait for the flush) and are lost in a crash or a failover. On
-MariaDB they cost what durable ones cost; the class is there so that a host runs alike on
-both. A store that does not say its class counts as durable, so a wrapper the host
+An ephemeral store has its own table. On PostgreSQL its writes are about twice as fast as
+durable ones (an unlogged table, no wait for the flush) and are lost in a crash or a
+failover. On MariaDB they cost what durable ones cost; the class is there so that a host
+runs alike on both. A store that does not say its class counts as durable, so a wrapper the host
 writes around a store passes `Durability()` on.
 
 ## Sealing
 
 A database sees ciphertext only (rule 5): the host wraps each store in
-`kv.NewSealed(store, keys, purpose)`. Keys stay in the clear, and so do topics: neither
-carries a secret; a host that needs a subject in a key puts an HMAC of it there.
+`kv.NewSealed(store, keys, purpose)`. Keys stay in the clear, so a key carries no secret;
+a host that needs a subject in a key puts an HMAC of it there.
 
 - A record opens only under its key, its purpose and the class it was sealed for.
 - `WithSealedExpiry` seals the time a record ends, which resealing and moving need.
@@ -182,168 +194,65 @@ records.
 4. When `CountOthers` is zero for every kind that outlives the old key, the old key goes,
    by a rollout. `SealedByKeys` says which keys still seal something.
 
-Events are short-lived: the old key stays for the longest retention of an event sealed
-under it.
-
 ## Records that belong together
 
-`kv.Transactor` runs a function in one transaction. What the host has to hold to:
+A store has no transaction over several calls. What a host builds on is that four calls
+are atomic, across every replica and every writing node:
 
-- **The function may run more than once**, whenever the database says the transaction
-  lost against another. It has no effect outside the transaction.
-- **An error of the transaction is returned at once.** The database has ended the transaction;
-  a function that goes on gets errors only, and nothing of it takes effect.
-- **Records are named, not searched.** A transaction lists no keys.
-- **At most `kv.MaxTxOps` calls**, and no call of the store itself inside the function.
-- **One class per transaction.**
-
-Two patterns carry the rest.
-
-**A root record.** Records that change together hang under one record. Every transaction
-that changes any of them calls `Get` of the root first and `Set` of it last. The `Get`
-makes transactions of one root wait for each other on one node. The `Set` is what a
-Galera cluster checks between its writing nodes: there, a record a transaction only read
-is not protected, and two transactions that each read what the other writes both commit.
-
-**An index in a related record.** What would be found by a prefix is listed in a record
-the transaction reads anyway, with the end of each member, and pruned when it is written.
-A list inside a sealed record cannot be added to or cut by someone who writes to the
-database; what the database lists under a prefix can.
-
-### Worked case: users, clients, sessions
-
-An authorization server keeps, for each user, the user's record, the set of the user's
-clients, a record per client and a record per session, each under a key that holds an
-HMAC of the user's identifier. A login of a new client that has to make room for it:
+- **`SetMany`** writes several records or none: a record and the keys that index it.
+- **`Swap`** replaces a record only while it still holds the value the caller read. State
+  that every replica may change moves forward this way: read, decide, swap, and when the
+  swap reports false, read again.
+- **`SetIfAbsent`** and **`Take`** have one winner: a value that is good once.
 
 ```go
-err := store.Tx(ctx, func(tx kv.Tx) error {
-	user, _, err := tx.Get(ctx, "user:"+u) // the root: read first
-	if err != nil {
+for {
+	current, found, err := store.Get(ctx, key)
+	if err != nil || !found {
 		return err
 	}
-	set, _, err := tx.Get(ctx, "clients:"+u) // the index of the user's clients
-	if err != nil {
+	swapped, err := store.(kv.Swapper).Swap(ctx, key, current, next(current), ttl)
+	if err != nil || swapped {
 		return err
 	}
-	clients := decode(set)
-	for len(clients) >= limit {
-		oldest := longestInactive(clients)
-		record, _, err := tx.Get(ctx, "client:"+u+":"+oldest)
-		if err != nil {
-			return err
-		}
-		for _, sid := range sessionsOf(record) { // the index of the client's sessions
-			if err := tx.Delete(ctx, "session:"+u+":"+oldest+":"+sid); err != nil {
-				return err
-			}
-			if err := tx.Publish(ctx, "revocations", []byte(sid), retention); err != nil {
-				return err
-			}
-		}
-		if err := tx.Delete(ctx, "client:"+u+":"+oldest); err != nil {
-			return err
-		}
-		delete(clients, oldest)
-	}
-	clients[client] = now
-	if err := tx.Set(ctx, "client:"+u+":"+client, encodeClient(client, session), inactivity); err != nil {
-		return err
-	}
-	if err := tx.Set(ctx, "session:"+u+":"+client+":"+session, encodeSession(), untilEnd); err != nil {
-		return err
-	}
-	if err := tx.Set(ctx, "clients:"+u, encode(clients), inactivity); err != nil {
-		return err
-	}
-	return tx.Set(ctx, "user:"+u, touch(user), inactivity) // the root: written last
-})
+}
 ```
 
-Two logins of one user wait for each other or, across nodes, one of them runs again;
-logins of different users do not meet. A refresh that replaces one session record needs
-no transaction: `Swap` is the cheaper tool for one record.
+**An index in a related record.** What would be found by a prefix is listed in a record
+the host reads anyway, with the end of each member, and pruned when it is written. A
+list inside a sealed record cannot be added to or cut by someone who writes to the
+database; what the database lists under a prefix can.
 
-## Events
+## Messages between replicas
 
-`kv.Feed` is an ordered stream of small events per topic.
-
-- **Publish with the change.** An event is published in the transaction that makes the
-  change it tells of (`tx.Publish`), so a follower never hears of a change that did not
-  happen.
-- **Numbers have no gap.** A follower keeps the cursor of the last event it handled. When
-  its stream's `Events` closes, `Err` says why: nil means the host ended it. An event
-  whose number is not the next one means that events before it are gone: their retention
-  is over, or one did not open. The follower then reads its state anew, as below.
-- **`Follow` looks at the database before it returns**, for at most
-  `kv.FirstLookTimeout`. An error that is no `kv.ErrCursor`, from the call or from `Err`,
-  is the database's: the host waits and calls `Follow` again from its cursor.
-- **`kv.ErrCursor` says that the topic does not continue from the cursor.** The cause is
-  `kv.ErrRewound`, the database went back, or `kv.ErrLapsed`, the events after the cursor
-  are past their retention. No event of the new history comes before the error. The host
-  does the same for both, in this order, so that it misses nothing in between:
-  1. `Latest`, for the new cursor,
-  2. read its state anew from the durable records,
-  3. `Follow` from that cursor.
-- **Nothing heard is dropped.** On an `ErrCursor`, and on a gap too, a mirror of revocations
-  adds what it reads and keeps what it has until each entry's own end. A revocation the
-  database lost stays in force where it was heard; retention can hide that the database
-  went back behind a lapse or a gap, so neither proves that nothing was lost.
-- **A follower reads from the primary.** One that is sent to a replica that is behind
-  sees a database that went back. On Galera `wsrep_sync_wait` is set by the backend.
-- **Beside events of a release before `go/kv` v0.15.0**, which have no ID, a database that went
-  back shows by the numbers alone, and can be missed. The follower logs the first such event
-  once. Replace those publishers before a topic is relied on.
-- **Retention** is given with each event and must be positive. It is at least as long as
-  a follower may be away and still catch up by the feed alone.
-- **Delivery is as fast as the backend can make it**: PostgreSQL tells followers by a
-  notification and looks every 30 seconds without one, MariaDB looks every second
-  (`WithFeedPoll` in both). A host does not depend on which.
-- **A topic with many publishers on several writing nodes of a Galera cluster is slow**:
-  all but one lose at each commit and run again. Topics here see few events.
-- **Sealed.** A sealed store publishes sealed events. A program that only follows, with
-  no records of its own, wraps the feed in `kv.NewSealedFeed(feed, keys, purpose)`; the
-  publisher then seals its events under those keys with `kv.WithSealedEvents`.
-
-What the host does while the feed cannot be read is its own decision and belongs to its
-health: a mirror that is no longer current is a reason to be not ready.
-
-### After a restore
-
-`ErrRewound`, logged as an error, concerns more than the feed: codes, refresh tokens and
-`jti`s used since the state the database went back to are unused again (rule 13), and
-revocations made since then are gone from the records. A replica that heard one keeps it
-until it restarts; one that had not never will. So after a restore, or a failover that lost
-writes, the operator decides what to revoke for the time that is missing, at the latest
-before the servers take requests again. A follower whose cursor is at or before the
-place the database went back to gets no error: it has seen nothing that was lost.
-
-`kv.Bus` and `kv/revoked` stay for the hosts that use them. New code uses the feed.
+`kv.Bus` carries small messages to every subscriber in every process: `postgres.OpenBus`
+over LISTEN and NOTIFY, `kv.NewMemBus` in one process. MariaDB has none. Delivery is
+best effort: a subscriber that is slow or reconnects misses messages, so nothing is
+correct by the bus alone. `kv/revoked` is the pattern: a revocation is stored as a record
+and published, a process takes what it hears at once, and reads the stored ones at start
+and on an interval for what it did not hear.
 
 ## What runs in the background
 
 | What | The library gives | The host decides |
 |---|---|---|
-| Expired records and events | `Cleanup`, safe to call from every replica: it deletes in batches, on PostgreSQL one replica at a time; `kv.Reap` calls it on an interval | the interval |
+| Expired records | `Cleanup`, safe to call from every replica: it deletes in batches, on PostgreSQL one replica at a time; `kv.Reap` calls it on an interval | the interval |
 | Connections | a pool per store with a bound, kept while idle, and a time within which a connection is made (`DefaultConnectTimeout`, 5 s): a dial to an address nobody answers at does not hold a place of the pool for the kernel's two minutes | `WithPoolSize`, so that pods times the size stay below what the database allows (without it the larger of 4 and the CPUs of the machine), and `WithConnectTimeout` |
 | Resealing | `Others`, `Reseal`, `CountOthers` | the walk, its schedule, the signal that an old key may go |
-| Followers | `Follow` | the cursor, the local state, reading it anew on a gap and on `ErrCursor` |
 
 ## Health and metrics
 
 The libraries return errors and counts; probes and metrics are the host's (rules 14 and
 31). A background check asks the store on an interval (a `Get` of a key that need not be
 there is enough) and keeps the answer; a probe reads it. A store that does not answer
-makes a replica not ready, never not live. Worth a metric: the age of the last check, the
-age of each follower's last event, `CountOthers` per kind while keys change.
+makes a replica not ready, never not live. Worth a metric: the age of the last check, and
+`CountOthers` per kind while keys change.
 
 ## Testing
 
 A host's tests run on `kv.NewMemory()` and `kv.NewMemory(kv.WithMemoryEphemeral())`,
 which keep the same contract as the databases: the suites of `kv/kvtest` run against all
-three. The memory store holds its lock while a transaction's function runs, so a call of
-the store itself inside the function, which the contract forbids, waits forever there
-and is found by the test that makes it.
+three.
 
 ## What proves it
 
@@ -370,28 +279,15 @@ the cluster as `TestGalera_Pods` (`just kv-e2e-test`); in `kvtest.StartTogether`
 | The classes keep their records apart and say which they are | `kvtest.Ephemeral`, `TestPostgres_Task431TheClassesKeepTheirRecordsApart`, `TestMariaDB_Task431TheClassesKeepTheirRecordsApart` |
 | PostgreSQL's ephemeral writes are unlogged and do not wait for the flush; what each class costs | `TestPostgres_Task431EphemeralWritesAreUnloggedAndDoNotWaitForTheFlush`, `TestPostgres_Rule11EveryWriteOfTheDurableClassWaitsForTheFlushAndNoneOfTheEphemeral`, `TestPostgres_Task431WhatAWriteCostsInEachClass`, `TestMariaDB_Task431WhatAWriteCostsInEachClass` |
 | A sealed record of one class does not open in the other | `TestSealed_ARecordOfOneClassDoesNotOpenInTheOther` |
-| The database holds no record and no event in the clear, and the notification carries the topic alone | `TestPostgres_Rule5TheDatabaseHoldsNoRecordAndNoEventInTheClear`, `TestMariaDB_Rule5TheDatabaseHoldsNoRecordAndNoEventInTheClear` |
+| The database holds no record in the clear | `TestPostgres_Rule5TheDatabaseHoldsNoRecordInTheClear`, `TestMariaDB_Rule5TheDatabaseHoldsNoRecordInTheClear` |
 | The records of a key of before are found and taken along, in each class | `kvtest.Marker`, `kvtest.Resealer` |
-| A transaction takes effect as a whole or not at all, also when its function goes on after an error, holds what it read, also against writers outside it, and is bounded | `kvtest.Tx`, `kvtest.TxOutside`; through Galera nodes `TestGalera_Task432TheTxContractHoldsThroughDifferentWritingNodes` |
-| A record only read is not protected across writing nodes | `TestGalera_Task432ARecordOnlyReadIsNotProtectedAcrossNodes` |
-| A record read and written in a transaction through different writing nodes is never written from a read another overtook; a locking read takes no parameter, since one sent as a prepared statement does not protect its record in a Galera cluster | `TestGalera_Task487ARecordReadAndWrittenInATxIsNeverWrittenFromAStaleRead`, `TestMariaDB_Task487ALockingReadTakesNoParameter` |
-| Events are numbered without a gap, in order, resumable, and gone after their retention | `kvtest.Feed`; through Galera nodes `TestGalera_Task432TheFeedContractHoldsThroughDifferentWritingNodes` |
-| A follower of a database that went back is told so before any event of the new history, also when that has passed its cursor; events past their retention are told apart; a follower the loss does not concern goes on; releases with and without IDs side by side, and events committed during a look, make no false report; the IDs form one chain; a mirror keeps what it heard | `kvtest.Rewound`; through Galera nodes `TestGalera_Rule13AFollowerIsToldThatTheDatabaseWentBackThroughDifferentWritingNodes` |
-| The same after a restore of a backup from before the events had IDs | `TestPostgres_Rule13ARestoreToBeforeTheIDsIsToldToAFollower`, `TestMariaDB_Rule13ARestoreToBeforeTheIDsIsToldToAFollower` |
-| `Follow` returns when the database does not answer | `TestPostgres_Rule13FollowReturnsWhenTheDatabaseDoesNotAnswer`, `TestMariaDB_Rule13FollowReturnsWhenTheDatabaseDoesNotAnswer` |
-| On PostgreSQL an event arrives by its notification, and without it by the look | `TestPostgres_Task432AnEventArrivesByItsNotification`, `TestPostgres_Task432AnEventWithoutItsNotificationStillArrives`, `TestPostgres_Task432AnEventWrittenWhileTheFollowerWaitsUntoldArrivesByItsLook` |
-| A sealed event opens only where and as what it was sealed | `kvtest.SealedFeed`; through Galera nodes `TestGalera_Task433TheSealedFeedContractHoldsThroughDifferentWritingNodes` |
+| A record swapped through different writing nodes is never written from a read another overtook; a locking read takes no parameter, since one sent as a prepared statement does not protect its record in a Galera cluster | `TestGalera_Task487ARecordSwappedThroughDifferentNodesIsNeverWrittenFromAStaleRead`, `TestMariaDB_Task487ALockingReadTakesNoParameter` |
 | In a cluster a value written through one node is found through another at once | `TestGalera_Task429AValueWrittenThroughOneNodeIsFoundThroughAnotherAtOnce` |
 | The pods of a first installation start at once, after a migration job or each applying the schema itself, and refuse without either | `kvtest.StartTogether` |
 | A deployment goes to the next release while its pods serve: expand steps under running pods, restarts, pods of both releases side by side, the contract step after the last old pod, and the refusal of an old pod after it | `kvtest.RollingMigration` |
 | Sealed records open only under their key, purpose and class, by every way of reading, and end when their seal says | `kvtest.Sealing` |
 | Unsealed records of a release before sealing are never taken for sealed ones, and are found and taken along by the host, which seals only what it knows as such a record | `kvtest.Unsealed`; a database of before the steps with its sealed records: `TestPods_Rule22ADatabaseOfBeforeTheStepsIsAdoptedWithItsSealedRecords` |
 | The keys change by the four steps of "When the keys change", with a keyring and with a keychain, while pods hold different files; a pod a stage too far fails closed | `kvtest.Rotation` |
-| Sealed events across a change of the feed's keys, for a follower that holds the feed's keys alone | `kvtest.SealedEvents` |
-| A revocation published with its change reaches the followers of other pods; a follower restarts at its cursor, and sees a gap after the retention | `kvtest.Revocations`; on PostgreSQL by notification alone and with the listeners cut off: `TestPods_Rule11ARevocationReachesTheFollowersOfOtherPodsByItsNotification`, `TestPods_Rule11ARevocationReachesTheFollowersWhoseListenersAreCutOff` |
-| The worked case: logins of one user through several pods | `kvtest.Logins` |
-| `Cleanup` removes the events whose retention is over | `TestPostgres_CleanupRemovesTheEventsWhoseRetentionIsOver`, `TestMariaDB_CleanupRemovesTheEventsWhoseRetentionIsOver` |
-| A transaction that lost against another runs again | `TestPostgres_ATransactionThatLosesAgainstAnotherRunsAgain`, `TestMariaDB_ATransactionThatLosesAgainstAnotherRunsAgain` |
 | On PostgreSQL `Cleanup` deletes in batches, one replica at a time, and prefixes read a range of an index | `TestPostgres_Task430CleanupDeletesABacklogInBatches`, `TestPostgres_Task430NoStatementOfCleanupDeletesMoreThanABatch`, `TestPostgres_Task430OnlyOneReplicaCleansAtATime`, `TestPostgres_Task430KeysAndMarksByPrefixReadARangeOfAnIndex` |
 | On MariaDB `Cleanup` deletes in batches, and inserts beside it are not held up | `TestMariaDB_Task539CleanupDeletesABacklogInBatches`, `TestMariaDB_Task539InsertsAreNotHeldUpByACleanupOfABacklog` |
 | The pool is bounded and keeps its connections; its size and the time of a connection are options with defaults; a connection that is not answered ends within its time | `TestMariaDB_Task538ThePoolIsBoundedAndKeepsItsConnections`, `TestPostgres_Task538ThePoolIsBounded`, `TestMariaDB_Task538And540ThePoolAndTheConnectTimeoutAreOptionsWithDefaults`, `TestPostgres_Task538And540ThePoolAndTheConnectTimeoutAreOptionsWithDefaults`, `TestMariaDB_Task540AConnectionThatIsNotAnsweredEndsWithinItsTime`, `TestPostgres_Task540AConnectionThatIsNotAnsweredEndsWithinItsTime` |

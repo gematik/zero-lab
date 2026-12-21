@@ -96,3 +96,6 @@ func TestSealed_ARecordOfOneClassDoesNotOpenInTheOther(t *testing.T) {
 		}
 	}
 }
+
+// storeOnly is a store that is nothing but a kv.Store.
+type storeOnly struct{ kv.Store }
