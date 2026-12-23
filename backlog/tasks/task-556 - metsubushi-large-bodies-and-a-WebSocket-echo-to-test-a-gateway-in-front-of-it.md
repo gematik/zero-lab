@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-23T19:20:00Z'
-updated_date: '2026-12-23T19:28:00Z'
+updated_date: '2026-12-23T19:33:00Z'
 labels:
   - metsubushi
   - go
@@ -38,6 +38,8 @@ metsubushi is the resource behind ZETA Guard's policy enforcement point. To test
 
 <!-- SECTION:NOTES:BEGIN -->
 The module keeps no dependency: RFC 6455 is in go/metsubushi/ws.go, about 300 lines. The body of a seed is the AES-256-CTR key stream under SHA-256(seed) with a zero counter and not math/rand's ChaCha8, so that a client computes it with openssl or any crypto library; a test pins it to openssl's output. /api/bytes sends the digest as a header and generates the body twice for it (CPU, no memory); Go's net/http sends no trailer beside a Content-Length. The variables carry the METSUBUSHI_ prefix that docs/conventions/naming-and-config.md asks for; PORT and the pod's variables keep their names. The server accepts the first subprotocol a client offers, since some clients fail a handshake that chose none. After its own close frame for an error the server half-closes and reads on for a second: closing with unread input resets the connection and can take the close frame with it.
+
+Added after the first run on the acceptance host: gematik's zeta CLI 0.16.1 prints a response body as text, so a binary body arrives mangled (1024 bytes become 1938) and cannot be verified. ?format=hex on /api/bytes and /api/stream answers n lowercase hexadecimal digits, the hex of the first ceil(n/2) bytes of the same key stream cut to n, as text/plain; charset=us-ascii, with X-Body-Sha256 over the digits as sent; an unknown format is a 400. Verified by just check-changed in go/ and the image run locally.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

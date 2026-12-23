@@ -119,25 +119,92 @@ func (k keyStream) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// bodyRequest reads what /api/bytes and /api/stream share: the length in the path and the seed.
-func bodyRequest(r *http.Request, maxBytes int64) (n int64, seed string, err error) {
-	n, err = strconv.ParseInt(r.PathValue("n"), 10, 64)
-	if err != nil || n < 0 || n > maxBytes {
-		return 0, "", fmt.Errorf("the number of bytes must be between 0 and %d", maxBytes)
+// hexStream is a key stream in lowercase hexadecimal digits, for a client that carries text and would mangle
+// the bytes themselves. It encodes a block at a time, so a body of any length costs the block's memory.
+type hexStream struct {
+	src     io.Reader
+	raw     [4096]byte
+	encoded [2 * 4096]byte
+	pending []byte
+}
+
+func (h *hexStream) Read(p []byte) (int, error) {
+	if len(h.pending) == 0 {
+		if _, err := io.ReadFull(h.src, h.raw[:]); err != nil {
+			return 0, err
+		}
+		hex.Encode(h.encoded[:], h.raw[:])
+		h.pending = h.encoded[:]
 	}
+	n := copy(p, h.pending)
+	h.pending = h.pending[n:]
+	return n, nil
+}
+
+// body is what /api/bytes and /api/stream share: the length in the path, the seed and the format.
+type body struct {
+	n    int64
+	seed string
+	hex  bool
+}
+
+func bodyRequest(r *http.Request, maxBytes int64) (body, error) {
+	n, err := strconv.ParseInt(r.PathValue("n"), 10, 64)
+	if err != nil || n < 0 || n > maxBytes {
+		return body{}, fmt.Errorf("the number of bytes must be between 0 and %d", maxBytes)
+	}
+	b := body{n: n}
 	query := r.URL.Query()
+	if query.Has("format") {
+		switch query.Get("format") {
+		case "binary":
+		case "hex":
+			b.hex = true
+		default:
+			return body{}, errors.New("format must be binary or hex")
+		}
+	}
 	if !query.Has("seed") {
 		var random [16]byte
 		if _, err := rand.Read(random[:]); err != nil {
-			return 0, "", err
+			return body{}, err
 		}
-		return n, hex.EncodeToString(random[:]), nil
+		b.seed = hex.EncodeToString(random[:])
+		return b, nil
 	}
-	seed = query.Get("seed")
-	if !isSeed(seed) {
-		return 0, "", fmt.Errorf("seed must be 1 to %d of the characters A-Z a-z 0-9 . _ -", maxSeedLength)
+	b.seed = query.Get("seed")
+	if !isSeed(b.seed) {
+		return body{}, fmt.Errorf("seed must be 1 to %d of the characters A-Z a-z 0-9 . _ -", maxSeedLength)
 	}
-	return n, seed, nil
+	return b, nil
+}
+
+func (b body) contentType() string {
+	if b.hex {
+		return "text/plain; charset=us-ascii"
+	}
+	return "application/octet-stream"
+}
+
+// reader starts the body from its beginning; it never ends, the caller reads n bytes of it.
+func (b body) reader() (io.Reader, error) {
+	src, err := newKeyStream(b.seed)
+	if err != nil {
+		return nil, err
+	}
+	if b.hex {
+		return &hexStream{src: src}, nil
+	}
+	return src, nil
+}
+
+func (b body) copyTo(dst io.Writer) error {
+	src, err := b.reader()
+	if err != nil {
+		return err
+	}
+	_, err = io.CopyN(dst, src, b.n)
+	return err
 }
 
 // isSeed keeps a seed to what can be sent back in a header and typed into a URL unescaped.
@@ -164,47 +231,39 @@ func badRequest(w http.ResponseWriter, err error) {
 // and gives a client the digest even where a gateway drops trailers.
 func handleBytes(l limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		n, seed, err := bodyRequest(r, l.maxBytes)
+		b, err := bodyRequest(r, l.maxBytes)
 		if err != nil {
 			badRequest(w, err)
 			return
 		}
 		digest := sha256.New()
-		if err := copyBody(digest, seed, n); err != nil {
+		if err := b.copyTo(digest); err != nil {
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
-		w.Header().Set(seedHeader, seed)
+		w.Header().Set("Content-Type", b.contentType())
+		w.Header().Set("Content-Length", strconv.FormatInt(b.n, 10))
+		w.Header().Set(seedHeader, b.seed)
 		w.Header().Set(digestHeader, hex.EncodeToString(digest.Sum(nil)))
 		w.WriteHeader(http.StatusOK)
 		if r.Method == http.MethodHead {
 			return
 		}
 		// An error here is the client's having left; the status is sent, so there is nothing to answer.
-		_ = copyBody(w, seed, n)
+		_ = b.copyTo(w)
 	}
-}
-
-func copyBody(dst io.Writer, seed string, n int64) error {
-	src, err := newKeyStream(seed)
-	if err != nil {
-		return err
-	}
-	_, err = io.CopyN(dst, src, n)
-	return err
 }
 
 // handleStream answers n bytes without announcing their length, in chunks that are each flushed and, with a
 // delay, sent apart: what shows whether a gateway buffers an answer, and when its timeouts strike.
 func handleStream(l limits) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		n, seed, err := bodyRequest(r, l.maxBytes)
+		b, err := bodyRequest(r, l.maxBytes)
 		if err != nil {
 			badRequest(w, err)
 			return
 		}
+		n := b.n
 		query := r.URL.Query()
 		chunk := int64(defaultChunk)
 		if query.Has("chunk") {
@@ -228,14 +287,14 @@ func handleStream(l limits) http.HandlerFunc {
 			badRequest(w, fmt.Errorf("%d chunks %s apart last longer than %s", chunks, delay, maxStreamDuration))
 			return
 		}
-		src, err := newKeyStream(seed)
+		src, err := b.reader()
 		if err != nil {
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set(seedHeader, seed)
+		w.Header().Set("Content-Type", b.contentType())
+		w.Header().Set(seedHeader, b.seed)
 		w.Header().Set("Trailer", digestHeader)
 		w.WriteHeader(http.StatusOK)
 		if r.Method == http.MethodHead {
@@ -249,7 +308,9 @@ func handleStream(l limits) http.HandlerFunc {
 		buf := make([]byte, min(chunk, n))
 		for sent := int64(0); sent < n; {
 			part := buf[:min(chunk, n-sent)]
-			_, _ = src.Read(part)
+			if _, err := io.ReadFull(src, part); err != nil {
+				return
+			}
 			digest.Write(part)
 			if _, err := w.Write(part); err != nil {
 				return

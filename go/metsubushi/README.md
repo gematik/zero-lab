@@ -21,7 +21,7 @@ The whole thing is a single static Go binary embedded into a `scratch` image —
 | GET    | `/api/ip`           | Client origin IP                         |
 | GET    | `/api/uuid`         | Random UUIDv4                            |
 | GET    | `/api/status/{code}`| Returns the given HTTP status code       |
-| GET    | `/api/bytes/{n}`    | `n` bytes with `Content-Length`, their SHA-256 in the header `X-Body-Sha256` |
+| GET    | `/api/bytes/{n}`    | `n` bytes with `Content-Length`, their SHA-256 in the header `X-Body-Sha256`; `?format=hex` for text |
 | GET    | `/api/stream/{n}`   | `n` bytes chunked, without `Content-Length`, their SHA-256 in the trailer `X-Body-Sha256` |
 | GET    | `/api/ws`           | WebSocket echo (RFC 6455)                |
 
@@ -54,6 +54,17 @@ The body is never held in memory, so a pod's memory does not grow with `n`.
   ```
 
   The stream is test data, not a secret: anyone with the seed has it.
+- `?format=hex` is for a client that carries text and would mangle the bytes,
+  such as gematik's `zeta` CLI, which prints a body as text. The body is then
+  exactly `n` lowercase hexadecimal digits as `text/plain; charset=us-ascii`:
+  the hex encoding of the first ⌈n/2⌉ bytes of the same key stream, cut to `n`
+  characters. `X-Body-Sha256` is of the body as sent, the digits, so the
+  client hashes what it received. `format=binary` is the default; any other
+  value is a 400.
+
+  ```bash
+  curl -s 'http://localhost:8080/api/bytes/1000?seed=1&format=hex' | sha256sum   # = X-Body-Sha256
+  ```
 
 ### Streamed answers: `/api/stream/{n}`
 
@@ -61,8 +72,8 @@ The body is never held in memory, so a pod's memory does not grow with `n`.
 curl -sN --raw 'http://localhost:8080/api/stream/30?seed=1&chunk=10&delay=1000' | xxd
 ```
 
-The same bytes as `/api/bytes/{n}` under the same seed, sent with
-`Transfer-Encoding: chunked` and no `Content-Length`. Each chunk is flushed on
+The same bytes as `/api/bytes/{n}` under the same seed and `?format=`, sent
+with `Transfer-Encoding: chunked` and no `Content-Length`. Each chunk is flushed on
 its own, which shows whether a gateway buffers the answer, and when its
 timeouts strike.
 

@@ -179,17 +179,19 @@ func TestBytesAreNotHeldInMemory(t *testing.T) {
 	const n = 64 << 20
 	h := newHandler(limits{maxBytes: n, wsMaxMessage: 1024, wsIdle: time.Second})
 	for _, path := range []string{"/api/bytes/", "/api/stream/"} {
-		w := &discardResponse{header: http.Header{}}
-		r := httptest.NewRequest(http.MethodGet, path+strconv.Itoa(n)+"?seed=1&chunk=1048576", nil)
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		h.ServeHTTP(w, r)
-		runtime.ReadMemStats(&after)
-		if w.written != n {
-			t.Fatalf("%s: wrote %d bytes, want %d", path, w.written, n)
-		}
-		if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 4<<20 {
-			t.Fatalf("%s: allocated %d bytes for an answer of %d", path, allocated, n)
+		for _, format := range []string{"binary", "hex"} {
+			w := &discardResponse{header: http.Header{}}
+			r := httptest.NewRequest(http.MethodGet, path+strconv.Itoa(n)+"?seed=1&chunk=1048576&format="+format, nil)
+			var before, after runtime.MemStats
+			runtime.ReadMemStats(&before)
+			h.ServeHTTP(w, r)
+			runtime.ReadMemStats(&after)
+			if w.written != n {
+				t.Fatalf("%s: wrote %d bytes, want %d", path, w.written, n)
+			}
+			if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 4<<20 {
+				t.Fatalf("%s: allocated %d bytes for an answer of %d", path, allocated, n)
+			}
 		}
 	}
 }
@@ -344,6 +346,77 @@ func TestLimitsFromEnvReadsBoundsAndRefusesNonsense(t *testing.T) {
 		env = map[string]string{key: value}
 		if _, err := limitsFromEnv(getenv); err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("%s=%s: error %v, want one naming the variable", key, value, err)
+		}
+	}
+}
+
+// TestBytesAndStreamAsHexAreTheHexOfTheBinaryBody shows the body for a client that carries text only: with
+// format=hex it is exactly n lowercase hexadecimal digits, the encoding of the binary body under the same seed
+// cut to n, an odd n included, announced as text, and the digest is of the body as sent.
+func TestBytesAndStreamAsHexAreTheHexOfTheBinaryBody(t *testing.T) {
+	h := newHandler(testLimits)
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	for _, n := range []int{0, 1, 2, 7, 1000, 8191, 8193, 100_001} {
+		binary := get(t, h, "/api/bytes/"+strconv.Itoa((n+1)/2)+"?seed=kilo").Body.Bytes()
+		want := hex.EncodeToString(binary)[:n]
+
+		w := get(t, h, "/api/bytes/"+strconv.Itoa(n)+"?seed=kilo&format=hex")
+		if w.Code != http.StatusOK {
+			t.Fatalf("n=%d: status %d: %s", n, w.Code, w.Body)
+		}
+		if got := w.Header().Get("Content-Type"); got != "text/plain; charset=us-ascii" {
+			t.Fatalf("n=%d: Content-Type %q", n, got)
+		}
+		if got := w.Header().Get("Content-Length"); got != strconv.Itoa(n) {
+			t.Fatalf("n=%d: Content-Length %q", n, got)
+		}
+		if w.Body.String() != want {
+			t.Fatalf("n=%d: the body of %d characters is not the hex of the binary body", n, w.Body.Len())
+		}
+		if got := w.Header().Get(digestHeader); got != sha256Hex([]byte(want)) {
+			t.Fatalf("n=%d: %s %q, body hashes to %s", n, digestHeader, got, sha256Hex([]byte(want)))
+		}
+
+		resp, err := srv.Client().Get(srv.URL + "/api/stream/" + strconv.Itoa(n) + "?seed=kilo&format=hex&chunk=333")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(body) != want {
+			t.Fatalf("n=%d: the stream of %d characters is not the hex of the binary body", n, len(body))
+		}
+		if got := resp.Header.Get("Content-Type"); got != "text/plain; charset=us-ascii" || resp.ContentLength != -1 {
+			t.Fatalf("n=%d: stream Content-Type %q, Content-Length %d", n, got, resp.ContentLength)
+		}
+		if got := resp.Trailer.Get(digestHeader); got != sha256Hex(body) {
+			t.Fatalf("n=%d: trailer %s %q, body hashes to %s", n, digestHeader, got, sha256Hex(body))
+		}
+	}
+
+	if w := get(t, h, "/api/bytes/1000?seed=kilo&format=binary"); w.Header().Get("Content-Type") != "application/octet-stream" ||
+		!bytes.Equal(w.Body.Bytes(), get(t, h, "/api/bytes/1000?seed=kilo").Body.Bytes()) {
+		t.Fatal("format=binary is not the body without a format")
+	}
+}
+
+// TestBytesAndStreamRefuseAnUnknownFormat shows 400 for a format that is neither binary nor hex, instead of
+// a body the client did not ask for.
+func TestBytesAndStreamRefuseAnUnknownFormat(t *testing.T) {
+	h := newHandler(testLimits)
+	for _, target := range []string{
+		"/api/bytes/10?format=base64",
+		"/api/bytes/10?format=",
+		"/api/bytes/10?format=HEX",
+		"/api/stream/10?format=text",
+	} {
+		if w := get(t, h, target); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", target, w.Code)
 		}
 	}
 }
