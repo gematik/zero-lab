@@ -50,7 +50,26 @@ var (
 
 func main() {
 	addr := ":" + envOr("PORT", "8080")
+	l, err := limitsFromEnv(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "configuration:", err)
+		os.Exit(1)
+	}
 
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           newHandler(l),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	fmt.Printf("metsubushi smoke test listening on %s (host=%s)\n", addr, hostname())
+	if err := srv.ListenAndServe(); err != nil {
+		fmt.Fprintln(os.Stderr, "server error:", err)
+		os.Exit(1)
+	}
+}
+
+func newHandler(l limits) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleIndex)
 	mux.HandleFunc("/healthz", handleHealth)
@@ -61,18 +80,10 @@ func main() {
 	mux.HandleFunc("/api/get", handleEcho)
 	mux.HandleFunc("/api/anything", handleEcho)
 	mux.HandleFunc("/api/status/", handleStatus)
-
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           count(secure(mux)),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-
-	fmt.Printf("metsubushi smoke test listening on %s (host=%s)\n", addr, hostname())
-	if err := srv.ListenAndServe(); err != nil {
-		fmt.Fprintln(os.Stderr, "server error:", err)
-		os.Exit(1)
-	}
+	mux.HandleFunc("GET /api/bytes/{n}", handleBytes(l))
+	mux.HandleFunc("GET /api/stream/{n}", handleStream(l))
+	mux.HandleFunc("GET /api/ws", handleWS(l))
+	return count(secure(limitBody(l.maxBytes, mux)))
 }
 
 // count tallies served requests; secure sets a few sane response headers.
@@ -100,7 +111,7 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	// request echoed back, as /api/anything does.
 	w.Header().Set("Vary", "Accept")
 	if !wantsHTML(r.Header.Values("Accept")) {
-		writeJSON(w, http.StatusOK, echo(r))
+		writeEcho(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -188,7 +199,7 @@ func handleUUID(w http.ResponseWriter, _ *http.Request) {
 }
 
 func handleEcho(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, echo(r))
+	writeEcho(w, r)
 }
 
 // echo is the request as it arrived, which is what a smoke test behind a gateway needs to see: above all the
