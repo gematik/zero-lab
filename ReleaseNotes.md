@@ -1,5 +1,21 @@
 # Release Notes
 
+# Release go/metsubushi v0.4.0
+
+### added
+- `GET /api/bytes/{n}` answers `n` characters of text, to test a gateway in front of the smoke test with more than
+  a few hundred bytes of JSON (TASK-556). The body follows from `?seed=`, so a client computes it without the
+  server: the hex of SHA-256(seed `:` i) for i = 0, 1, …, cut to `n`.
+- The echo answers `bodyLength` and `bodySha256` of a request body.
+- `GET /api/ws` is a WebSocket echo (RFC 6455) without a new dependency.
+- A body is at most 100 MiB, a WebSocket message 1 MiB.
+
+### verified
+- `just check-changed` in go/ on the branch. An earlier state of the branch ran behind ZETA Guard's PEP on a test
+  host with gematik's zeta CLI: bodies from 1 KiB to 8 MiB through ZETA/ASL and to 50 MiB without it arrived
+  unchanged, an upload of 5 MiB was echoed with its digest, and `zeta ws` got messages of up to 900 KB back
+  unchanged. `/api/bytes` was made smaller after that run and is held by its tests alone.
+
 # Release go/kv v0.16.0
 
 What no consumer called is gone, about 30 % of the code that is not tests (backlog doc-11). A host that uses none of

@@ -104,7 +104,7 @@ file its row names.
 | [`go/pep/proxy`](go/pep/proxy) | command | `zero-pep-proxy`, a login gateway after the model of oauth2-proxy for the TI and OpenID Connect: logins at the IDP-Dienst, the OpenID Federation and plain providers, access rules over profession, Telematik-ID, group or mail domain, identity headers; behind an edge or as the reverse proxy | pep, oidf, idpd, openid, kv, kv/postgres, egress, httpguard | [design](go/pep/proxy/docs/DESIGN.md) |
 | [`go/zaddy`](go/zaddy) | command | `zero-caddy`, a Caddy build with pep as its handlers (`enforce_policy`, `protected_resource_metadata`) and the ZETA PEP headers | pep, dpop, nonce, egress, httpguard | [README](go/zaddy/README.md) |
 | [`go/epa`](go/epa) | command | `zero-epa`, a client of ePA für alle: the VAU channel (`vau`), authorization, a proxy with a developer portal; drives the Rust `ti` for brainpool identities and PKI (`ti`) | brainpool, egress, httpguard, tipki | `authz.go` |
-| [`go/metsubushi`](go/metsubushi) | command | A pod smoke-test endpoint that echoes the request and shows pod information | | [README](go/metsubushi/README.md) |
+| [`go/metsubushi`](go/metsubushi) | command | A pod smoke-test endpoint that echoes the request and shows pod information, answers bodies of a chosen size and echoes over WebSocket | | [README](go/metsubushi/README.md) |
 
 ## Shared specifications
 
