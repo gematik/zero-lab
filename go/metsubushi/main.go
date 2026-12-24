@@ -50,15 +50,10 @@ var (
 
 func main() {
 	addr := ":" + envOr("PORT", "8080")
-	l, err := limitsFromEnv(os.Getenv)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "configuration:", err)
-		os.Exit(1)
-	}
 
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           newHandler(l),
+		Handler:           newHandler(defaultLimits),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -81,9 +76,8 @@ func newHandler(l limits) http.Handler {
 	mux.HandleFunc("/api/anything", handleEcho)
 	mux.HandleFunc("/api/status/", handleStatus)
 	mux.HandleFunc("GET /api/bytes/{n}", handleBytes(l))
-	mux.HandleFunc("GET /api/stream/{n}", handleStream(l))
 	mux.HandleFunc("GET /api/ws", handleWS(l))
-	return count(secure(limitBody(l.maxBytes, mux)))
+	return count(secure(http.MaxBytesHandler(mux, l.maxBytes)))
 }
 
 // count tallies served requests; secure sets a few sane response headers.

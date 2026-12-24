@@ -225,7 +225,7 @@ func handleWS(l limits) http.HandlerFunc {
 		}
 		key := strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key"))
 		if nonce, err := base64.StdEncoding.DecodeString(key); err != nil || len(nonce) != 16 {
-			badRequest(w, errors.New("Sec-WebSocket-Key must be 16 bytes in base64"))
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Sec-WebSocket-Key must be 16 bytes in base64"})
 			return
 		}
 		// An echo speaks whatever subprotocol the client does; some clients fail a handshake that chose none

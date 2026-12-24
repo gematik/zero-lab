@@ -3,19 +3,18 @@
 # Release go/metsubushi v0.4.0
 
 ### added
-- `GET /api/bytes/{n}` and `GET /api/stream/{n}` answer a body of a chosen size, whole or in chunks, to test a
-  gateway in front of the smoke test with more than a few hundred bytes of JSON (TASK-556). The body follows from
-  `?seed=`, so a client computes it without the server; its SHA-256 is in `X-Body-Sha256`. `?format=hex` answers
-  the same bytes as hexadecimal text, for a client that prints a body as text.
+- `GET /api/bytes/{n}` answers `n` characters of text, to test a gateway in front of the smoke test with more than
+  a few hundred bytes of JSON (TASK-556). The body follows from `?seed=`, so a client computes it without the
+  server: the hex of SHA-256(seed `:` i) for i = 0, 1, …, cut to `n`.
 - The echo answers `bodyLength` and `bodySha256` of a request body.
 - `GET /api/ws` is a WebSocket echo (RFC 6455) without a new dependency.
-- `METSUBUSHI_MAX_BYTES` (100 MiB), `METSUBUSHI_WS_MAX_MESSAGE_BYTES` (1 MiB) and `METSUBUSHI_WS_IDLE_TIMEOUT`
-  (5m) bound them; a value that does not parse stops the start.
+- A body is at most 100 MiB, a WebSocket message 1 MiB.
 
 ### verified
-- `just check-changed` in go/ on the branch. Behind ZETA Guard's PEP on a test host with gematik's zeta CLI: bodies
-  from 1 KiB to 8 MiB through ZETA/ASL and to 50 MiB without it arrive unchanged, an upload of 5 MiB is echoed
-  with its digest, and `zeta ws` gets messages of up to 900 KB back unchanged.
+- `just check-changed` in go/ on the branch. An earlier state of the branch ran behind ZETA Guard's PEP on a test
+  host with gematik's zeta CLI: bodies from 1 KiB to 8 MiB through ZETA/ASL and to 50 MiB without it arrived
+  unchanged, an upload of 5 MiB was echoed with its digest, and `zeta ws` got messages of up to 900 KB back
+  unchanged. `/api/bytes` was made smaller after that run and is held by its tests alone.
 
 # Release go/kv v0.16.0
 
