@@ -250,6 +250,17 @@ per crate under "Unreleased"; a release moves its crate's entries into a section
   `login_client_credentials`, `login_bearer`), `token` (`AccessToken`, `TokenClaims`),
   `DirectoryError` and `OAuthError`. `/tim-authenticate` is not implemented.
 
+### jwz
+
+#### changed
+- A header whose `typ`, `cty`, `kid` or `x5t#S256` is present and not a string is refused
+  with `InvalidMember`, on JWS and JWE, read and produced (TASK-557). Before, such a member
+  counted as absent: `"typ":123` passed `TypRule::IfPresent`, `x5c::chain` skipped the
+  comparison of `x5t#S256` with the leaf, and a `kid` of another type was not compared with
+  the key's ID. `"typ":123` under `TypRule::Required` answered `PolicyViolation` and answers
+  `InvalidMember` now. RFC 7515 does not demand the refusal; it matches what `x5c` and `jwk`
+  already do.
+
 ### ti-jwz
 
 #### added
