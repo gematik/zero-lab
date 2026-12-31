@@ -96,6 +96,19 @@ impl Header {
         self.members.get(name).and_then(Value::as_str)
     }
 
+    /// A string member; `None` only if absent.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::InvalidMember`] if it is present and not a string.
+    pub(crate) fn string(&self, name: &'static str) -> Result<Option<&str>, Error> {
+        match self.members.get(name) {
+            None => Ok(None),
+            Some(Value::String(value)) => Ok(Some(value)),
+            Some(_) => Err(Error::new(ErrorCode::InvalidMember, name)),
+        }
+    }
+
     /// `alg`.
     pub fn alg(&self) -> Option<&str> {
         self.str("alg")

@@ -483,6 +483,23 @@ fn rfc_7515_4_1_8_x5t_s256_binds_the_leaf() {
     }
 }
 
+#[test]
+fn rfc_7515_4_1_8_x5t_s256_of_another_json_type_is_refused() {
+    let backend = backend();
+    let sha256 = backend.hash(HashAlgorithm::Sha256).unwrap();
+    for x5t in ["123", "null", r#"["AAAA"]"#] {
+        let header = jwz::header::Header::parse(&format!(
+            r#"{{"alg":"ES256","x5c":["bGVhZg=="],"x5t#S256":{x5t}}}"#
+        ))
+        .unwrap();
+        assert_eq!(
+            code(jwz::x5c::chain(&header, sha256)).err(),
+            Some(ErrorCode::InvalidMember),
+            "{x5t}"
+        );
+    }
+}
+
 // ---- header parameters and the signing input ----
 
 #[test]

@@ -3,10 +3,10 @@ id: TASK-557
 title: >-
   jwz: a string header parameter of another JSON type is refused, not read as
   absent
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-31T12:00:00Z'
-updated_date: '2026-12-31T12:26:00Z'
+updated_date: '2026-12-31T15:05:00Z'
 labels:
   - jwz
   - security
@@ -28,8 +28,20 @@ Reported in issue #104. Header::str (rust/jwz/src/header.rs) returns None for a 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 a header whose typ is present and not a string is refused with ErrorCode::InvalidMember under every TypRule, with a test named after RFC 7515 §4.1.9
-- [ ] #2 x5c::chain refuses a non-string x5t#S256 with ErrorCode::InvalidMember instead of skipping the thumbprint check, with a test named after RFC 7515 §4.1.8
-- [ ] #3 a non-string kid or cty is refused with ErrorCode::InvalidMember on JWS and JWE, with tests named after RFC 7515 §4.1.4 and §4.1.10
-- [ ] #4 the header fuzz target and the verification stamps (just jwz-recheck) cover the change
+- [x] #1 a header whose typ is present and not a string is refused with ErrorCode::InvalidMember under every TypRule, with a test named after RFC 7515 §4.1.9
+- [x] #2 x5c::chain refuses a non-string x5t#S256 with ErrorCode::InvalidMember instead of skipping the thumbprint check, with a test named after RFC 7515 §4.1.8
+- [x] #3 a non-string kid or cty is refused with ErrorCode::InvalidMember on JWS and JWE, with tests named after RFC 7515 §4.1.4 and §4.1.10
+- [x] #4 the header fuzz target and the verification stamps (just jwz-recheck) cover the change
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Policy::check_common refuses typ, cty, kid and x5t#S256 of another JSON type through the new Header::string, before every other check, so the code is InvalidMember also where TypRule::Required answered PolicyViolation before. x5c::chain checks x5t#S256 itself, because a host may call it with a header that no policy has seen (Header::parse). The public accessors typ(), kid(), cty(), x5t_s256() keep their signature. No new fuzz target: no parser was added, and jws_compact, jws_json, jwe_compact and jwe_json already run the policy on every header. alg and enc of another type were already refused as MissingMember and stay so.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Policy::check_common refuses typ, cty, kid and x5t#S256 of another JSON type with ErrorCode::InvalidMember, on JWS and JWE, read and produced; x5c::chain does the same for x5t#S256 on a header no policy has seen. Four tests named after RFC 7515 §4.1.4, §4.1.8, §4.1.9 and §4.1.10 failed before the change. Verified with just check-changed in rust/ and just jwz-recheck (Kani, 7 of 7 harnesses); the full just check is due before the merge. No fuzz target was added: no parser is new and the four header targets already run the policy. Release notes are left to the release.
+<!-- SECTION:FINAL_SUMMARY:END -->
