@@ -55,13 +55,14 @@ pub trait AsyncChainValidator {
 ///
 /// # Errors
 ///
-/// [`ErrorCode::MissingMember`] without `x5c`, the errors of [`Header::x5c`], and
-/// [`ErrorCode::KeyMismatch`] if `x5t#S256` is not the leaf's SHA-256 thumbprint.
+/// [`ErrorCode::MissingMember`] without `x5c`, the errors of [`Header::x5c`],
+/// [`ErrorCode::InvalidMember`] if `x5t#S256` is not a string, and
+/// [`ErrorCode::KeyMismatch`] if it is not the leaf's SHA-256 thumbprint.
 pub fn chain(header: &Header, sha256: &dyn Hash) -> Result<Vec<Vec<u8>>, Error> {
     let chain = header
         .x5c()?
         .ok_or(Error::new(ErrorCode::MissingMember, "x5c"))?;
-    if let (Some(expected), Some(leaf)) = (header.x5t_s256(), chain.first()) {
+    if let (Some(expected), Some(leaf)) = (header.string("x5t#S256")?, chain.first()) {
         let expected = b64::decode(expected, "x5t#S256")?;
         // RFC 7515 §4.1.8: the base64url SHA-256 of the DER of the certificate. A
         // digest of public data: plain comparison, no constant time needed.

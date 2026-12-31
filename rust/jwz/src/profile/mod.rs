@@ -376,6 +376,11 @@ impl Policy {
 
     /// The checks every JOSE header gets, whatever its algorithm family.
     fn check_common(&self, header: &Header) -> Result<(), Error> {
+        // The accessors read a member of another JSON type as absent; a header that
+        // carries one is malformed, and its checks must not be skipped as if it were not there.
+        for name in ["typ", "cty", "kid", "x5t#S256"] {
+            header.string(name)?;
+        }
         self.check_critical(header)?;
         self.check_key_references(header)?;
         if self.require_kid && header.kid().is_none_or(str::is_empty) {
@@ -877,6 +882,68 @@ mod tests {
                 .check_jws(&header(json!({"alg": "ES256"})), &registry)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn rfc_7515_4_1_9_typ_of_another_json_type_is_refused() {
+        let registry = Registry::standard();
+        let mut policy = Profile::strict().policy;
+        for rule in [
+            TypRule::Any,
+            TypRule::IfPresent("JWT".into()),
+            TypRule::Required("JWT".into()),
+        ] {
+            policy.typ = rule;
+            for typ in [json!(123), json!(null), json!(["JWT"]), json!({})] {
+                let h = header(json!({"alg": "ES256", "typ": typ}));
+                assert_eq!(
+                    policy.check_jws(&h, &registry).map_err(|e| e.code()),
+                    Err(ErrorCode::InvalidMember),
+                    "{typ} under {:?}",
+                    policy.typ
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rfc_7515_4_1_4_kid_of_another_json_type_is_refused() {
+        let registry = Registry::standard();
+        let policy = Profile::strict().policy;
+        for kid in [json!(123), json!(null), json!(["k1"])] {
+            let h = header(json!({"alg": "ES256", "kid": kid}));
+            assert_eq!(
+                policy.check_jws(&h, &registry).map_err(|e| e.code()),
+                Err(ErrorCode::InvalidMember),
+                "{kid}"
+            );
+            let h = header(json!({"alg": "ECDH-ES", "enc": "A256GCM", "kid": kid}));
+            assert_eq!(
+                policy.check_jwe(&h, &registry).map_err(|e| e.code()),
+                Err(ErrorCode::InvalidMember),
+                "{kid}"
+            );
+        }
+    }
+
+    #[test]
+    fn rfc_7515_4_1_10_cty_of_another_json_type_is_refused() {
+        let registry = Registry::standard();
+        let policy = Profile::strict().policy;
+        for cty in [json!(123), json!(null), json!(["JWT"])] {
+            let h = header(json!({"alg": "ES256", "cty": cty}));
+            assert_eq!(
+                policy.check_jws(&h, &registry).map_err(|e| e.code()),
+                Err(ErrorCode::InvalidMember),
+                "{cty}"
+            );
+            let h = header(json!({"alg": "ECDH-ES", "enc": "A256GCM", "cty": cty}));
+            assert_eq!(
+                policy.check_jwe(&h, &registry).map_err(|e| e.code()),
+                Err(ErrorCode::InvalidMember),
+                "{cty}"
+            );
+        }
     }
 
     #[test]

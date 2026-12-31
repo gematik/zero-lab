@@ -17,12 +17,12 @@ A test is listed when it is named after the reference or a subsection of it, or,
 | RFC 6979 §3.2 | `src/crypto/rustcrypto.rs:218` | `rfc_6979_3_2_es256_signs_deterministically` |
 | RFC 7515 | `src/jws/json.rs:27`, `src/jws/json.rs:127`, `src/jws/mod.rs:24` | whole document: traced by its sections |
 | RFC 7515 §2 | `src/b64.rs:24`, `src/b64.rs:46`, `src/proofs.rs:40` | `rfc_7515_2_round_trip`, `rfc_7515_2_padding_alphabet_and_trailing_bits_are_refused` |
-| RFC 7515 §4.1 | `src/header.rs:39` | `rfc_7515_4_1_11_crit`, `rfc_7515_4_1_9_typ_comparison`, `rfc_7515_4_1_8_x5t_s256_binds_the_leaf`, `rfc_7515_4_1_1_alg_is_required_and_case_sensitive`, `rfc_7515_4_1_6_x5c_is_padded_standard_base64`, `rfc_7515_4_1_4_a_key_without_a_kid_names_none_and_is_not_refused_for_one`, `rfc_7517_4_5_a_set_offers_the_keys_with_the_headers_kid_or_all` *(cited)*, `rfc_8725_3_11_a_profile_requires_the_explicit_type` *(cited)* |
+| RFC 7515 §4.1 | `src/header.rs:39` | `rfc_7515_4_1_11_crit`, `rfc_7515_4_1_9_typ_comparison`, `rfc_7515_4_1_9_typ_of_another_json_type_is_refused`, `rfc_7515_4_1_4_kid_of_another_json_type_is_refused`, `rfc_7515_4_1_10_cty_of_another_json_type_is_refused`, `rfc_7515_4_1_8_x5t_s256_binds_the_leaf`, `rfc_7515_4_1_8_x5t_s256_of_another_json_type_is_refused`, `rfc_7515_4_1_1_alg_is_required_and_case_sensitive`, `rfc_7515_4_1_6_x5c_is_padded_standard_base64`, `rfc_7515_4_1_4_a_key_without_a_kid_names_none_and_is_not_refused_for_one`, `rfc_7517_4_5_a_set_offers_the_keys_with_the_headers_kid_or_all` *(cited)*, `rfc_8725_3_11_a_profile_requires_the_explicit_type` *(cited)* |
 | RFC 7515 §4.1.1 | `src/jwa/names.rs:40`, `src/jwa/names.rs:129`, `src/profile/mod.rs:217` | `rfc_7515_4_1_1_alg_is_required_and_case_sensitive` |
-| RFC 7515 §4.1.11 | `src/error.rs:69`, `src/header.rs:40`, `src/header.rs:260`, `src/jws/json.rs:28`, `src/profile/mod.rs:394` | `rfc_7515_4_1_11_crit` |
-| RFC 7515 §4.1.6 | `src/header.rs:129`, `src/x5c.rs:24` | `rfc_7515_4_1_6_x5c_is_padded_standard_base64` |
-| RFC 7515 §4.1.8 | `src/x5c.rs:25`, `src/x5c.rs:66` | `rfc_7515_4_1_8_x5t_s256_binds_the_leaf` |
-| RFC 7515 §4.1.9 | `src/profile/mod.rs:125`, `src/profile/mod.rs:449`, `src/proofs.rs:117` | `rfc_7515_4_1_9_typ_comparison`, `rfc_8725_3_11_a_profile_requires_the_explicit_type` *(cited)* |
+| RFC 7515 §4.1.11 | `src/error.rs:69`, `src/header.rs:40`, `src/header.rs:273`, `src/jws/json.rs:28`, `src/profile/mod.rs:399` | `rfc_7515_4_1_11_crit` |
+| RFC 7515 §4.1.6 | `src/header.rs:142`, `src/x5c.rs:24` | `rfc_7515_4_1_6_x5c_is_padded_standard_base64` |
+| RFC 7515 §4.1.8 | `src/x5c.rs:25`, `src/x5c.rs:67` | `rfc_7515_4_1_8_x5t_s256_binds_the_leaf`, `rfc_7515_4_1_8_x5t_s256_of_another_json_type_is_refused` |
+| RFC 7515 §4.1.9 | `src/profile/mod.rs:125`, `src/profile/mod.rs:454`, `src/proofs.rs:117` | `rfc_7515_4_1_9_typ_comparison`, `rfc_7515_4_1_9_typ_of_another_json_type_is_refused`, `rfc_8725_3_11_a_profile_requires_the_explicit_type` *(cited)* |
 | RFC 7515 §5.1 | `src/jws/mod.rs:298`, `src/jws/mod.rs:342` | `rfc_7515_5_1_the_signing_input_is_header_dot_payload` |
 | RFC 7515 §5.2 | `src/json.rs:27`, `src/json.rs:143`, `src/jws/mod.rs:113`, `src/jws/mod.rs:116`, `src/jws/mod.rs:118`, `src/jws/mod.rs:126`, `src/jws/mod.rs:153` | `rfc_7515_5_2_step_4_duplicate_members_are_refused_at_every_depth`, `rfc_7515_5_2_step_8_resolved_keys_are_candidates_the_signature_decides`, `rfc_7515_4_a_host_builds_a_header_from_json_as_a_token_has_it` *(cited)* |
 | RFC 7515 §7.1 | `src/compact.rs:25`, `src/proofs.rs:67` | `rfc_7515_7_1_exactly_three_parts` |
@@ -50,20 +50,20 @@ A test is listed when it is named after the reference or a subsection of it, or,
 | RFC 7517 §5 | `src/jwk.rs:463`, `src/jwk.rs:471`, `src/jwk.rs:479` | `rfc_7517_5_a_jwk_set_resolves_the_keys_of_a_jws`, `rfc_7517_5_a_set_ignores_keys_it_cannot_read_but_not_a_broken_document` |
 | RFC 7518 | `src/jwa/mod.rs:30`, `src/jwa/registry.rs:510` | whole document: traced by its sections |
 | RFC 7518 §3.1 | `src/jwa/names.rs:140`, `src/jwa/registry.rs:180` | `rfc_7518_3_1_jws_algorithms_with_their_keys_and_hashes` |
-| RFC 7518 §3.2 | `src/keys/software.rs:231`, `src/keys/software.rs:521`, `src/profile/mod.rs:530` | `rfc_7518_3_2_hmac_key_shorter_than_the_hash_is_refused`, `rfc_8725_3_5_a_password_is_no_hmac_key` *(cited)* |
-| RFC 7518 §3.4 | `src/crypto/mod.rs:36`, `src/crypto/mod.rs:142`, `src/crypto/rustcrypto.rs:200`, `src/crypto/rustcrypto.rs:229`, `src/keys/mod.rs:101`, `src/profile/mod.rs:231`, `src/profile/mod.rs:521` | `rfc_7518_3_4_es256_signature_is_r_and_s_of_32_bytes_each`, `rfc_8725_3_1_a_signing_key_is_bound_to_the_profiles_algorithms_and_curves` *(cited)*, `rfc_8725_3_1_a_key_on_a_curve_the_profile_does_not_list_is_refused` *(cited)* |
+| RFC 7518 §3.2 | `src/keys/software.rs:231`, `src/keys/software.rs:521`, `src/profile/mod.rs:535` | `rfc_7518_3_2_hmac_key_shorter_than_the_hash_is_refused`, `rfc_8725_3_5_a_password_is_no_hmac_key` *(cited)* |
+| RFC 7518 §3.4 | `src/crypto/mod.rs:36`, `src/crypto/mod.rs:142`, `src/crypto/rustcrypto.rs:200`, `src/crypto/rustcrypto.rs:229`, `src/keys/mod.rs:101`, `src/profile/mod.rs:231`, `src/profile/mod.rs:526` | `rfc_7518_3_4_es256_signature_is_r_and_s_of_32_bytes_each`, `rfc_8725_3_1_a_signing_key_is_bound_to_the_profiles_algorithms_and_curves` *(cited)*, `rfc_8725_3_1_a_key_on_a_curve_the_profile_does_not_list_is_refused` *(cited)* |
 | RFC 7518 §3.6 | `src/jwa/registry.rs:630`, `src/profile/mod.rs:217` | `rfc_7518_3_6_none_is_unrepresentable_in_any_casing`, `rfc_7518_3_6_none_is_refused_in_every_casing` |
 | RFC 7518 §4.1 | `src/jwa/names.rs:175`, `src/jwa/registry.rs:289` | `rfc_7518_4_1_jwe_algorithms_with_their_key_management_modes` |
-| RFC 7518 §4.4 | `src/jwe/mod.rs:343`, `src/keys/software.rs:243`, `src/profile/mod.rs:562` | `rfc_7520_5_8_a128kw_a128gcm` *(cited)* |
-| RFC 7518 §4.5 | `src/jwe/mod.rs:338`, `src/profile/mod.rs:572` | `rfc_7520_5_6_dir_a128gcm` *(cited)* |
-| RFC 7518 §4.6 | `src/crypto/rustcrypto.rs:200`, `src/jwe/ecdh.rs:24`, `src/jwe/mod.rs:321`, `src/keys/software.rs:355`, `src/profile/mod.rs:542` | `rfc_7518_4_6_2_more_than_one_round_and_zero_length`, `rfc_7518_4_6_1_1_epk_negatives`, `rfc_7518_4_6_1_2_apu_and_apv_are_base64url_strings`, `rfc_7518_4_6_1_1_an_epk_on_a_reserved_curve_is_refused_whatever_the_policy_lists`, `rfc_7518_4_6_the_recipient_curve_binds_key_agreement_only` |
+| RFC 7518 §4.4 | `src/jwe/mod.rs:343`, `src/keys/software.rs:243`, `src/profile/mod.rs:567` | `rfc_7520_5_8_a128kw_a128gcm` *(cited)* |
+| RFC 7518 §4.5 | `src/jwe/mod.rs:338`, `src/profile/mod.rs:577` | `rfc_7520_5_6_dir_a128gcm` *(cited)* |
+| RFC 7518 §4.6 | `src/crypto/rustcrypto.rs:200`, `src/jwe/ecdh.rs:24`, `src/jwe/mod.rs:321`, `src/keys/software.rs:355`, `src/profile/mod.rs:547` | `rfc_7518_4_6_2_more_than_one_round_and_zero_length`, `rfc_7518_4_6_1_1_epk_negatives`, `rfc_7518_4_6_1_2_apu_and_apv_are_base64url_strings`, `rfc_7518_4_6_1_1_an_epk_on_a_reserved_curve_is_refused_whatever_the_policy_lists`, `rfc_7518_4_6_the_recipient_curve_binds_key_agreement_only` |
 | RFC 7518 §4.6.1 | `src/header.rs:39`, `src/jwe/mod.rs:485` | `rfc_7518_4_6_1_1_epk_negatives`, `rfc_7518_4_6_1_2_apu_and_apv_are_base64url_strings`, `rfc_7518_4_6_1_1_an_epk_on_a_reserved_curve_is_refused_whatever_the_policy_lists` |
-| RFC 7518 §4.6.1.1 | `src/header.rs:164`, `src/jwe/mod.rs:490` | `rfc_7518_4_6_1_1_epk_negatives`, `rfc_7518_4_6_1_1_an_epk_on_a_reserved_curve_is_refused_whatever_the_policy_lists` |
+| RFC 7518 §4.6.1.1 | `src/header.rs:177`, `src/jwe/mod.rs:490` | `rfc_7518_4_6_1_1_epk_negatives`, `rfc_7518_4_6_1_1_an_epk_on_a_reserved_curve_is_refused_whatever_the_policy_lists` |
 | RFC 7518 §4.6.1.2 | `src/jwe/mod.rs:511` | `rfc_7518_4_6_1_2_apu_and_apv_are_base64url_strings` |
-| RFC 7518 §4.6.2 | `src/crypto/mod.rs:38`, `src/jwe/ecdh.rs:38`, `src/jwe/ecdh.rs:60`, `src/jwe/ecdh.rs:138`, `src/jwe/mod.rs:352`, `src/jwe/mod.rs:360`, `src/profile/mod.rs:554` | `rfc_7518_4_6_2_more_than_one_round_and_zero_length` |
+| RFC 7518 §4.6.2 | `src/crypto/mod.rs:38`, `src/jwe/ecdh.rs:38`, `src/jwe/ecdh.rs:60`, `src/jwe/ecdh.rs:138`, `src/jwe/mod.rs:352`, `src/jwe/mod.rs:360`, `src/profile/mod.rs:559` | `rfc_7518_4_6_2_more_than_one_round_and_zero_length` |
 | RFC 7518 §5.1 | `src/jwa/names.rs:220`, `src/jwa/registry.rs:393` | `rfc_7518_5_1_content_encryption_algorithms_with_their_lengths` |
 | RFC 7518 §5.2 | `src/jwa/registry.rs:106` | `rfc_7518_5_1_content_encryption_algorithms_with_their_lengths` *(cited)* |
-| RFC 7518 §5.3 | `src/crypto/mod.rs:192`, `src/crypto/rustcrypto.rs:269`, `src/jwa/registry.rs:419`, `src/jwe/mod.rs:220`, `src/profile/mod.rs:578`, `src/profile/mod.rs:588`, `src/profile/mod.rs:594` | `rfc_7518_5_3_the_iv_is_96_bits_and_the_tag_128_bits` |
+| RFC 7518 §5.3 | `src/crypto/mod.rs:192`, `src/crypto/rustcrypto.rs:269`, `src/jwa/registry.rs:419`, `src/jwe/mod.rs:220`, `src/profile/mod.rs:583`, `src/profile/mod.rs:593`, `src/profile/mod.rs:599` | `rfc_7518_5_3_the_iv_is_96_bits_and_the_tag_128_bits` |
 | RFC 7518 §6.1 | `src/jwa/names.rs:246` | `rfc_7518_6_1_ec_rsa_and_oct_are_the_key_types` |
 | RFC 7518 §6.2 | `src/jwk.rs:69` | `rfc_7518_6_2_1_1_curves_with_their_coordinate_lengths`, `rfc_7518_6_2_1_2_coordinates_have_the_full_length`, `rfc_7518_6_2_1_1_a_crv_is_a_curve_of_its_key_type_only`, `rfc_7518_6_3_2_the_public_key_holds_no_private_member` *(cited)* |
 | RFC 7518 §6.2.1 | `src/jwk.rs:29` | `rfc_7518_6_2_1_1_curves_with_their_coordinate_lengths`, `rfc_7518_6_2_1_2_coordinates_have_the_full_length`, `rfc_7518_6_2_1_1_a_crv_is_a_curve_of_its_key_type_only` |
@@ -74,7 +74,7 @@ A test is listed when it is named after the reference or a subsection of it, or,
 | RFC 7518 §6.4 | `src/jwk.rs:106` | `rfc_7518_6_4_a_symmetric_key_has_a_non_empty_k` |
 | RFC 7519 | `src/jwt.rs:24` | whole document: traced by its sections |
 | RFC 7519 §2 | `src/jwt.rs:191` | `rfc_7519_2_numeric_date_is_a_non_negative_number_of_seconds` |
-| RFC 7519 §4.1 | `src/jwt.rs:212`, `src/profile/mod.rs:474` | `rfc_7519_4_1_4_exp_with_leeway`, `rfc_7519_4_1_5_nbf_and_iat`, `rfc_7519_4_1_1_and_4_1_3_issuer_and_audience`, `rfc_7519_4_1_3_aud_is_a_string_or_an_array_of_strings`, `rfc_7519_4_1_4_exp_is_judged_by_a_clock_that_is_a_function` |
+| RFC 7519 §4.1 | `src/jwt.rs:212`, `src/profile/mod.rs:479` | `rfc_7519_4_1_4_exp_with_leeway`, `rfc_7519_4_1_5_nbf_and_iat`, `rfc_7519_4_1_1_and_4_1_3_issuer_and_audience`, `rfc_7519_4_1_3_aud_is_a_string_or_an_array_of_strings`, `rfc_7519_4_1_4_exp_is_judged_by_a_clock_that_is_a_function` |
 | RFC 7519 §4.1.1 | `src/jwt.rs:223`, `src/jwt.rs:257` | `rfc_7519_4_1_1_and_4_1_3_issuer_and_audience` |
 | RFC 7519 §4.1.3 | `src/jwt.rs:142`, `src/jwt.rs:264` | `rfc_7519_4_1_3_aud_is_a_string_or_an_array_of_strings` |
 | RFC 7519 §4.1.4 | `src/jwt.rs:229` | `rfc_7519_4_1_4_exp_with_leeway`, `rfc_7519_4_1_4_exp_is_judged_by_a_clock_that_is_a_function` |
@@ -83,19 +83,19 @@ A test is listed when it is named after the reference or a subsection of it, or,
 | RFC 7520 §5.6 | `src/jwe/mod.rs:469`, `src/keys/software.rs:297` | `rfc_7520_5_6_dir_a128gcm` |
 | RFC 7638 | `src/jwk.rs:24`, `src/jwk.rs:429` | whole document: traced by its sections |
 | RFC 7638 §3.2 | `src/jwk.rs:432` | `rfc_7638_3_2_only_the_required_public_members_count` |
-| RFC 7797 | `src/profile/mod.rs:384` | `rfc_7797_3_b64_is_refused` *(cited)* |
+| RFC 7797 | `src/profile/mod.rs:389` | `rfc_7797_3_b64_is_refused` *(cited)* |
 | RFC 8725 §3.1 | `src/jwe/mod.rs:314`, `src/jwe/mod.rs:468`, `src/jws/mod.rs:186`, `src/jws/mod.rs:257`, `src/keys/mod.rs:35`, `src/keys/mod.rs:224`, `src/keys/software.rs:296`, `src/keys/software.rs:385`, `src/profile/mod.rs:229`, `src/profile/mod.rs:256` | `rfc_8725_3_1_a_signing_key_is_bound_to_the_profiles_algorithms_and_curves`, `rfc_8725_3_1_encryption_is_bound_to_the_profiles_lists`, `rfc_8725_3_1_encryption_refuses_what_the_profile_does_not_list`, `rfc_8725_3_1_signing_refuses_an_algorithm_the_profile_does_not_list`, `rfc_8725_3_1_a_key_on_a_curve_the_profile_does_not_list_is_refused`, `rfc_8725_3_1_a_key_is_used_only_with_its_one_algorithm`, `rfc_8725_3_1_a_shared_jwe_key_is_made_for_one_algorithm_and_refuses_another`, `rfc_8725_3_1_a_key_agreement_key_is_made_for_one_algorithm_and_refuses_another`, `rfc_8725_3_1_a_resolved_key_that_names_no_alg_is_not_used`, `rfc_7517_4_4_a_set_offers_no_key_bound_to_another_algorithm` *(cited)* |
 | RFC 8725 §3.10 | `src/jwk.rs:543`, `src/profile/mod.rs:69` | `rfc_8725_3_10_key_references_are_refused_and_kid_is_only_compared` |
 | RFC 8725 §3.11 | `src/jwe/mod.rs:695`, `src/profile/mod.rs:121`, `src/profile/mod.rs:127`, `src/profile/mod.rs:360` | `rfc_8725_3_11_a_profile_requires_the_explicit_type`, `rfc_8725_3_11_a_producer_writes_no_header_its_profile_refuses` |
-| RFC 8725 §3.12 | `src/profile/mod.rs:602` | `rfc_8725_3_12_each_kind_of_token_is_refused_by_the_others_profile` |
-| RFC 8725 §3.2 | `src/crypto/rustcrypto.rs:219`, `src/jwa/registry.rs:631`, `src/profile/mod.rs:654` | `rfc_8725_3_2_none_is_neither_consumed_nor_produced`, `rfc_8725_3_2_strict_allows_only_current_algorithms`, `rfc_6979_3_2_es256_signs_deterministically` *(cited)* |
+| RFC 8725 §3.12 | `src/profile/mod.rs:607` | `rfc_8725_3_12_each_kind_of_token_is_refused_by_the_others_profile` |
+| RFC 8725 §3.2 | `src/crypto/rustcrypto.rs:219`, `src/jwa/registry.rs:631`, `src/profile/mod.rs:659` | `rfc_8725_3_2_none_is_neither_consumed_nor_produced`, `rfc_8725_3_2_strict_allows_only_current_algorithms`, `rfc_6979_3_2_es256_signs_deterministically` *(cited)* |
 | RFC 8725 §3.3 | `src/jwe/mod.rs:395`, `src/jws/mod.rs:162` | `rfc_8725_3_3_every_layer_of_a_nested_jwt_is_validated` |
 | RFC 8725 §3.4 | `src/crypto/rustcrypto.rs:262`, `src/jwe/mod.rs:321` | `rfc_8725_3_4_an_epk_off_the_curve_is_refused`, `sp_800_56a_5_6_2_3_a_peer_point_off_the_curve_is_refused` *(cited)* |
 | RFC 8725 §3.5 | `src/keys/software.rs:522` | `rfc_8725_3_5_a_password_is_no_hmac_key` |
-| RFC 8725 §3.6 | `src/header.rs:247`, `src/profile/mod.rs:318` | `rfc_8725_3_6_compression_is_neither_produced_nor_accepted`, `rfc_7520_5_9_zip_and_5_12_unprotected_enc_are_refused` *(cited)* |
+| RFC 8725 §3.6 | `src/header.rs:260`, `src/profile/mod.rs:318` | `rfc_8725_3_6_compression_is_neither_produced_nor_accepted`, `rfc_7520_5_9_zip_and_5_12_unprotected_enc_are_refused` *(cited)* |
 | RFC 8725 §3.7 | `src/json.rs:44` | `rfc_8725_3_7_headers_and_claims_are_utf_8_only` |
-| RFC 8725 §3.8 | `src/jwk.rs:540`, `src/jwt.rs:257`, `src/profile/mod.rs:479` | `rfc_8725_3_8_the_issuer_is_held_to_the_one_whose_keys_verified` |
-| RFC 8725 §3.9 | `src/jwt.rs:265`, `src/profile/mod.rs:482` | `rfc_8725_3_9_a_token_without_or_for_another_audience_is_refused` |
+| RFC 8725 §3.8 | `src/jwk.rs:540`, `src/jwt.rs:257`, `src/profile/mod.rs:484` | `rfc_8725_3_8_the_issuer_is_held_to_the_one_whose_keys_verified` |
+| RFC 8725 §3.9 | `src/jwt.rs:265`, `src/profile/mod.rs:487` | `rfc_8725_3_9_a_token_without_or_for_another_audience_is_refused` |
 | RFC 9864 §7 | `src/jws/mod.rs:186` | `rfc_8725_3_1_a_resolved_key_that_names_no_alg_is_not_used` *(cited)* |
 
 Of 91 references, 75 have a test named after them, 9 are proven by a test that cites them, 7 are whole documents traced by their sections, and 0 have no test.
